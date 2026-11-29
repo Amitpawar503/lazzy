@@ -1,0 +1,154 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Safety-Hub — Code &amp; Architecture Analysis (Safety-Circle APIs)</h1>
+<p><strong>Branch:</strong> <code>MYAIR-123570-Safety-Circle-APIs</code> · <strong>Commit:</strong> <code>c129520</code> · <strong>Date:</strong> 29 Nov 2026
+<strong>Scope:</strong> full <code>safety-hub</code> service — the Family Safety orchestrator (BEFE/Guardian), channel context <code>/safety/hub</code>.
+<strong>Basis:</strong> git HEAD code extract (no working-tree changes). This supersedes the earlier two-branch analysis; the Network and UCM branches are now merged into one compiling codebase.</p>
+<hr>
+<h2>1. What changed since the last analysis</h2>
+<p>The previous extract was two diverging branches that would not cleanly merge. This one is <strong>one integrated service</strong> and most of the earlier 🔴/🟠 items are resolved:</p>
+<table>
+<thead>
+<tr>
+<th>Earlier finding</th>
+<th>Status now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Network &amp; UCM branches diverge; won't compile together</td>
+<td>✅ <strong>Merged</strong> — single <code>AppErrorCode</code>, one <code>GlobalExceptionHandler</code>, one context-path <code>/safety/hub</code></td>
+</tr>
+<tr>
+<td>Stale <code>member/get</code> endpoint</td>
+<td>✅ Replaced by <code>NETWORK_GET_MEMBER</code> (+ family/device/history)</td>
+</tr>
+<tr>
+<td>Network side has zero tests</td>
+<td>✅ <strong>Fixed</strong> — adapter, connector, service, mapper, audit, consul-bootstrap tests present</td>
+</tr>
+<tr>
+<td>Context-path mismatch (<code>/fsc</code> vs <code>/cx/network</code>)</td>
+<td>✅ Single <code>/safety/hub</code> + rest-connect URLs from Consul</td>
+</tr>
+<tr>
+<td>No resilience scaffolding</td>
+<td>🟠 Config now exists <strong>but is not wired</strong> (see F2)</td>
+</tr>
+<tr>
+<td>Envelope <code>responseCode</code>/<code>responseMessage</code>/<code>transactionId</code></td>
+<td>✅ Now <strong>flat</strong> <code>responseCode</code>/<code>responseMessage</code>/<code>traceId</code> — matches BEFE Layer-1 swagger v1.2</td>
+</tr>
+</tbody>
+</table>
+<p>New since then: an explicit <strong>adapter layer</strong> on top of the connector layer, three aggregate reads (<code>/home</code>, <code>/member</code>, <code>/history</code>) wired end-to-end, Resilience4j + OpenTelemetry/Jaeger config, and stub controllers for the not-yet-built domains.</p>
+<hr>
+<h2>2. Architecture</h2>
+<div class="mermaid" id="mmd_0">
+flowchart LR
+    APP[Thanks App / Channel] -->|GET /family-safety/home,/member,/history| C[FamilySafetyController]
+    C --> HS[HomeService]
+    C --> MS[MemberService]
+    C --> HIS[HistoryService]
+    C --> PS[SafetyCircleProfileService]
+    HS --> PS
+    MS --> PS
+    HS --> HM[HomeMapper]
+    MS --> MM[MemberMapper]
+    PS --> SM[SafetyCircleProfileMapper ACL]
+    HS --> NA[NetworkAdapter]
+    MS --> NA
+    HIS --> NA
+    PS --> UA[UcmAdapter]
+    NA --> NC[NetworkConnector] --> HC[(rest-connect HttpServiceClient)]
+    UA --> UC[UcmConnector] --> HC
+    HC --> NET[(Network FSC)]
+    HC --> UCM[(UCM /profile/safetycircle)]
+    C -.audit/trace.-> OBS[Micrometer + channels-logger + OTLP/Jaeger]
+    C -.errors.-> GEH[GlobalExceptionHandler]
+</div>
+<p><strong>Layering:</strong> <code>controller → service → adapter(port) → connector(port) → HttpServiceClient</code>, with mappers as an anti-corruption layer and DTOs isolated in <code>pojo/vos</code>. The <strong>adapter</strong> owns request validation + response unwrapping (<code>requireResponse</code>, HTTP-status check, typed <code>AdapterException</code>); the <strong>connector</strong> owns the actual REST call and <code>@Audit</code>. Clean separation, consistent across UCM and Network.</p>
+<p><strong>Aggregate flows</strong></p>
+<ul>
+<li><strong><code>/home</code></strong> → UCM profile → <em>verify caller ∈ circle</em> → Network <code>getFamily</code> (familyId cross-check) → Network <code>fetchDeviceStatus</code> family-wide (familyId cross-check) → <code>HomeMapper</code> fans device signals to each member by MSISDN.</li>
+<li><strong><code>/member</code></strong> → UCM profile → <em>verify caller ∈ circle</em> → resolve target by <code>memberId</code> → Network <code>getMember</code> (msisdn + familyId match) → <code>fetchDeviceStatus</code> for that MSISDN → <code>MemberMapper</code>.</li>
+<li><strong><code>/history</code></strong> → validation → Network <code>fetchHistory</code> → scope filter by configured statuses. <strong>No caller/membership check</strong> (see F1).</li>
+</ul>
+<hr>
+<h2>3. Strengths</h2>
+<ul>
+<li><strong>Clean hexagonal design</strong> — ports + adapters, ACL mapper (UCM TMF party model → channel VO), facade services. SOLID/DIP throughout; tiny interfaces.</li>
+<li><strong>Immutability</strong> — records everywhere; Java 21 <code>getFirst()</code>, enhanced enums with <code>@JsonValue</code>/<code>@JsonCreator</code>.</li>
+<li><strong>Flat envelope now matches the App↔BEFE contract</strong> (<code>responseCode</code>/<code>responseMessage</code>/<code>traceId</code>).</li>
+<li><strong>Defensive cross-checks</strong> — <code>/home</code> and <code>/member</code> reject downstream responses whose <code>familyId</code> doesn't match the request, which also catches most malformed/degraded downstream payloads.</li>
+<li><strong>Observability</strong> — <code>TraceSupport</code> (Micrometer span → MDC → generated id), W3C/B3 + Jaeger propagation, OTLP, channels-logger <code>@Audit</code> on controller <strong>and</strong> connector.</li>
+<li><strong>Test coverage is materially better</strong> — Network adapter/connector, all three services, mapper, audit enricher, device-status enum, and a real Consul-bootstrap integration test. The controller <code>@WebMvcTest</code> asserts the flat shape (<code>$.data</code> doesn't exist, <code>$.traceId</code> present).</li>
+</ul>
+<hr>
+<h2>4. Findings (prioritised)</h2>
+<h3>🔴 F1 — <code>/history</code> has no caller / circle-membership authorization (BOLA/IDOR)</h3>
+<p><code>FamilySafetyController.fetchHistory</code> reads <code>IV_USER</code> for header validation but <strong>passes only <code>familyId</code> (and filters) to the service</strong> — never the caller identity:</p>
+<pre><code class="language-java">historyService.fetchHistory(new HistoryRequest(familyId, msisdn, eventType, fromDate, toDate, scope, role));
+</code></pre>
+<p><code>HistoryServiceImpl</code> then validates inputs and calls the network, but <strong>never verifies the caller belongs to the circle</strong> (the code comment says so explicitly). <code>/home</code> and <code>/member</code> both do <code>callerIsMember</code> checks; <code>/history</code> does not. <strong>Impact:</strong> any authenticated consumer can read any family's alert/activity history by guessing/altering <code>familyId</code>. <strong>Fix:</strong> pass the caller MSISDN into <code>HistoryService</code> and enforce the same circle-membership check as <code>/home</code> (via <code>SafetyCircleProfileService</code>) before hitting the network.</p>
+<h3>🔴 F2 — Resilience4j is configured but not applied</h3>
+<p><code>bootstrap.yaml</code> defines retry + circuit-breaker instances, and <code>CircuitBreakerConstants</code> / <code>RetryConstant</code> name them, but <strong>no <code>@CircuitBreaker</code> or <code>@Retry</code> annotation exists on any adapter or connector method</strong> in the extract. So:</p>
+<ul>
+<li>The retry/circuit config is dead — no resilience actually wraps UCM/Network calls.</li>
+<li><code>AppErrorCode.CIRCUIT_IN_OPEN_STATE</code> is defined but there's <strong>no handler</strong> for <code>CallNotPermittedException</code> in <code>GlobalExceptionHandler</code>, so even if a breaker were wired, an open circuit would fall through to the generic 500 rather than a mapped error.</li>
+</ul>
+<p><strong>Fix:</strong> annotate the connector (or adapter) methods with <code>@CircuitBreaker(name=…)</code> + <code>@Retry(name=…)</code> using the declared instance names, add a <code>fallback</code>, and map <code>CallNotPermittedException</code> → <code>CIRCUIT_IN_OPEN_STATE</code> (503) in the handler. Note the yaml has <code>..._INSTANCE</code> circuit-breaker names while <code>CircuitBreakerConstants</code> only declares <code>UCM_…_INSTANCE</code>; reconcile names when wiring.</p>
+<h3>🟠 F3 — HTTP-200 with a business <code>FAILURE</code> is treated as success</h3>
+<p><code>ValidationUtil.isUnsuccessful</code> checks only the <strong>HTTP status</strong> (<code>&lt;200 || ≥300</code>); <code>NetworkAdapterImpl.requireResponse</code> additionally checks only that the payload is non-null. The downstream business field (<code>responseCode</code>/<code>responseMessage</code> on <code>NetworkFamilyResponse</code>/<code>NetworkMembersResponse</code>/<code>NetworkHistoryResponse</code>) is <strong>never validated</strong>. <code>/home</code> and <code>/member</code> are partly shielded by their <code>familyId</code> cross-checks, but <strong><code>/history</code> is not</strong> — a downstream <code>responseCode=&quot;FAILED&quot;</code> with HTTP 200 is passed straight through to the caller as data. <strong>Fix:</strong> in the adapter, treat a non-success business <code>responseCode</code> as a downstream failure (or explicitly surface it), consistently for all four calls.</p>
+<h3>🟠 F4 — Committed placeholder credentials + weak hashing</h3>
+<p><code>SpringSecurityProp</code> and <code>bootstrap.yaml</code> ship identical hard-coded placeholder basic-auth credentials, and <code>BCryptPasswordEncoder(4)</code> uses a very low work factor. <code>UcmProperties.xUserId</code> is a dummy and Network calls carry no visible credentials. <strong>Fix:</strong> move basic-auth creds to vault/Consul secrets (not source), raise BCrypt strength (≥10), and confirm real downstream auth (mTLS/OAuth/API-key via rest-connect) before go-live.</p>
+<h3>🟠 F5 — PII in audit/logs is unmasked</h3>
+<p><code>SafetyHubAuditLoggingEvent</code> serialises full request args and responses (MSISDNs, profile) to the audit sink with no masking; <code>fetchSafetyCircleProfile</code> logs <code>id</code> (which may be an MSISDN). <strong>Fix:</strong> mask MSISDN and redact payloads in the audit enricher and in info logs.</p>
+<h3>🟡 F6 — Error shape is inconsistent for missing query params</h3>
+<p><code>GlobalExceptionHandler</code> overrides <code>handleMethodArgumentNotValid</code> and handles <code>MissingRequestHeaderException</code>, but <strong>not</strong> <code>MissingServletRequestParameterException</code>. A missing required <code>@RequestParam</code> (e.g. <code>familyId</code>) therefore returns Spring's default <code>ProblemDetail</code>, not the <code>{errors[], traceId}</code> envelope every other error uses. <strong>Fix:</strong> add a handler (or override <code>handleMissingServletRequestParameter</code>) that emits the standard envelope.</p>
+<h3>🟡 F7 — Envelope drift vs the BEFE swagger</h3>
+<p>Two mismatches between the code DTOs and the App↔BEFE swagger (v1.2) we maintain:</p>
+<ol>
+<li><strong><code>checkInHistory</code></strong> — removed from the swagger (per product decision) but <code>MemberResponse</code> still carries <code>List&lt;CheckInDetails&gt; checkInHistory</code> (returned null). Drop it from the record to match, or re-add to the swagger.</li>
+<li><strong><code>transactionId</code></strong> — <code>HistoryResponse</code> exposes a downstream <code>transactionId</code> in addition to <code>traceId</code>; <code>HomeResponse</code>/<code>MemberResponse</code> and the swagger do not. Remove it (or standardise) so history doesn't leak the downstream id.
+Also: the swagger's <code>HistoryItem</code> has <code>displayName</code> (UCM title enrichment), but the code's <code>HistoryItem</code> has no such field and no UCM enrichment on <code>/history</code> — align the contract with reality.</li>
+</ol>
+<h3>🟡 F8 — <code>history.role</code> always 400; caller role never verified</h3>
+<p><code>HistoryServiceImpl</code> throws <code>HISTORY_ROLE_UNSUPPORTED</code> whenever <code>role</code> is present, and the &quot;never trust a client-supplied role&quot; comment is correct — but the param is still exposed on the controller and in the swagger. Until role-scoping lands, document that clients must not send <code>role</code>, or drop the param from the surface.</p>
+<h3>⚪ F9 — Minor / cleanup</h3>
+<ul>
+<li><strong>Dead code:</strong> <code>ConnectorRequest&lt;T&gt;</code> record is unused; <code>HistoryProperties.circleHistoryRoles</code> is unused; <code>NetworkMember</code> vs <code>NetworkFamilyMember</code> overlap (different sources — acceptable, but document).</li>
+<li><strong><code>HomeMapperImpl</code></strong> resolves <code>currentMember</code> with a bare <code>.orElseThrow()</code> → <code>NoSuchElementException</code> → generic 500 if the caller somehow isn't in the mapped list; throw a domain <code>ServiceException</code> instead.</li>
+<li><strong><code>NetworkAdapterImpl.fetchDeviceStatus</code></strong> validation (<code>if (isBlank(familyId) &amp;&amp; isBlank(msisdn)) requireNonBlank(familyId, …)</code>) is convoluted; simplify to &quot;require at least one identifier&quot;.</li>
+<li><strong>No pagination</strong> on <code>/history</code> or member lists — fine for now; revisit at scale.</li>
+<li><code>activeAlertsCount</code>, <code>latestCheckInSummary</code>, <code>activeAlert</code>, <code>featuresBrokenHint</code>, <code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> are intentionally null (source-pending) — matches the swagger's pending markers.</li>
+</ul>
+<hr>
+<h2>5. Quick wins (in order)</h2>
+<ol>
+<li><strong>Enforce circle membership on <code>/history</code></strong> (F1) — pass caller MSISDN, reuse the <code>/home</code> check.</li>
+<li><strong>Wire Resilience4j</strong> (F2) — annotate connector methods, add fallback, map open-circuit → <code>CIRCUIT_IN_OPEN_STATE</code>.</li>
+<li><strong>Check downstream <code>responseCode</code></strong> in the adapter (F3) — stop treating 200+FAILURE as success.</li>
+<li><strong>Secrets + BCrypt strength</strong> (F4) and <strong>MSISDN masking</strong> (F5).</li>
+<li><strong>Missing-param handler</strong> (F6) + <strong>reconcile <code>checkInHistory</code>/<code>transactionId</code>/<code>displayName</code></strong> with the swagger (F7).</li>
+</ol>
+<hr>
+<p><em>Analysis of the <code>MYAIR-123570-Safety-Circle-APIs</code> extract. Net: a clean, well-tested, properly merged hexagonal service whose contract now matches the BEFE Layer-1 swagger. The two must-fix items before go-live are the <strong><code>/history</code> authorization gap</strong> and the <strong>unwired resilience config</strong>; the rest are hardening (downstream business-code checks, secrets, PII masking) and small swagger/DTO reconciliations.</em></p>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
