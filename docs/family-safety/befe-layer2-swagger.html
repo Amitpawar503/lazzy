@@ -1,0 +1,3895 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>BEFE Layer-2 — Swagger UI</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css"/><style>html{box-sizing:border-box;overflow-y:scroll}*,*:before,*:after{box-sizing:inherit}body{margin:0;background:#fafafa}</style></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script><script>window.onload=function(){const spec={
+  "swagger": "2.0",
+  "info": {
+    "title": "Family Safety — BEFE Layer-2 (Check-in & SOS)",
+    "version": "1.0",
+    "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc). Sibling of BEFE Layer-1 (/home,/members,/history). Envelope: FLAT — business fields at top level with responseCode ('0'=success), responseMessage ('SUCCESS') and traceId; errors carry a statusCode + errors[]. Downstream: FSC v2.0 trigger/checkin/* , trigger/sos/* , alarm/sos/kill."
+  },
+  "host": "guardian.airtel.com",
+  "basePath": "/befe/fsc/v1",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "tags": [
+    {
+      "name": "Check-in",
+      "description": "Check-in hub: list, create, respond (okay / need help), dismiss, pause/resume"
+    },
+    {
+      "name": "SOS",
+      "description": "SOS lifecycle: raise, live state, respond, resolve, dissolve, location pings"
+    }
+  ],
+  "paths": {
+    "/checkins": {
+      "get": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "List open + recent check-ins for the circle (or one member). One call for the Check-ins hub.",
+        "operationId": "listCheckins",
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "msisdn",
+            "in": "query",
+            "description": "Caller MSISDN (role scoping); derived from token when absent",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "open",
+              "recent",
+              "all"
+            ],
+            "description": "open = awaiting response; recent = answered/closed"
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Caller role (re-derived from token; hint only)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinListResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkins": [
+                  {
+                    "checkinId": "CK55",
+                    "targetMsisdn": "919812300002",
+                    "targetName": "Mom",
+                    "status": "Active",
+                    "scheduleType": "Periodic",
+                    "scheduleTime": "09:00",
+                    "latestResponse": {
+                      "response": "I'm fine",
+                      "responseStatus": "Received",
+                      "respondedAt": "2026-11-26T09:04:00Z"
+                    },
+                    "requestTime": "2026-11-26T09:00:00Z",
+                    "escalationStage": "RESPONDED",
+                    "needsHelp": false
+                  },
+                  {
+                    "checkinId": "CK56",
+                    "targetMsisdn": "919812300003",
+                    "targetName": "Dad",
+                    "status": "Active",
+                    "scheduleType": "OneTime",
+                    "scheduleTime": "18:00",
+                    "latestResponse": {
+                      "response": null,
+                      "responseStatus": "Pending",
+                      "respondedAt": null
+                    },
+                    "requestTime": "2026-11-26T18:00:00Z",
+                    "escalationStage": "AWAITING",
+                    "needsHelp": false
+                  }
+                ],
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Create an ad-hoc check-in to one or more members (US 20).",
+        "operationId": "createCheckin",
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateCheckinRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/CheckinActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "status": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkins/{checkinId}": {
+      "get": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Check-in detail: status, schedule, responses, escalation stage.",
+        "operationId": "getCheckin",
+        "parameters": [
+          {
+            "name": "checkinId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinDetailResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "familyId": "FAM1024",
+                "initiatorMsisdn": "919812300001",
+                "targetMsisdn": "919812300002",
+                "targetName": "Mom",
+                "status": "Active",
+                "message": "Reached home yet?",
+                "scheduleType": "Periodic",
+                "scheduleTime": "09:00",
+                "scheduleDays": [
+                  "WEEKDAYS"
+                ],
+                "startDate": "2026-11-01",
+                "endDate": null,
+                "escalationStage": "RESPONDED",
+                "needsHelp": false,
+                "responses": [
+                  {
+                    "response": "I'm fine",
+                    "responseStatus": "Received",
+                    "expectedAt": "2026-11-26T09:00:00Z",
+                    "respondedAt": "2026-11-26T09:04:00Z"
+                  },
+                  {
+                    "response": null,
+                    "responseStatus": "Pending",
+                    "expectedAt": "2026-11-27T09:00:00Z",
+                    "respondedAt": null
+                  }
+                ],
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkins/{checkinId}/respond": {
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Respond to a check-in: I'm okay / I need help (US 21-22).",
+        "operationId": "respondCheckin",
+        "parameters": [
+          {
+            "name": "checkinId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RespondCheckinRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "status": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkins/{checkinId}/dismiss": {
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Sender dismisses an open check-in (US 23).",
+        "operationId": "dismissCheckin",
+        "parameters": [
+          {
+            "name": "checkinId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "status": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkins/{checkinId}/pause": {
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Pause a scheduled check-in while travelling.",
+        "operationId": "pauseCheckin",
+        "parameters": [
+          {
+            "name": "checkinId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "status": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkins/{checkinId}/resume": {
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Resume a paused check-in schedule.",
+        "operationId": "resumeCheckin",
+        "parameters": [
+          {
+            "name": "checkinId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CheckinActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "checkinId": "CK55",
+                "status": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos": {
+      "post": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Raise an SOS after the client-side countdown (US 15). Captures location + battery snapshot.",
+        "operationId": "createSos",
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateSosRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/SosActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "alarmStatus": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/active": {
+      "get": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Active SOS for the circle (home takeover / widget / Live Activity). Null when none active.",
+        "operationId": "getActiveSos",
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosDetailResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "familyId": "FAM1024",
+                "initiatorMsisdn": "919812300002",
+                "initiatorName": "Mom",
+                "alarmStatus": "Active",
+                "acknowledgementStatus": "Acknowledged",
+                "resolutionStatus": "UnResolved",
+                "location": "19.0760,72.8777",
+                "locationSource": "GPS",
+                "batteryStatus": "48",
+                "startedAt": "2026-11-26T21:14:00Z",
+                "escalatedToCircle": false,
+                "responders": [
+                  {
+                    "msisdn": "919812300001",
+                    "name": "Vaibhav",
+                    "status": "Responding",
+                    "acknowledgedAt": "2026-11-26T21:14:40Z"
+                  }
+                ],
+                "resolvedBy": null,
+                "resolvedAt": null,
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/{sosId}": {
+      "get": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Live SOS state: responders, location, battery, acknowledgement/resolution status (US 16).",
+        "operationId": "getSos",
+        "parameters": [
+          {
+            "name": "sosId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosDetailResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "familyId": "FAM1024",
+                "initiatorMsisdn": "919812300002",
+                "initiatorName": "Mom",
+                "alarmStatus": "Active",
+                "acknowledgementStatus": "Acknowledged",
+                "resolutionStatus": "UnResolved",
+                "location": "19.0760,72.8777",
+                "locationSource": "GPS",
+                "batteryStatus": "48",
+                "startedAt": "2026-11-26T21:14:00Z",
+                "escalatedToCircle": false,
+                "responders": [
+                  {
+                    "msisdn": "919812300001",
+                    "name": "Vaibhav",
+                    "status": "Responding",
+                    "acknowledgedAt": "2026-11-26T21:14:40Z"
+                  }
+                ],
+                "resolvedBy": null,
+                "resolvedAt": null,
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/{sosId}/respond": {
+      "post": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Responder: I'm responding (acknowledge) (US 16).",
+        "operationId": "respondSos",
+        "parameters": [
+          {
+            "name": "sosId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": false,
+            "schema": {
+              "$ref": "#/definitions/RespondSosRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "alarmStatus": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/{sosId}/resolve": {
+      "post": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Resolve the SOS (initiator or responder).",
+        "operationId": "resolveSos",
+        "parameters": [
+          {
+            "name": "sosId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": false,
+            "schema": {
+              "$ref": "#/definitions/ResolveSosRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "alarmStatus": "Inactive",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/{sosId}/dissolve": {
+      "post": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Sent-by-mistake / dissolve — INITIATOR ONLY (US 17). Cancels + kills the alarm.",
+        "operationId": "dissolveSos",
+        "parameters": [
+          {
+            "name": "sosId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "alarmStatus": "Inactive",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sos/{sosId}/location": {
+      "post": {
+        "tags": [
+          "SOS"
+        ],
+        "summary": "Location ping while SOS is live (live takeover map). [ASSUMPTION: B38 / may fold into update]",
+        "operationId": "pushSosLocation",
+        "parameters": [
+          {
+            "name": "sosId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SosLocationRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SosActionResponse"
+            },
+            "examples": {
+              "application/json": {
+                "sosId": "SOS901",
+                "alarmStatus": "Active",
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "b70f89b1"
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — missing/invalid parameter",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Validation failed — missing/invalid parameter",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed — missing/invalid parameter",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to perform this action in the circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to perform this action in the circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to perform this action in the circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found (circle / member / check-in / SOS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Resource not found (circle / member / check-in / SOS)",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Resource not found (circle / member / check-in / SOS)"
+                  }
+                ]
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40901",
+                "responseMessage": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
+                "traceId": "b70f89b1",
+                "statusCode": 409,
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / Network) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "App error code (SH namespace). Stable id for client/support."
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "description": "Offending field/param, if applicable"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "description": "Standard FLAT error envelope.",
+      "properties": {
+        "responseCode": {
+          "type": "string"
+        },
+        "responseMessage": {
+          "type": "string"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          }
+        }
+      },
+      "required": [
+        "responseCode",
+        "responseMessage",
+        "statusCode",
+        "errors"
+      ]
+    },
+    "CheckinLatestResponse": {
+      "type": "object",
+      "properties": {
+        "response": {
+          "type": "string",
+          "description": "Member reply text, e.g. \"I'm fine\" (null if none yet)"
+        },
+        "responseStatus": {
+          "type": "string",
+          "enum": [
+            "Pending",
+            "Received",
+            "Expired",
+            "Dismissed"
+          ]
+        },
+        "respondedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "CheckinEntry": {
+      "type": "object",
+      "title": "CheckinEntry",
+      "description": "One row in the Check-ins hub.",
+      "properties": {
+        "checkinId": {
+          "type": "string"
+        },
+        "targetMsisdn": {
+          "type": "string"
+        },
+        "targetName": {
+          "type": "string",
+          "description": "relation/name via UCM"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Dismissed",
+            "Paused"
+          ]
+        },
+        "scheduleType": {
+          "type": "string",
+          "enum": [
+            "OneTime",
+            "Periodic"
+          ]
+        },
+        "scheduleTime": {
+          "type": "string",
+          "description": "HH:mm local"
+        },
+        "latestResponse": {
+          "$ref": "#/definitions/CheckinLatestResponse"
+        },
+        "requestTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "escalationStage": {
+          "type": "string",
+          "enum": [
+            "AWAITING",
+            "REMINDED",
+            "IVR",
+            "RESPONDED",
+            "NEED_HELP",
+            "EXPIRED"
+          ],
+          "description": "15-min IVR, 24h expire per PRD"
+        },
+        "needsHelp": {
+          "type": "boolean",
+          "description": "true when the member replied 'I need help'"
+        }
+      },
+      "required": [
+        "checkinId",
+        "targetMsisdn",
+        "status"
+      ]
+    },
+    "CheckinResponseInfo": {
+      "type": "object",
+      "properties": {
+        "response": {
+          "type": "string"
+        },
+        "responseStatus": {
+          "type": "string",
+          "enum": [
+            "Pending",
+            "Received",
+            "Expired",
+            "Dismissed"
+          ]
+        },
+        "expectedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "respondedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "CheckinDetailResponse": {
+      "type": "object",
+      "properties": {
+        "checkinId": {
+          "type": "string"
+        },
+        "familyId": {
+          "type": "string"
+        },
+        "initiatorMsisdn": {
+          "type": "string"
+        },
+        "targetMsisdn": {
+          "type": "string"
+        },
+        "targetName": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Dismissed",
+            "Paused"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "scheduleType": {
+          "type": "string",
+          "enum": [
+            "OneTime",
+            "Periodic"
+          ]
+        },
+        "scheduleTime": {
+          "type": "string"
+        },
+        "scheduleDays": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "EVERYDAY",
+              "WEEKDAYS",
+              "MON",
+              "TUE",
+              "WED",
+              "THU",
+              "FRI",
+              "SAT",
+              "SUN"
+            ]
+          }
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "escalationStage": {
+          "type": "string"
+        },
+        "needsHelp": {
+          "type": "boolean"
+        },
+        "responses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CheckinResponseInfo"
+          }
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "'0' = success; non-zero (e.g. 'SH-40001') on error."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "'SUCCESS' or the error text."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        }
+      },
+      "required": [
+        "checkinId",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ],
+      "title": "CheckinDetailResponse"
+    },
+    "CheckinListResponse": {
+      "type": "object",
+      "properties": {
+        "checkins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CheckinEntry"
+          }
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "'0' = success; non-zero (e.g. 'SH-40001') on error."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "'SUCCESS' or the error text."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        }
+      },
+      "required": [
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ],
+      "title": "CheckinListResponse"
+    },
+    "CheckinActionResponse": {
+      "type": "object",
+      "properties": {
+        "checkinId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Dismissed",
+            "Paused"
+          ]
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "'0' = success; non-zero (e.g. 'SH-40001') on error."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "'SUCCESS' or the error text."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        }
+      },
+      "required": [
+        "checkinId",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ],
+      "title": "CheckinActionResponse"
+    },
+    "CreateCheckinRequest": {
+      "type": "object",
+      "title": "CreateCheckinRequest",
+      "properties": {
+        "targetMsisdns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "1+ targets (multi-target, US 20)"
+        },
+        "message": {
+          "type": "string",
+          "description": "Shown to the target member"
+        },
+        "scheduleType": {
+          "type": "string",
+          "enum": [
+            "OneTime",
+            "Periodic"
+          ]
+        },
+        "scheduleTime": {
+          "type": "string",
+          "description": "HH:mm local (one check-in/day)"
+        },
+        "scheduleDays": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "EVERYDAY",
+              "WEEKDAYS",
+              "MON",
+              "TUE",
+              "WED",
+              "THU",
+              "FRI",
+              "SAT",
+              "SUN"
+            ]
+          }
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "required": [
+        "targetMsisdns"
+      ]
+    },
+    "RespondCheckinRequest": {
+      "type": "object",
+      "title": "RespondCheckinRequest",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "OKAY",
+            "NEED_HELP"
+          ],
+          "description": "I'm okay / I need help"
+        },
+        "responseText": {
+          "type": "string",
+          "description": "Optional status text"
+        },
+        "respondedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "SosResponder": {
+      "type": "object",
+      "properties": {
+        "msisdn": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Responding",
+            "Acknowledged"
+          ]
+        },
+        "acknowledgedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "SosDetailResponse": {
+      "type": "object",
+      "properties": {
+        "sosId": {
+          "type": "string"
+        },
+        "familyId": {
+          "type": "string"
+        },
+        "initiatorMsisdn": {
+          "type": "string"
+        },
+        "initiatorName": {
+          "type": "string"
+        },
+        "alarmStatus": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Inactive"
+          ]
+        },
+        "acknowledgementStatus": {
+          "type": "string",
+          "enum": [
+            "Acknowledged",
+            "UnAcknowledged"
+          ]
+        },
+        "resolutionStatus": {
+          "type": "string",
+          "enum": [
+            "Resolved",
+            "UnResolved"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "description": "'lat,long' if available; else Network LBS fallback"
+        },
+        "locationSource": {
+          "type": "string",
+          "enum": [
+            "GPS",
+            "LBS",
+            "NONE"
+          ]
+        },
+        "batteryStatus": {
+          "type": "string",
+          "description": "Battery % at/alongside SOS"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "sosAlarmTimestamp"
+        },
+        "escalatedToCircle": {
+          "type": "boolean",
+          "description": "true once responders' 2-min window lapsed -> whole circle alerted"
+        },
+        "responders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SosResponder"
+          }
+        },
+        "resolvedBy": {
+          "type": "string"
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "'0' = success; non-zero (e.g. 'SH-40001') on error."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "'SUCCESS' or the error text."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        }
+      },
+      "required": [
+        "sosId",
+        "alarmStatus",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ],
+      "title": "SosDetailResponse"
+    },
+    "SosActionResponse": {
+      "type": "object",
+      "properties": {
+        "sosId": {
+          "type": "string"
+        },
+        "alarmStatus": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Inactive"
+          ]
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "'0' = success; non-zero (e.g. 'SH-40001') on error."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "'SUCCESS' or the error text."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        }
+      },
+      "required": [
+        "sosId",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ],
+      "title": "SosActionResponse"
+    },
+    "CreateSosRequest": {
+      "type": "object",
+      "title": "CreateSosRequest",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "'lat,long' snapshot; if absent Network falls back to LBS"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note"
+        }
+      }
+    },
+    "RespondSosRequest": {
+      "type": "object",
+      "title": "RespondSosRequest",
+      "properties": {
+        "note": {
+          "type": "string",
+          "description": "Optional responder note / ETA (responderMsisdn derived from token)"
+        }
+      }
+    },
+    "ResolveSosRequest": {
+      "type": "object",
+      "title": "ResolveSosRequest",
+      "properties": {
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "SosLocationRequest": {
+      "type": "object",
+      "title": "SosLocationRequest",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "'lat,long'"
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "location"
+      ]
+    }
+  }
+};window.ui=SwaggerUIBundle({spec:spec,dom_id:"#swagger-ui",deepLinking:true,presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],plugins:[SwaggerUIBundle.plugins.DownloadUrl],layout:"StandaloneLayout",docExpansion:"list",filter:true,tryItOutEnabled:true});};</script></body></html>
