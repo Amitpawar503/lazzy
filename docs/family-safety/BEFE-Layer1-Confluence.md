@@ -47,26 +47,37 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 |---|---|---|
 | `familyId`, `familyName` | string | circle identity |
 | `circleStatus` | enum | Active / Expiring / Paused / Closing |
-| `me` | MemberCard | the caller's own card |
-| `members[]` | MemberCard | other members |
-| `responders[]` | string[] | responder MSISDNs |
+| `currentMember` | Member | the caller's own card |
+| `members[]` | Member | other members |
 | `activeAlertsCount` | int | badge on Alerts & history |
 
-> **Note:** `subscription`, `recentHistory` (history) and per-member `activeServices` are **not** on `/home` — history comes from `/history`, services from `/members/{id}`.
-
-**MemberCard**
+**Member** (shared by `/home` and `/members/{id}`)
 
 | Field | Type | Source |
 |---|---|---|
-| `membershipId`, `msisdn`, `displayName` | string | FSC member |
-| `relationship` | string | **UCM** (Mom/Dad) |
+| `memberId`, `msisdn` | string | FSC member |
+| `relationship` | string | **UCM** (Mom/Dad/SELF) |
 | `airtelCustomer` | int | 0 Airtel else 1 |
 | `role` | enum | ADMIN / CO_ADMIN / SUB_ADMIN / SPONSER / MEMBER |
 | `isResponder` | bool | — |
 | `membershipStatus` | enum | Active / InvitePending / Paused / Inactive |
-| `signals` | Signals | FSC device/status + Network |
+| `deviceStatus` | DeviceStatus | device + network status (below) |
+| `latestCheckInSummary` | string | check-in summary |
+| `activeAlert` | AlertSummary | highest-priority alert (or null) |
+| `featuresBrokenHint` | string | e.g. "Location is unavailable" |
 
-> **Note:** `latestCheckInSummary`, `activeAlert` and `featuresBrokenHint` are **not** on the `/home` member card — check-in and alert detail come from `/members/{id}` and `/history`.
+**DeviceStatus**
+
+| Field | Type | Notes |
+|---|---|---|
+| `batteryStatus` | string | battery % as string e.g. "82" |
+| `ringerStatus` | enum | NORMAL / VIBRATE / SILENT |
+| `networkStrength` | enum | STRONG / MODERATE / WEAK / NONE |
+| `lastSeenOnNetworkTime` | date-time | last on network |
+| `unreachability` | enum | SWITCHED_OFF / NO_COVERAGE / SWITCHED_OFF_OR_FLIGHT / BATTERY_DEAD / INACTIVE_NUMBER — **null = reachable** |
+| `permissions` | enum | ENABLED / DISABLED / PARTIAL |
+| `location` | string | device GPS availability (SOS): "Available" / null |
+| `networkLastLocation` | string | network LBS last-known: "Available" / null |
 
 **Example** — see swagger "Example Value" or §6.1 below.
 
@@ -83,14 +94,15 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 
 | Field | Type | Notes |
 |---|---|---|
-| `member` | MemberInfo | **identity only** (relation, role, status) — **no signals** |
-| `deviceDetail` | DeviceDetail | **external** device + signal data (battery, ringer, phoneOff, reachable, signal, SIM, checkinWorking, sosWorking, location). Signals live here only — not duplicated inside `member`. |
-| `services[]` | ServiceStatus | per-service availability/health |
-| `latestCheckIn`, `checkInHistory[]` | CheckInEntry | FSC check-in |
-| `activeAlert` | AlertSummary | — |
-| `safetyReportUrl` | string | 3-month Safety Report deep link |
-| `deviceSafety` | object | status + protections (if advanced; Whalebone) |
-| `parental` | object | activated + screen-time (if advanced) |
+| `member` | Member | the same shared `Member` object as on `/home` (identity + `deviceStatus` inside) |
+| `services[]` | ServiceStatus | per-service availability/health — **source pending** |
+| `latestCheckIn` | CheckInEntry | FSC check-in — **source pending** |
+| `deviceSafety` | object | `{ status, protections[] }` (if advanced; Whalebone) — **source pending** |
+| `parentalControl` | object | `{ activated, screenTimeDailyMinutes }` (if advanced) — **source pending** |
+
+> **Removed from this response:** `checkInHistory`, `deviceDetail`/`MemberInfo` split, `safetyReportUrl`, `activeAlert` at top level (alert now rides inside `Member.activeAlert`). `deviceStatus` is **inside** `member`, not a separate object.
+>
+> **Source note:** `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` have **no confirmed downstream reference yet** — kept in the contract as placeholders pending FSC / Whalebone mapping.
 
 ---
 
@@ -110,30 +122,52 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 ### 6.1 `GET /home`
 ```json
 { "data": {
-    "familyId":"FAM1024","circleStatus":"Active",
-    "me":{ "membershipId":"M001","displayName":"Vaibhav","role":"ADMIN","isResponder":true,
-      "signals":{"reachabilityReason":"REACHABLE","batteryPercent":82,"ringerMode":"SILENT","networkStrength":"STRONG","available":true} },
+    "familyId":"FAM1024","familyName":"Sharma Family","circleStatus":"Active",
+    "currentMember":{
+      "memberId":"M001","msisdn":"919812300001","relationship":"SELF","airtelCustomer":0,
+      "role":"ADMIN","isResponder":true,"membershipStatus":"Active",
+      "deviceStatus":{"batteryStatus":"82","ringerStatus":"SILENT","networkStrength":"STRONG",
+        "lastSeenOnNetworkTime":"2026-11-26T09:02:00Z","unreachability":null,
+        "permissions":"ENABLED","location":"Available","networkLastLocation":"Available"},
+      "latestCheckInSummary":"Checked in at 9:00 am","activeAlert":null,"featuresBrokenHint":null },
     "members":[
-      {"membershipId":"M003","displayName":"Dad","relationship":"Father","role":"MEMBER",
-       "signals":{"reachabilityReason":"SWITCHED_OFF","lastBatteryLevel":6,"networkStrength":"NONE","lastOnNetworkAt":"2026-11-25T18:40:00Z"}},
-      {"membershipId":"M004","displayName":"Riya","relationship":"Daughter","role":"MEMBER",
-       "signals":{"reachabilityReason":"REACHABLE","batteryPercent":58,"ringerMode":"VIBRATE"}}],
-    "responders":["919812300001","919812300002"],"activeAlertsCount":1 },
+      {"memberId":"M003","msisdn":"919812300003","relationship":"Father","airtelCustomer":0,
+       "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
+       "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
+         "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
+         "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
+       "latestCheckInSummary":null,
+       "activeAlert":{"alertType":"LOW_BATTERY","message":"Dad's phone is switched off","raisedAt":"2026-11-25T18:41:00Z"},
+       "featuresBrokenHint":"Location is unavailable"},
+      {"memberId":"M004","msisdn":"919812300004","relationship":"Daughter","airtelCustomer":1,
+       "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
+       "deviceStatus":{"batteryStatus":"58","ringerStatus":"VIBRATE","networkStrength":"MODERATE",
+         "lastSeenOnNetworkTime":"2026-11-26T08:55:00Z","unreachability":null,
+         "permissions":"PARTIAL","location":"Available","networkLastLocation":"Available"},
+       "latestCheckInSummary":null,"activeAlert":null,"featuresBrokenHint":null}],
+    "activeAlertsCount":1 },
   "traceId":"dajkkl_12373","status":"SUCCESS","message":"Family home fetched successfully","errors":null,"statusCode":200 }
 ```
 
 ### 6.2 `GET /members/M003` (Dad offline)
 ```json
 { "data": {
-    "member":{"membershipId":"M003","displayName":"Dad","relationship":"Father","role":"MEMBER","membershipStatus":"Active"},
+    "member":{
+      "memberId":"M003","msisdn":"919812300003","relationship":"Father","airtelCustomer":0,
+      "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
+      "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
+        "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
+        "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
+      "latestCheckInSummary":null,
+      "activeAlert":{"alertType":"LOW_BATTERY","message":"Dad's phone is switched off","raisedAt":"2026-11-25T18:41:00Z"},
+      "featuresBrokenHint":"Location is unavailable"},
     "services":[{"service":"SOS","working":false,"status":"NOT_WORKING","missingPermission":"LOCATION"}],
-    "deviceDetail":{"lastBatteryLevel":6,"phoneOff":true,"reachable":false,"reachabilityReason":"SWITCHED_OFF",
-      "ringerMode":"NORMAL","networkStrength":"NONE","simStatus":"ACTIVE","checkinWorking":false,"sosWorking":false,
-      "appInstalled":true,"lastOnNetworkAt":"2026-11-25T18:40:00Z"},
+    "latestCheckIn":null,
     "deviceSafety":{"status":"ON","protections":["Dangerous websites","Scam links","Ads"]},
-    "safetyReportUrl":"https://airtel.in/safety-report/919812300003" },
+    "parentalControl":{"activated":false,"screenTimeDailyMinutes":null} },
   "traceId":"dajkkl_12374","status":"SUCCESS","message":"Member fetched successfully","errors":null,"statusCode":200 }
 ```
+> `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` shown for shape only — downstream source **pending**.
 
 ### 6.3 `GET /history`
 ```json
@@ -155,9 +189,10 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 | `membershipStatus` | Active, InvitePending, Paused, Inactive |
 | `service` | CHECKIN, SOS, FRAUD_SPAM, REACHABILITY, SAFE_TRIP, DEVICE_SAFETY, PARENTAL_CONTROLS |
 | `ServiceStatus.status` | WORKING, NOT_WORKING, MISSING_PERMISSION, NOT_SUBSCRIBED, NOT_AVAILABLE |
-| `reachabilityReason` | REACHABLE, SWITCHED_OFF, NO_COVERAGE, SWITCHED_OFF_OR_FLIGHT, BATTERY_DEAD, INACTIVE_NUMBER |
-| `ringerMode` | NORMAL, VIBRATE, SILENT |
-| `simStatus` | ACTIVE, INACTIVE, RECHARGE_LAPSED, NEW_OWNER, PORTED_OUT |
+| `deviceStatus.ringerStatus` | NORMAL, VIBRATE, SILENT |
+| `deviceStatus.networkStrength` | STRONG, MODERATE, WEAK, NONE |
+| `deviceStatus.unreachability` | SWITCHED_OFF, NO_COVERAGE, SWITCHED_OFF_OR_FLIGHT, BATTERY_DEAD, INACTIVE_NUMBER (`null` = reachable) |
+| `deviceStatus.permissions` | ENABLED, DISABLED, PARTIAL |
 | `alertType` | SOS, CHECKIN, CHECKIN_NEED_HELP, FRAUD_SPAM, LOW_BATTERY, BACK_ONLINE, GEOFENCE, DEVICE_SAFETY, CIRCLE_EVENT, PARENTAL_REQUEST |
 | `eventType` (history) | CHECK_IN, SOS, FRAUD, ALARM, DEVICE_STATUS |
 
@@ -188,7 +223,7 @@ Error response shape:
 
 - **Caching:** `/home` is a heavy fan-out — cache per family ~1–2 min; signals are hourly-cadence, SOS/live read fresh.
 - **Role scoping:** pass caller `msisdn`/`role`; fraud & low-battery are responder-only in `/history`.
-- **Non-Airtel members:** network signals absent → `Signals.available=false`; app shows the fixed "unavailable features" message.
+- **Non-Airtel members:** network signals absent → `deviceStatus` network fields (`networkStrength`, `networkLastLocation`, `lastSeenOnNetworkTime`) come back null/NONE; app shows the fixed "unavailable features" message.
 - **Tracing:** `X-Request-ID` propagated App → BEFE → Channel BE → downstream; returned as `traceId`.
 
 ## 10. Downstream mapping (quick reference)
@@ -204,6 +239,7 @@ Error response shape:
 | Date | Version | Change |
 |---|---|---|
 | 26 Nov 2026 | 1.0 | Initial Layer-1 spec: `/home`, `/members/{id}`, `/history` with aggregate DTOs + examples |
+| 29 Nov 2026 | 1.1 | Naming sync with swagger: `me`→`currentMember`; shared `Member` with `deviceStatus` **inside** (unified `DeviceStatus`: `batteryStatus`, `ringerStatus`, `networkStrength`, `lastSeenOnNetworkTime`, `unreachability`, `permissions`, `location`, `networkLastLocation`); removed `responders[]`, `Signals`/`DeviceDetail`/`MemberInfo` split, `checkInHistory`, `safetyReportUrl`; `/members` → `member` + `services` + `latestCheckIn` + `deviceSafety` + `parentalControl` (last four marked **source-pending**) |
 
 ---
 

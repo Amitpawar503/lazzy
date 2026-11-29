@@ -1,23 +1,21 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>docs/family-safety/BEFE-Layer1-Confluence</title><style>:root{--bg:#fff;--fg:#1f2430;--muted:#5b6472;--line:#e3e7ee;--accent:#d0021b;--accent2:#1a5e9a;--code:#f4f6f9;--th:#f0f3f8;--zebra:#fafbfd;}
-*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-.wrap{max-width:1040px;margin:0 auto;padding:40px 24px 80px;}
-.doc-head{border-bottom:3px solid var(--accent);padding-bottom:12px;margin-bottom:8px}
-.doc-head .kicker{color:var(--accent);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
-h1{font-size:27px;line-height:1.25;margin:.2em 0 .3em}
-h2{font-size:21px;margin:1.7em 0 .5em;padding-top:.4em;border-top:1px solid var(--line);color:var(--accent2)}
-h3{font-size:17px;margin:1.2em 0 .4em}h4{font-size:14px;margin:1em 0 .3em;color:var(--muted)}
-a{color:var(--accent2);text-decoration:none}
-code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.86em;font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace}
-pre code{display:block;padding:12px;overflow:auto;white-space:pre}
-pre{background:var(--code);padding:0;border-radius:6px;overflow:auto}
-table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
-th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
-th{background:var(--th);font-weight:600}tr:nth-child(even){background:var(--zebra)}
-blockquote{border-left:4px solid var(--accent2);margin:12px 0;padding:6px 14px;background:#f6f9fc;color:var(--muted)}
-hr{border:0;border-top:1px solid var(--line);margin:24px 0}
-.mermaid{background:#fcfdff;border:1px solid var(--line);border-radius:8px;padding:14px;margin:16px 0;text-align:center;overflow-x:auto}
-.mermaid svg{max-width:100%;height:auto}
-@media print{.mermaid,table,pre{break-inside:avoid}.wrap{padding:0 6px}table{font-size:10.5px}}</style></head><body><div class="wrap"><div class="doc-head"><div class="kicker">Airtel Family Safety · Orchestration Layer</div></div><article id="content"><h1>Family Safety — BEFE Layer-1 API Specification</h1>
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Family Safety — BEFE Layer-1 API Specification</h1>
 <blockquote>
 <p><strong>Space:</strong> Family Safety · <strong>Status:</strong> Draft for review · <strong>Owner:</strong> Channel / BEFE · <strong>Last updated:</strong> 26 Nov 2026
 <strong>Related:</strong> FSC v2.0 swagger (<code>/fsc</code>) · Whalebone API-flow HLD · End-to-End API-flow HLD · Device-Info Requirements</p>
@@ -33,7 +31,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Returns</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>GET /home</code></td>
 <td>Home (04), Settings (11)</td>
 <td>Family + members (relation, role, responder) + <strong>signals</strong> + <strong>active services</strong> + subscription + recent history</td>
@@ -48,13 +47,15 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>Alerts &amp; history (12)</td>
 <td>Role-scoped alert/activity history</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <ul>
 <li><strong>Base path:</strong> <code>/befe/fsc/v1</code></li>
 <li><strong>Identity:</strong> <code>familyId = circleId</code>, <code>msisdn = deviceId = subscriptionId</code>.</li>
-<li><strong>Envelope (all responses):</strong> <code>{ data, traceId, status, message, errors, statusCode }</code>.<ul>
-<li>Success: <code>data</code> = payload, <code>status="SUCCESS"</code>, <code>errors=null</code>, <code>statusCode=200</code>.</li>
-<li>Error: <code>data=null</code>, <code>status="FAILURE"</code>, <code>errors=[{code,message,field}]</code>, <code>statusCode=4xx/5xx</code>.</li>
+<li><strong>Envelope (all responses):</strong> <code>{ data, traceId, status, message, errors, statusCode }</code>.
+<ul>
+<li>Success: <code>data</code> = payload, <code>status=&quot;SUCCESS&quot;</code>, <code>errors=null</code>, <code>statusCode=200</code>.</li>
+<li>Error: <code>data=null</code>, <code>status=&quot;FAILURE&quot;</code>, <code>errors=[{code,message,field}]</code>, <code>statusCode=4xx/5xx</code>.</li>
 <li><code>errors[].code</code> (e.g. <code>SH-40001</code>) = application error code (namespace <code>SH</code> = Safety-Hub): a <strong>stable id independent of HTTP status/wording</strong>, for programmatic client handling, log/support correlation. <code>statusCode</code> = HTTP transport category; the app <code>code</code> = the precise business error; <code>field</code> = offending param.</li>
 </ul>
 </li>
@@ -79,7 +80,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Notes</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>familyId</code>, <code>familyName</code></td>
 <td>string</td>
 <td>circle identity</td>
@@ -90,30 +92,23 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>Active / Expiring / Paused / Closing</td>
 </tr>
 <tr>
-<td><code>me</code></td>
-<td>MemberCard</td>
+<td><code>currentMember</code></td>
+<td>Member</td>
 <td>the caller's own card</td>
 </tr>
 <tr>
 <td><code>members[]</code></td>
-<td>MemberCard</td>
+<td>Member</td>
 <td>other members</td>
-</tr>
-<tr>
-<td><code>responders[]</code></td>
-<td>string[]</td>
-<td>responder MSISDNs</td>
 </tr>
 <tr>
 <td><code>activeAlertsCount</code></td>
 <td>int</td>
 <td>badge on Alerts &amp; history</td>
 </tr>
-</tbody></table>
-<blockquote>
-<p><strong>Note:</strong> <code>subscription</code>, <code>recentHistory</code> (history) and per-member <code>activeServices</code> are <strong>not</strong> on <code>/home</code> — history comes from <code>/history</code>, services from <code>/members/{id}</code>.</p>
-</blockquote>
-<p><strong>MemberCard</strong></p>
+</tbody>
+</table>
+<p><strong>Member</strong> (shared by <code>/home</code> and <code>/members/{id}</code>)</p>
 <table>
 <thead>
 <tr>
@@ -122,15 +117,16 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Source</th>
 </tr>
 </thead>
-<tbody><tr>
-<td><code>membershipId</code>, <code>msisdn</code>, <code>displayName</code></td>
+<tbody>
+<tr>
+<td><code>memberId</code>, <code>msisdn</code></td>
 <td>string</td>
 <td>FSC member</td>
 </tr>
 <tr>
 <td><code>relationship</code></td>
 <td>string</td>
-<td><strong>UCM</strong> (Mom/Dad)</td>
+<td><strong>UCM</strong> (Mom/Dad/SELF)</td>
 </tr>
 <tr>
 <td><code>airtelCustomer</code></td>
@@ -153,15 +149,80 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>Active / InvitePending / Paused / Inactive</td>
 </tr>
 <tr>
-<td><code>signals</code></td>
-<td>Signals</td>
-<td>FSC device/status + Network</td>
+<td><code>deviceStatus</code></td>
+<td>DeviceStatus</td>
+<td>device + network status (below)</td>
 </tr>
-</tbody></table>
-<blockquote>
-<p><strong>Note:</strong> <code>latestCheckInSummary</code>, <code>activeAlert</code> and <code>featuresBrokenHint</code> are <strong>not</strong> on the <code>/home</code> member card — check-in and alert detail come from <code>/members/{id}</code> and <code>/history</code>.</p>
-</blockquote>
-<p><strong>Example</strong> — see swagger "Example Value" or §6.1 below.</p>
+<tr>
+<td><code>latestCheckInSummary</code></td>
+<td>string</td>
+<td>check-in summary</td>
+</tr>
+<tr>
+<td><code>activeAlert</code></td>
+<td>AlertSummary</td>
+<td>highest-priority alert (or null)</td>
+</tr>
+<tr>
+<td><code>featuresBrokenHint</code></td>
+<td>string</td>
+<td>e.g. &quot;Location is unavailable&quot;</td>
+</tr>
+</tbody>
+</table>
+<p><strong>DeviceStatus</strong></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>batteryStatus</code></td>
+<td>string</td>
+<td>battery % as string e.g. &quot;82&quot;</td>
+</tr>
+<tr>
+<td><code>ringerStatus</code></td>
+<td>enum</td>
+<td>NORMAL / VIBRATE / SILENT</td>
+</tr>
+<tr>
+<td><code>networkStrength</code></td>
+<td>enum</td>
+<td>STRONG / MODERATE / WEAK / NONE</td>
+</tr>
+<tr>
+<td><code>lastSeenOnNetworkTime</code></td>
+<td>date-time</td>
+<td>last on network</td>
+</tr>
+<tr>
+<td><code>unreachability</code></td>
+<td>enum</td>
+<td>SWITCHED_OFF / NO_COVERAGE / SWITCHED_OFF_OR_FLIGHT / BATTERY_DEAD / INACTIVE_NUMBER — <strong>null = reachable</strong></td>
+</tr>
+<tr>
+<td><code>permissions</code></td>
+<td>enum</td>
+<td>ENABLED / DISABLED / PARTIAL</td>
+</tr>
+<tr>
+<td><code>location</code></td>
+<td>string</td>
+<td>device GPS availability (SOS): &quot;Available&quot; / null</td>
+</tr>
+<tr>
+<td><code>networkLastLocation</code></td>
+<td>string</td>
+<td>network LBS last-known: &quot;Available&quot; / null</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Example</strong> — see swagger &quot;Example Value&quot; or §6.1 below.</p>
 <hr>
 <h2>4. API 2 — <code>GET /members/{membershipId}</code></h2>
 <p><strong>Purpose:</strong> member detail page in one call.
@@ -176,47 +237,38 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Notes</th>
 </tr>
 </thead>
-<tbody><tr>
-<td><code>member</code></td>
-<td>MemberInfo</td>
-<td><strong>identity only</strong> (relation, role, status) — <strong>no signals</strong></td>
-</tr>
+<tbody>
 <tr>
-<td><code>deviceDetail</code></td>
-<td>DeviceDetail</td>
-<td><strong>external</strong> device + signal data (battery, ringer, phoneOff, reachable, signal, SIM, checkinWorking, sosWorking, location). Signals live here only — not duplicated inside <code>member</code>.</td>
+<td><code>member</code></td>
+<td>Member</td>
+<td>the same shared <code>Member</code> object as on <code>/home</code> (identity + <code>deviceStatus</code> inside)</td>
 </tr>
 <tr>
 <td><code>services[]</code></td>
 <td>ServiceStatus</td>
-<td>per-service availability/health</td>
+<td>per-service availability/health — <strong>source pending</strong></td>
 </tr>
 <tr>
-<td><code>latestCheckIn</code>, <code>checkInHistory[]</code></td>
+<td><code>latestCheckIn</code></td>
 <td>CheckInEntry</td>
-<td>FSC check-in</td>
-</tr>
-<tr>
-<td><code>activeAlert</code></td>
-<td>AlertSummary</td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>safetyReportUrl</code></td>
-<td>string</td>
-<td>3-month Safety Report deep link</td>
+<td>FSC check-in — <strong>source pending</strong></td>
 </tr>
 <tr>
 <td><code>deviceSafety</code></td>
 <td>object</td>
-<td>status + protections (if advanced; Whalebone)</td>
+<td><code>{ status, protections[] }</code> (if advanced; Whalebone) — <strong>source pending</strong></td>
 </tr>
 <tr>
-<td><code>parental</code></td>
+<td><code>parentalControl</code></td>
 <td>object</td>
-<td>activated + screen-time (if advanced)</td>
+<td><code>{ activated, screenTimeDailyMinutes }</code> (if advanced) — <strong>source pending</strong></td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Removed from this response:</strong> <code>checkInHistory</code>, <code>deviceDetail</code>/<code>MemberInfo</code> split, <code>safetyReportUrl</code>, <code>activeAlert</code> at top level (alert now rides inside <code>Member.activeAlert</code>). <code>deviceStatus</code> is <strong>inside</strong> <code>member</code>, not a separate object.</p>
+<p><strong>Source note:</strong> <code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> have <strong>no confirmed downstream reference yet</strong> — kept in the contract as placeholders pending FSC / Whalebone mapping.</p>
+</blockquote>
 <hr>
 <h2>5. API 3 — <code>GET /history</code></h2>
 <p><strong>Purpose:</strong> alerts &amp; activity history.
@@ -226,35 +278,59 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <hr>
 <h2>6. Example responses</h2>
 <h3>6.1 <code>GET /home</code></h3>
-<pre><code class="language-json">{ "data": {
-    "familyId":"FAM1024","circleStatus":"Active",
-    "me":{ "membershipId":"M001","displayName":"Vaibhav","role":"ADMIN","isResponder":true,
-      "signals":{"reachabilityReason":"REACHABLE","batteryPercent":82,"ringerMode":"SILENT","networkStrength":"STRONG","available":true} },
-    "members":[
-      {"membershipId":"M003","displayName":"Dad","relationship":"Father","role":"MEMBER",
-       "signals":{"reachabilityReason":"SWITCHED_OFF","lastBatteryLevel":6,"networkStrength":"NONE","lastOnNetworkAt":"2026-11-25T18:40:00Z"}},
-      {"membershipId":"M004","displayName":"Riya","relationship":"Daughter","role":"MEMBER",
-       "signals":{"reachabilityReason":"REACHABLE","batteryPercent":58,"ringerMode":"VIBRATE"}}],
-    "responders":["919812300001","919812300002"],"activeAlertsCount":1 },
-  "traceId":"dajkkl_12373","status":"SUCCESS","message":"Family home fetched successfully","errors":null,"statusCode":200 }
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;familyId&quot;:&quot;FAM1024&quot;,&quot;familyName&quot;:&quot;Sharma Family&quot;,&quot;circleStatus&quot;:&quot;Active&quot;,
+    &quot;currentMember&quot;:{
+      &quot;memberId&quot;:&quot;M001&quot;,&quot;msisdn&quot;:&quot;919812300001&quot;,&quot;relationship&quot;:&quot;SELF&quot;,&quot;airtelCustomer&quot;:0,
+      &quot;role&quot;:&quot;ADMIN&quot;,&quot;isResponder&quot;:true,&quot;membershipStatus&quot;:&quot;Active&quot;,
+      &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;82&quot;,&quot;ringerStatus&quot;:&quot;SILENT&quot;,&quot;networkStrength&quot;:&quot;STRONG&quot;,
+        &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T09:02:00Z&quot;,&quot;unreachability&quot;:null,
+        &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+      &quot;latestCheckInSummary&quot;:&quot;Checked in at 9:00 am&quot;,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null },
+    &quot;members&quot;:[
+      {&quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;919812300003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
+       &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
+       &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
+         &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
+         &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+       &quot;latestCheckInSummary&quot;:null,
+       &quot;activeAlert&quot;:{&quot;alertType&quot;:&quot;LOW_BATTERY&quot;,&quot;message&quot;:&quot;Dad's phone is switched off&quot;,&quot;raisedAt&quot;:&quot;2026-11-25T18:41:00Z&quot;},
+       &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;},
+      {&quot;memberId&quot;:&quot;M004&quot;,&quot;msisdn&quot;:&quot;919812300004&quot;,&quot;relationship&quot;:&quot;Daughter&quot;,&quot;airtelCustomer&quot;:1,
+       &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
+       &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;58&quot;,&quot;ringerStatus&quot;:&quot;VIBRATE&quot;,&quot;networkStrength&quot;:&quot;MODERATE&quot;,
+         &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T08:55:00Z&quot;,&quot;unreachability&quot;:null,
+         &quot;permissions&quot;:&quot;PARTIAL&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+       &quot;latestCheckInSummary&quot;:null,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null}],
+    &quot;activeAlertsCount&quot;:1 },
+  &quot;traceId&quot;:&quot;dajkkl_12373&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;Family home fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
 </code></pre>
 <h3>6.2 <code>GET /members/M003</code> (Dad offline)</h3>
-<pre><code class="language-json">{ "data": {
-    "member":{"membershipId":"M003","displayName":"Dad","relationship":"Father","role":"MEMBER","membershipStatus":"Active"},
-    "services":[{"service":"SOS","working":false,"status":"NOT_WORKING","missingPermission":"LOCATION"}],
-    "deviceDetail":{"lastBatteryLevel":6,"phoneOff":true,"reachable":false,"reachabilityReason":"SWITCHED_OFF",
-      "ringerMode":"NORMAL","networkStrength":"NONE","simStatus":"ACTIVE","checkinWorking":false,"sosWorking":false,
-      "appInstalled":true,"lastOnNetworkAt":"2026-11-25T18:40:00Z"},
-    "deviceSafety":{"status":"ON","protections":["Dangerous websites","Scam links","Ads"]},
-    "safetyReportUrl":"https://airtel.in/safety-report/919812300003" },
-  "traceId":"dajkkl_12374","status":"SUCCESS","message":"Member fetched successfully","errors":null,"statusCode":200 }
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;member&quot;:{
+      &quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;919812300003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
+      &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
+      &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
+        &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
+        &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+      &quot;latestCheckInSummary&quot;:null,
+      &quot;activeAlert&quot;:{&quot;alertType&quot;:&quot;LOW_BATTERY&quot;,&quot;message&quot;:&quot;Dad's phone is switched off&quot;,&quot;raisedAt&quot;:&quot;2026-11-25T18:41:00Z&quot;},
+      &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;},
+    &quot;services&quot;:[{&quot;service&quot;:&quot;SOS&quot;,&quot;working&quot;:false,&quot;status&quot;:&quot;NOT_WORKING&quot;,&quot;missingPermission&quot;:&quot;LOCATION&quot;}],
+    &quot;latestCheckIn&quot;:null,
+    &quot;deviceSafety&quot;:{&quot;status&quot;:&quot;ON&quot;,&quot;protections&quot;:[&quot;Dangerous websites&quot;,&quot;Scam links&quot;,&quot;Ads&quot;]},
+    &quot;parentalControl&quot;:{&quot;activated&quot;:false,&quot;screenTimeDailyMinutes&quot;:null} },
+  &quot;traceId&quot;:&quot;dajkkl_12374&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;Member fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
 </code></pre>
+<blockquote>
+<p><code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> shown for shape only — downstream source <strong>pending</strong>.</p>
+</blockquote>
 <h3>6.3 <code>GET /history</code></h3>
-<pre><code class="language-json">{ "data": {
-    "historyInfos":[
-      {"eventId":"H101","eventType":"CHECK_IN","memberMsisdn":"919812300002","displayName":"Mom","status":"Received","message":"Mom replied 'I'm fine' to the 9:00 am check-in","eventTimestamp":"2026-11-26T09:04:00Z"},
-      {"eventId":"H099","eventType":"FRAUD","displayName":"Mom","status":"Warned","message":"Mom got a spam call — you sent her a warning","eventTimestamp":"2026-11-25T13:42:00Z"}] },
-  "traceId":"dajkkl_12375","status":"SUCCESS","message":"History fetched successfully","errors":null,"statusCode":200 }
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;historyInfos&quot;:[
+      {&quot;eventId&quot;:&quot;H101&quot;,&quot;eventType&quot;:&quot;CHECK_IN&quot;,&quot;memberMsisdn&quot;:&quot;919812300002&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Received&quot;,&quot;message&quot;:&quot;Mom replied 'I'm fine' to the 9:00 am check-in&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-26T09:04:00Z&quot;},
+      {&quot;eventId&quot;:&quot;H099&quot;,&quot;eventType&quot;:&quot;FRAUD&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Warned&quot;,&quot;message&quot;:&quot;Mom got a spam call — you sent her a warning&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-25T13:42:00Z&quot;}] },
+  &quot;traceId&quot;:&quot;dajkkl_12375&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;History fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
 </code></pre>
 <hr>
 <h2>7. Enumerations</h2>
@@ -265,7 +341,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Values</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>circleStatus</code></td>
 <td>Active, Expiring, Paused, Closing</td>
 </tr>
@@ -286,16 +363,20 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>WORKING, NOT_WORKING, MISSING_PERMISSION, NOT_SUBSCRIBED, NOT_AVAILABLE</td>
 </tr>
 <tr>
-<td><code>reachabilityReason</code></td>
-<td>REACHABLE, SWITCHED_OFF, NO_COVERAGE, SWITCHED_OFF_OR_FLIGHT, BATTERY_DEAD, INACTIVE_NUMBER</td>
-</tr>
-<tr>
-<td><code>ringerMode</code></td>
+<td><code>deviceStatus.ringerStatus</code></td>
 <td>NORMAL, VIBRATE, SILENT</td>
 </tr>
 <tr>
-<td><code>simStatus</code></td>
-<td>ACTIVE, INACTIVE, RECHARGE_LAPSED, NEW_OWNER, PORTED_OUT</td>
+<td><code>deviceStatus.networkStrength</code></td>
+<td>STRONG, MODERATE, WEAK, NONE</td>
+</tr>
+<tr>
+<td><code>deviceStatus.unreachability</code></td>
+<td>SWITCHED_OFF, NO_COVERAGE, SWITCHED_OFF_OR_FLIGHT, BATTERY_DEAD, INACTIVE_NUMBER (<code>null</code> = reachable)</td>
+</tr>
+<tr>
+<td><code>deviceStatus.permissions</code></td>
+<td>ENABLED, DISABLED, PARTIAL</td>
 </tr>
 <tr>
 <td><code>alertType</code></td>
@@ -305,13 +386,14 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td><code>eventType</code> (history)</td>
 <td>CHECK_IN, SOS, FRAUD, ALARM, DEVICE_STATUS</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h2>8. Error envelope &amp; codes</h2>
 <p>Error response shape:</p>
-<pre><code class="language-json">{ "data": null, "traceId": "b70f89b1", "status": "FAILURE",
-  "message": "Query parameter 'familyId' is required",
-  "errors": [ { "code": "SH-40001", "message": "Query parameter 'familyId' is required", "field": "familyId" } ],
-  "statusCode": 400 }
+<pre><code class="language-json">{ &quot;data&quot;: null, &quot;traceId&quot;: &quot;b70f89b1&quot;, &quot;status&quot;: &quot;FAILURE&quot;,
+  &quot;message&quot;: &quot;Query parameter 'familyId' is required&quot;,
+  &quot;errors&quot;: [ { &quot;code&quot;: &quot;SH-40001&quot;, &quot;message&quot;: &quot;Query parameter 'familyId' is required&quot;, &quot;field&quot;: &quot;familyId&quot; } ],
+  &quot;statusCode&quot;: 400 }
 </code></pre>
 <table>
 <thead>
@@ -322,7 +404,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Meaning</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>SH-40001</code></td>
 <td>400</td>
 <td>VALIDATION</td>
@@ -370,13 +453,14 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>DOWNSTREAM</td>
 <td>Downstream timed out</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <p><strong>Why an app <code>code</code> in addition to <code>statusCode</code>?</strong> <code>statusCode</code> is the HTTP transport category (many errors share 400/502); the app <code>code</code> (<code>SH-xxxxx</code>) is a <strong>stable, precise business-error id</strong> that doesn't change with HTTP status or message wording — used by the client to branch logic, and by support/ops to correlate logs via <code>traceId</code>. <code>field</code> names the offending parameter.</p>
 <h2>9. Non-functional</h2>
 <ul>
 <li><strong>Caching:</strong> <code>/home</code> is a heavy fan-out — cache per family ~1–2 min; signals are hourly-cadence, SOS/live read fresh.</li>
 <li><strong>Role scoping:</strong> pass caller <code>msisdn</code>/<code>role</code>; fraud &amp; low-battery are responder-only in <code>/history</code>.</li>
-<li><strong>Non-Airtel members:</strong> network signals absent → <code>Signals.available=false</code>; app shows the fixed "unavailable features" message.</li>
+<li><strong>Non-Airtel members:</strong> network signals absent → <code>deviceStatus</code> network fields (<code>networkStrength</code>, <code>networkLastLocation</code>, <code>lastSeenOnNetworkTime</code>) come back null/NONE; app shows the fixed &quot;unavailable features&quot; message.</li>
 <li><strong>Tracing:</strong> <code>X-Request-ID</code> propagated App → BEFE → Channel BE → downstream; returned as <code>traceId</code>.</li>
 </ul>
 <h2>10. Downstream mapping (quick reference)</h2>
@@ -389,7 +473,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Network/Whalebone</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>/home</code></td>
 <td>family/get, member/get, device/status/fetch, history/fetch</td>
 <td>titles</td>
@@ -407,7 +492,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>titles</td>
 <td>—</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h2>11. Change log</h2>
 <table>
 <thead>
@@ -417,12 +503,21 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Change</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td>26 Nov 2026</td>
 <td>1.0</td>
 <td>Initial Layer-1 spec: <code>/home</code>, <code>/members/{id}</code>, <code>/history</code> with aggregate DTOs + examples</td>
 </tr>
-</tbody></table>
+<tr>
+<td>29 Nov 2026</td>
+<td>1.1</td>
+<td>Naming sync with swagger: <code>me</code>→<code>currentMember</code>; shared <code>Member</code> with <code>deviceStatus</code> <strong>inside</strong> (unified <code>DeviceStatus</code>: <code>batteryStatus</code>, <code>ringerStatus</code>, <code>networkStrength</code>, <code>lastSeenOnNetworkTime</code>, <code>unreachability</code>, <code>permissions</code>, <code>location</code>, <code>networkLastLocation</code>); removed <code>responders[]</code>, <code>Signals</code>/<code>DeviceDetail</code>/<code>MemberInfo</code> split, <code>checkInHistory</code>, <code>safetyReportUrl</code>; <code>/members</code> → <code>member</code> + <code>services</code> + <code>latestCheckIn</code> + <code>deviceSafety</code> + <code>parentalControl</code> (last four marked <strong>source-pending</strong>)</td>
+</tr>
+</tbody>
+</table>
 <hr>
 <p><em>Attachments: <code>befe-layer1-swagger.html</code> (Swagger UI, Try-it-out), <code>befe-layer1-swagger.json</code> (import to Postman). This page is the source of truth for the App ↔ BEFE contract.</em></p>
-</article></div></body></html>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
