@@ -1,0 +1,395 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>BEFE Layer-1 — Binding &amp; Gap Analysis</h1>
+<p><strong>Date:</strong> 29 Nov 2026
+<strong>Inputs:</strong> <code>befe-layer1-swagger(4).html</code> (App→Channel-BE contract), <code>swagger-api-docs-FSC_v2.0.html</code> (downstream FSC), <code>befe-layer1-api-contract-confluence.pdf</code> (contract doc, page v1.1), and the <code>MYAIR-123570-Safety-Circle-APIs @ c129520</code> controller code.
+<strong>Question answered:</strong> which Layer-1 flows are <strong>bound</strong> (wired controller → downstream) vs <strong>missing</strong>, and whether all use cases + error handling from <code>swagger(4)</code> are covered.</p>
+<hr>
+<h2>0. First, the envelope drift (read this before the tables)</h2>
+<p>The three contract artifacts and the code are on <strong>three different envelopes</strong>. This is the single biggest reconciliation item — the code does <strong>not</strong> implement <code>swagger(4)</code>'s envelope.</p>
+<table>
+<thead>
+<tr>
+<th>Artifact</th>
+<th>Success envelope</th>
+<th>Error envelope</th>
+<th><code>ApiError</code> id field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>swagger(4)</strong> (you call this the controller contract)</td>
+<td><code>{ data:{…}, traceId, status, message, errors, statusCode }</code> wrapper</td>
+<td><code>{ data:null, traceId, status, message, errors[], statusCode }</code></td>
+<td><code>field</code></td>
+</tr>
+<tr>
+<td><strong>Confluence</strong> (v1.1)</td>
+<td><strong>flat</strong> <code>…payload, responseCode, responseMessage, transactionId, traceId</code></td>
+<td><code>{ status, message, httpStatusCode, traceId, errors[] }</code></td>
+<td><code>type</code></td>
+</tr>
+<tr>
+<td><strong>Git code</strong> (<code>c129520</code>)</td>
+<td><strong>flat</strong> <code>…payload, responseCode, responseMessage, traceId</code> (+<code>transactionId</code> on <code>/history</code> only)</td>
+<td><code>{ errors[], traceId }</code> only</td>
+<td><code>type</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Finding E0.</strong> The git controller follows the <strong>Confluence flat</strong> success shape, not <code>swagger(4)</code>'s <code>{data,…,statusCode}</code> wrapper. So if <code>swagger(4)</code> is the authoritative controller contract, the code is non-conformant on the envelope for <strong>every</strong> endpoint. Its error body is also a reduced subset — it drops <code>status</code>, <code>message</code>, and <code>statusCode</code>/<code>httpStatusCode</code>. <strong>Pick one envelope and align all three + the code.</strong> (My recommendation: the flat <code>responseCode/responseMessage/traceId</code> the code already emits, then update <code>swagger(4)</code> to match — which is what the v1.2 swagger in this repo already did.)</p>
+<hr>
+<h2>1. Endpoint binding matrix</h2>
+<table>
+<thead>
+<tr>
+<th>Layer-1 endpoint (contract)</th>
+<th>Git controller</th>
+<th>Bound?</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /home?familyId&amp;msisdn</code></td>
+<td><code>FamilySafetyController.fetchHome</code> → <code>HomeService</code></td>
+<td>✅ <strong>Bound</strong></td>
+<td>Identity + device status wired; <strong>alerts/check-in not wired</strong> (see §3)</td>
+</tr>
+<tr>
+<td><code>GET /members/{membershipId}?familyId</code></td>
+<td><code>FamilySafetyController.fetchMember</code> → <code>MemberService</code></td>
+<td>⚠️ <strong>Bound, different URI</strong></td>
+<td>Code exposes <code>GET /member?familyId&amp;memberId</code> (query param, singular) — <strong>not</strong> the <code>/members/{membershipId}</code> path the contract + FSC-resolution note specify</td>
+</tr>
+<tr>
+<td><code>GET /history?familyId&amp;…</code></td>
+<td><code>FamilySafetyController.fetchHistory</code> → <code>HistoryService</code></td>
+<td>✅ <strong>Bound</strong></td>
+<td><code>history/fetch</code> wired; <strong>role scoping + UCM titles not wired</strong> (see §3)</td>
+</tr>
+<tr>
+<td>—</td>
+<td><code>POST /family-safety/profile</code> (UCM passthrough)</td>
+<td>➕ <strong>Extra</strong></td>
+<td>Not part of the Layer-1 contract; legacy/debug profile read</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>2. Downstream FSC v2.0 coverage</h2>
+<p>FSC v2.0 exposes 15 operations. The BEFE <code>NetworkConnector</code>/<code>UcmConnector</code> wire only four FSC reads + UCM:</p>
+<table>
+<thead>
+<tr>
+<th>FSC v2.0 operation</th>
+<th>Wired by BEFE?</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/v1/family/get</code></td>
+<td>✅</td>
+<td><code>/home</code> family identity</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/member/get</code></td>
+<td>✅</td>
+<td><code>/member</code> identity</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/device/status/fetch</code></td>
+<td>✅</td>
+<td><code>/home</code> + <code>/member</code> device status</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/history/fetch</code></td>
+<td>✅</td>
+<td><code>/history</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/trigger/checkin/status/check</code></td>
+<td>❌ <strong>Not wired</strong></td>
+<td><strong>Needed by <code>/member</code></strong> for <code>latestCheckIn</code>/<code>checkInHistory</code> — <strong>this is the key missing read</strong></td>
+</tr>
+<tr>
+<td><code>POST /api/v1/trigger/checkin/</code> (create/response/dismiss/pause/resume)</td>
+<td>❌</td>
+<td>Check-in write flows (future BEFE endpoint, not Layer-1)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/trigger/sos/</code>, <code>/sos/cancel</code>, <code>/sos/status/check</code></td>
+<td>❌</td>
+<td>SOS flows (stub <code>/protection</code>, <code>/safety-events</code>)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/alarm/incoming</code>, <code>/alarm/sos/kill</code></td>
+<td>❌</td>
+<td>Alarm ingestion (not a Layer-1 read)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/family/save</code>, <code>/member/save</code>, <code>/member/delete</code>, <code>/member/role/update</code></td>
+<td>❌</td>
+<td>Circle write flows (not Layer-1)</td>
+</tr>
+<tr>
+<td>UCM <code>fetchSafetyCircleProfile</code></td>
+<td>✅</td>
+<td><code>/home</code> + <code>/member</code> membership/relationship/roles</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Finding D1.</strong> <code>trigger/checkin/status/check</code> <strong>exists downstream</strong> and the <code>/member</code> contract requires it, but BEFE does not call it → <code>latestCheckIn</code>/<code>checkInHistory</code> come back null. This is a <em>wire-up gap</em>, not a missing downstream.
+<strong>Finding D2.</strong> UCM <code>displayName</code>/titles enrichment is <strong>not</strong> wired into <code>/home</code> or <code>/history</code> (the code's <code>HistoryItem</code> has no <code>displayName</code> field at all), though the contract shows it on every card and history row.
+<strong>Finding D3.</strong> No <strong>Whalebone</strong> connector exists → <code>deviceSafety</code>/<code>parental</code> have no source (genuinely missing downstream, as the contract already marks &quot;advanced feature&quot;).</p>
+<hr>
+<h2>3. Field-level source status (what actually populates)</h2>
+<p>Legend: ✅ bound · 🟡 null (placeholder, downstream exists but unwired) · ⛔ null (no downstream yet) · ✖ dropped/shape-changed vs contract</p>
+<h3><code>/home</code></h3>
+<table>
+<thead>
+<tr>
+<th>Contract field</th>
+<th>Status</th>
+<th>Source / note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>familyId</code>, <code>familyName</code>, <code>circleStatus</code></td>
+<td>✅</td>
+<td>FSC <code>family/get</code> + UCM</td>
+</tr>
+<tr>
+<td><code>me</code> → code <code>currentMember</code></td>
+<td>✖ renamed</td>
+<td>contract <code>me</code>; code <code>currentMember</code></td>
+</tr>
+<tr>
+<td><code>members[]</code> (identity/role/status)</td>
+<td>✅</td>
+<td>UCM circleMembers + FSC family members</td>
+</tr>
+<tr>
+<td><code>signals</code> → code <code>deviceStatus</code></td>
+<td>✖ shape</td>
+<td>contract <code>signals</code> (battery/ringer/network/reachability/available); code <code>deviceStatus</code> (8-field) from <code>device/status/fetch</code>. <strong>Field names differ</strong></td>
+</tr>
+<tr>
+<td><code>responders[]</code></td>
+<td>✖ dropped</td>
+<td>not in code response</td>
+</tr>
+<tr>
+<td><code>activeAlertsCount</code></td>
+<td>🟡 null</td>
+<td><code>history/fetch</code> <strong>not called</strong> on <code>/home</code></td>
+</tr>
+<tr>
+<td>per-member <code>activeAlert</code></td>
+<td>🟡 null</td>
+<td>needs <code>history/fetch</code>; not wired</td>
+</tr>
+<tr>
+<td><code>latestCheckInSummary</code>, <code>featuresBrokenHint</code></td>
+<td>🟡 null</td>
+<td>not computed yet</td>
+</tr>
+</tbody>
+</table>
+<h3><code>/members/{membershipId}</code></h3>
+<table>
+<thead>
+<tr>
+<th>Contract field</th>
+<th>Status</th>
+<th>Source / note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>member</code> (<code>MemberInfo</code>, no signals)</td>
+<td>✖ shape</td>
+<td>code returns <code>MemberDetails</code> <strong>with <code>deviceStatus</code> nested inside</strong> the member; contract keeps member identity-only with device state external</td>
+</tr>
+<tr>
+<td><code>deviceDetail</code> (20+ fields: phoneOff, reachable, lockState, simStatus, checkinWorking, sosWorking, location…)</td>
+<td>✖ <strong>not produced</strong></td>
+<td>code maps only the 8-field <code>deviceStatus</code>; the rich <code>DeviceDetail</code> block is absent</td>
+</tr>
+<tr>
+<td><code>services[]</code></td>
+<td>⛔ null</td>
+<td>no Network service-health source wired</td>
+</tr>
+<tr>
+<td><code>latestCheckIn</code>, <code>checkInHistory[]</code></td>
+<td>🟡 null</td>
+<td><strong><code>trigger/checkin/status/check</code> exists but unwired</strong> (D1)</td>
+</tr>
+<tr>
+<td><code>activeAlert</code></td>
+<td>🟡 null</td>
+<td>needs history; unwired</td>
+</tr>
+<tr>
+<td><code>safetyReportUrl</code></td>
+<td>⛔ null</td>
+<td>no Safety-Report source</td>
+</tr>
+<tr>
+<td><code>deviceSafety</code>, <code>parental</code></td>
+<td>⛔ null</td>
+<td>no Whalebone connector</td>
+</tr>
+</tbody>
+</table>
+<h3><code>/history</code></h3>
+<table>
+<thead>
+<tr>
+<th>Contract field</th>
+<th>Status</th>
+<th>Source / note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>historyInfos[]</code> (eventId, type, timestamp, memberMsisdn, status, message)</td>
+<td>✅</td>
+<td>FSC <code>history/fetch</code></td>
+</tr>
+<tr>
+<td><code>displayName</code> per entry</td>
+<td>✖ absent</td>
+<td>UCM titles <strong>not wired</strong>; code <code>HistoryItem</code> has no <code>displayName</code> field (D2)</td>
+</tr>
+<tr>
+<td>role-scoped visibility (who-sees-what matrix)</td>
+<td>⛔ not implemented</td>
+<td>code <strong>rejects</strong> any <code>role</code> param (<code>HISTORY_ROLE_UNSUPPORTED</code> → 400) and does not re-derive role from token</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>4. Error-handling coverage vs <code>swagger(4)</code></h2>
+<p><code>swagger(4)</code> specifies these 8 cases <strong>per endpoint</strong>, with <code>SH-xxxxx</code> codes. Git <code>GlobalExceptionHandler</code> mapping:</p>
+<table>
+<thead>
+<tr>
+<th>Contract (swagger4)</th>
+<th>Expected</th>
+<th>Git behaviour</th>
+<th>Covered?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>400</strong> <code>SH-40001</code> VALIDATION</td>
+<td>validation / missing <code>familyId</code></td>
+<td><code>MethodArgumentNotValid</code> + <code>MissingRequestHeader</code> → 400; but <strong>missing <code>@RequestParam familyId</code> → Spring default <code>ProblemDetail</code></strong> (not the envelope)</td>
+<td>⚠️ partial</td>
+</tr>
+<tr>
+<td><strong>401</strong> <code>SH-40101</code> AUTH</td>
+<td>missing/invalid token</td>
+<td>Spring Security emits its own 401, <strong>not</strong> the error envelope; <code>SH-40101</code> never produced</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><strong>403</strong> <code>SH-40301</code> FORBIDDEN</td>
+<td>caller not in circle / not allowed</td>
+<td><code>CALLER_NOT_IN_CIRCLE</code>, <code>REQUESTED_MEMBER_NOT_IN_CIRCLE</code> are <code>ServiceException</code> → <strong>mapped to 400 BUSINESS</strong>, not 403</td>
+<td>❌ <strong>wrong status</strong></td>
+</tr>
+<tr>
+<td><strong>404</strong> <code>SH-40401</code> NOT_FOUND</td>
+<td>family/member not found</td>
+<td><code>PROFILE_NOT_FOUND</code>, <code>PARTY_GROUP_NOT_FOUND</code> → <code>ServiceException</code> → <strong>400</strong>, not 404</td>
+<td>❌ <strong>wrong status</strong></td>
+</tr>
+<tr>
+<td><strong>429</strong> <code>SH-42901</code> RATE_LIMIT</td>
+<td>per-MSISDN rate limit</td>
+<td>no rate limiting implemented</td>
+<td>❌</td>
+</tr>
+<tr>
+<td><strong>500</strong> <code>SH-50000</code> UNKNOWN</td>
+<td>unexpected</td>
+<td>generic <code>Exception</code> → 500</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><strong>502</strong> <code>SH-50302</code> DOWNSTREAM</td>
+<td>downstream failed</td>
+<td><code>AdapterException</code> → 502</td>
+<td>✅ status, ✖ <strong>code</strong></td>
+</tr>
+<tr>
+<td><strong>504</strong> <code>SH-50401</code> DOWNSTREAM</td>
+<td>downstream <strong>timed out</strong></td>
+<td>timeout folds into <code>AdapterException</code> → <strong>502</strong>, no distinct 504</td>
+<td>❌</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Finding E1 (status mapping).</strong> Authorization (<strong>403</strong>) and not-found (<strong>404</strong>) both collapse to <strong>400</strong>, and <strong>timeout (504)</strong> collapses to <strong>502</strong>. Only 400/500/502 are reachable today. A client coding against <code>swagger(4)</code>'s status/<code>SH-code</code> contract will mis-handle auth, not-found, rate-limit and timeout.
+<strong>Finding E2 (error codes).</strong> The client-facing <code>code</code> values are <code>NET-001..004</code>, <code>UCM-001</code>, and human strings like <code>&quot;familyId is mandatory&quot;</code> / <code>&quot;type is invalid&quot;</code> — <strong>not</strong> the <code>SH-xxxxx</code> namespace the contract (and all three error tables) promise. Introduce an <code>AppErrorCode → SH-xxxxx + HTTP status</code> table.
+<strong>Finding E3 (error body).</strong> Body is <code>{errors[{code,message,type}], traceId}</code> — missing <code>status</code>, <code>message</code>, and <code>statusCode</code>/<code>httpStatusCode</code>; and <code>ApiError</code> uses <code>type</code> where <code>swagger(4)</code> uses <code>field</code>. Doesn't match <code>swagger(4)</code> or the Confluence error envelope exactly.
+<strong>Finding E4 (missing-param).</strong> A missing required query param bypasses the envelope entirely (Spring <code>ProblemDetail</code>). Add a <code>MissingServletRequestParameterException</code> handler emitting <code>SH-40001</code>.</p>
+<hr>
+<h2>5. Verdict — bound vs missing</h2>
+<p><strong>Bound and working end-to-end</strong></p>
+<ul>
+<li><code>/home</code> → UCM profile + FSC <code>family/get</code> + FSC <code>device/status/fetch</code> (identity, roles, membership, device status).</li>
+<li><code>/member</code> → UCM profile + FSC <code>member/get</code> + FSC <code>device/status/fetch</code> (identity + device status).</li>
+<li><code>/history</code> → FSC <code>history/fetch</code> (raw entries).</li>
+</ul>
+<p><strong>Missing / not wired (Layer-1 scope)</strong></p>
+<ol>
+<li><strong>Alerts on <code>/home</code></strong> — <code>history/fetch</code> not called → <code>activeAlertsCount</code> + per-member <code>activeAlert</code> always null.</li>
+<li><strong>Check-ins on <code>/member</code></strong> — FSC <code>trigger/checkin/status/check</code> exists but is <strong>unwired</strong> → <code>latestCheckIn</code>/<code>checkInHistory</code> null.</li>
+<li><strong><code>services[]</code> on <code>/member</code></strong> — no Network service-health source wired.</li>
+<li><strong><code>deviceDetail</code> richness</strong> — code emits the 8-field <code>deviceStatus</code>, not the 20-field <code>DeviceDetail</code> (phoneOff, reachable, lockState, simStatus, checkinWorking, sosWorking, location…).</li>
+<li><strong>UCM <code>displayName</code></strong> enrichment on <code>/home</code> + <code>/history</code>.</li>
+<li><strong><code>deviceSafety</code>/<code>parental</code>/<code>safetyReportUrl</code></strong> — no Whalebone / Safety-Report connectors (known advanced-feature gap).</li>
+<li><strong><code>/history</code> role scoping</strong> — the who-sees-what visibility matrix isn't implemented; <code>role</code> is rejected rather than re-derived from the token.</li>
+</ol>
+<p><strong>Contract conformance gaps (shape, not wiring)</strong></p>
+<ul>
+<li>Envelope: code is <strong>flat Confluence-style</strong>, not <code>swagger(4)</code>'s <code>{data,…,statusCode}</code> wrapper (E0).</li>
+<li><code>/member</code> path is <code>/member?memberId=</code> (query) vs <code>/members/{membershipId}</code> (path).</li>
+<li>Field renames/shape: <code>me</code>→<code>currentMember</code>, <code>signals</code>→<code>deviceStatus</code>, <code>responders[]</code> dropped, <code>MemberInfo</code>+<code>deviceDetail</code> collapsed into one nested <code>member.deviceStatus</code>.</li>
+<li>Error status mapping (403/404/429/504) and <code>SH-</code> codes not honoured (E1–E4).</li>
+</ul>
+<p><strong>Recommended order of work</strong></p>
+<ol>
+<li>Decide the <strong>one</strong> envelope + error shape + <code>SH-</code> code table, then align <code>swagger(4)</code>, Confluence and the handler (fixes E0–E4 together).</li>
+<li>Fix error <strong>status mapping</strong>: 403 for not-in-circle, 404 for not-found, 504 for timeout, add missing-param + 401 envelope.</li>
+<li>Wire <strong><code>trigger/checkin/status/check</code></strong> (D1) and <strong><code>history/fetch</code> into <code>/home</code></strong> (alerts) — both are existing downstreams.</li>
+<li>Wire <strong>UCM titles</strong> into <code>/home</code> + <code>/history</code> (D2).</li>
+<li>Decide <code>/member</code> URI (<code>/members/{membershipId}</code> vs <code>/member</code>) and whether <code>deviceDetail</code> is in-scope now or pending.</li>
+<li>Whalebone / Safety-Report remain genuinely pending downstreams.</li>
+</ol>
+<hr>
+<p><em>Cross-check of the BEFE Layer-1 contract (<code>swagger(4)</code> + Confluence) against the downstream FSC v2.0 contract and the <code>c129520</code> controller code. The three reads are bound for identity + device status; the main missing wiring is <strong>alerts (history) on Home</strong> and <strong>check-in status on Member</strong> (both downstreams already exist), and the main conformance risk is the <strong>three-way envelope drift</strong> plus <strong>error status/codes (403/404/429/504 + <code>SH-</code> namespace)</strong>.</em></p>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
