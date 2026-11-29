@@ -1,1 +1,1370 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>BEFE Layer-1 — Swagger UI</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css"/><style>html{box-sizing:border-box;overflow-y:scroll}*,*:before,*:after{box-sizing:inherit}body{margin:0;background:#fafafa}</style></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script><script>window.onload=function(){const spec={"swagger": "2.0", "info": {"title": "Family Safety — BEFE Layer-1 (App → Channel BE)", "version": "1.0", "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home = Family + members + relations + roles/responders + ACTIVE SERVICES (network) + SIGNALS (fans out to FSC family/get + member/get(all) + device/status/fetch + UCM titles + history count); (2) GET /members/{membershipId} = member services (FSC member/get) + full DEVICE STATUS (FSC device/status/fetch) + check-in status; (3) GET /history = FSC history/fetch. Response carries everything the UI + BEFE requirements need so the app makes one call per screen."}, "host": "guardian.airtel.com", "basePath": "/befe/fsc/v1", "schemes": ["https"], "consumes": ["application/json"], "produces": ["application/json"], "tags": [{"name": "Home", "description": "Family / Home aggregate"}, {"name": "Member", "description": "Member detail aggregate"}, {"name": "History", "description": "Alerts & activity history"}], "paths": {"/home": {"get": {"tags": ["Home"], "summary": "Family + members (relation, role, responder) + ACTIVE SERVICES (network) + SIGNALS + recent history. One call for the Home screen.", "operationId": "getHome", "produces": ["application/json"], "parameters": [{"name": "familyId", "in": "query", "description": "Circle/family id", "required": true, "type": "string"}, {"name": "msisdn", "in": "query", "description": "Caller MSISDN (role scoping)", "required": false, "type": "string"}], "responses": {"200": {"description": "OK", "schema": {"$ref": "#/definitions/HomeApiResponse"}, "examples": {"application/json": {"data": {"familyId": "123", "familyName": "Safety Circle", "circleStatus": "Active", "currentMember": {"memberId": "M001", "msisdn": "9810000001", "relationship": "SELF", "airtelCustomer": 0, "role": "ADMIN", "isResponder": true, "membershipStatus": "Active", "deviceStatus": {"batteryStatus": "82", "ringerStatus": "SILENT", "networkStrength": "STRONG", "lastSeenOnNetworkTime": "2026-11-26T09:41:00Z", "unreachability": null, "permissions": "ENABLED", "location": "Available", "networkLastLocation": "Available"}, "latestCheckInSummary": "Replied 'I'm fine' at 9:04 am", "activeAlert": null, "featuresBrokenHint": null}, "members": [{"memberId": "M003", "msisdn": "9810000003", "relationship": "Father", "airtelCustomer": 0, "role": "MEMBER", "isResponder": false, "membershipStatus": "Active", "deviceStatus": {"batteryStatus": "6", "ringerStatus": "NORMAL", "networkStrength": "NONE", "lastSeenOnNetworkTime": "2026-11-25T18:40:00Z", "unreachability": "SWITCHED_OFF", "permissions": "ENABLED", "location": null, "networkLastLocation": "Available"}, "latestCheckInSummary": "Paused until phone is back on", "activeAlert": {"alertId": "AL77", "alertType": "BACK_ONLINE", "status": "OPEN", "createdOn": "2026-11-25T18:40:00Z", "summary": "Notify when phone is back online"}, "featuresBrokenHint": "Location is unavailable"}], "activeAlertsCount": 1}, "traceId": "dajkkl_12373", "status": "SUCCESS", "message": "Family home fetched successfully", "errors": null, "statusCode": 200}}}, "400": {"description": "Query parameter 'familyId' is required", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Query parameter 'familyId' is required", "errors": [{"code": "SH-40001", "message": "Query parameter 'familyId' is required", "field": "familyId"}], "statusCode": 400}}}, "401": {"description": "Missing or invalid authentication token", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Missing or invalid authentication token", "errors": [{"code": "SH-40101", "message": "Missing or invalid authentication token"}], "statusCode": 401}}}, "403": {"description": "Caller MSISDN is not a member of this circle", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Caller MSISDN is not a member of this circle", "errors": [{"code": "SH-40301", "message": "Caller MSISDN is not a member of this circle"}], "statusCode": 403}}}, "404": {"description": "Family not found for the given familyId", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Family not found for the given familyId", "errors": [{"code": "SH-40401", "message": "Family not found for the given familyId"}], "statusCode": 404}}}, "429": {"description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "errors": [{"code": "SH-42901", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"}], "statusCode": 429}}}, "500": {"description": "Unexpected error occurred", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Unexpected error occurred", "errors": [{"code": "SH-50000", "message": "Unexpected error occurred"}], "statusCode": 500}}}, "502": {"description": "Downstream service (FSC / UCM / Network / Whalebone) failed", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed", "errors": [{"code": "SH-50302", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"}], "statusCode": 502}}}, "504": {"description": "Downstream service timed out", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service timed out", "errors": [{"code": "SH-50401", "message": "Downstream service timed out"}], "statusCode": 504}}}}}}, "/members/{membershipId}": {"get": {"tags": ["Member"], "summary": "Member services (network getMember) + full device status (device status API) + check-ins. One call for the member page.", "operationId": "getMember", "produces": ["application/json"], "parameters": [{"name": "membershipId", "in": "path", "description": "Membership id", "required": true, "type": "string"}, {"name": "familyId", "in": "query", "description": "Family id", "required": true, "type": "string"}], "responses": {"200": {"description": "OK", "schema": {"$ref": "#/definitions/MemberApiResponse"}, "examples": {"application/json": {"data": {"member": {"memberId": "M003", "msisdn": "9810000003", "relationship": "Father", "airtelCustomer": 0, "role": "MEMBER", "isResponder": false, "membershipStatus": "Active", "deviceStatus": {"batteryStatus": "6", "ringerStatus": "NORMAL", "networkStrength": "NONE", "lastSeenOnNetworkTime": "2026-11-25T18:40:00Z", "unreachability": "SWITCHED_OFF", "permissions": "ENABLED", "location": null, "networkLastLocation": "Available"}, "latestCheckInSummary": "Paused until phone is back on", "activeAlert": {"alertId": "AL77", "alertType": "BACK_ONLINE", "status": "OPEN", "createdOn": "2026-11-25T18:40:00Z", "summary": "Notify when phone is back online"}, "featuresBrokenHint": "Location is unavailable"}, "services": [{"service": "CHECKIN", "available": true, "working": true, "status": "WORKING", "missingPermission": null}, {"service": "SOS", "available": true, "working": false, "status": "NOT_WORKING", "missingPermission": "LOCATION"}], "latestCheckIn": {"id": "CK55", "status": "Responded", "response": "I'm fine", "scheduleType": "Periodic", "lastUpdatedOn": "2026-11-25T09:04:00Z"}, "deviceSafety": {"status": "ON", "protections": ["Dangerous websites", "Scam links", "Ads"]}, "parentalControl": {"activated": false, "screenTimeDailyMinutes": null}}, "traceId": "dajkkl_12374", "status": "SUCCESS", "message": "Member fetched successfully", "errors": null, "statusCode": 200}}}, "400": {"description": "Query parameter 'familyId' is required / invalid membershipId", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Query parameter 'familyId' is required / invalid membershipId", "errors": [{"code": "SH-40001", "message": "Query parameter 'familyId' is required / invalid membershipId", "field": "familyId"}], "statusCode": 400}}}, "401": {"description": "Missing or invalid authentication token", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Missing or invalid authentication token", "errors": [{"code": "SH-40101", "message": "Missing or invalid authentication token"}], "statusCode": 401}}}, "403": {"description": "Caller is not allowed to view this member", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Caller is not allowed to view this member", "errors": [{"code": "SH-40301", "message": "Caller is not allowed to view this member"}], "statusCode": 403}}}, "404": {"description": "Member or family not found", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Member or family not found", "errors": [{"code": "SH-40401", "message": "Member or family not found"}], "statusCode": 404}}}, "429": {"description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "errors": [{"code": "SH-42901", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"}], "statusCode": 429}}}, "500": {"description": "Unexpected error occurred", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Unexpected error occurred", "errors": [{"code": "SH-50000", "message": "Unexpected error occurred"}], "statusCode": 500}}}, "502": {"description": "Downstream service (FSC / UCM / Network / Whalebone) failed", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed", "errors": [{"code": "SH-50302", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"}], "statusCode": 502}}}, "504": {"description": "Downstream service timed out", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service timed out", "errors": [{"code": "SH-50401", "message": "Downstream service timed out"}], "statusCode": 504}}}}}}, "/history": {"get": {"tags": ["History"], "summary": "Consolidated alert & activity history (FSC history/fetch). Filters by member/type/date; role-scoped.", "operationId": "getHistory", "produces": ["application/json"], "parameters": [{"name": "familyId", "in": "query", "description": "Family id", "required": true, "type": "string"}, {"name": "msisdn", "in": "query", "description": "Filter to a member", "required": false, "type": "string"}, {"name": "eventType", "in": "query", "description": "Filter", "required": false, "type": "string", "enum": ["CHECK_IN", "SOS", "FRAUD", "ALARM", "DEVICE_STATUS"]}, {"name": "scope", "in": "query", "description": "active|history|all", "required": false, "type": "string", "enum": ["active", "history", "all"]}, {"name": "role", "in": "query", "description": "Caller role for visibility", "required": false, "type": "string", "enum": ["ADMIN", "CO_ADMIN", "MEMBER", "RESPONDER"]}, {"name": "fromDate", "in": "query", "description": "yyyy-MM-dd", "required": false, "type": "string", "format": "date"}, {"name": "toDate", "in": "query", "description": "yyyy-MM-dd", "required": false, "type": "string", "format": "date"}], "responses": {"200": {"description": "OK", "schema": {"$ref": "#/definitions/HistoryApiResponse"}, "examples": {"application/json": {"data": {"historyInfos": [{"eventId": "H101", "eventType": "CHECK_IN", "eventTimestamp": "2026-11-26T09:04:00Z", "memberMsisdn": "919812300002", "displayName": "Mom", "status": "Received", "message": "Mom replied 'I'm fine' to the 9:00 am check-in"}, {"eventId": "H100", "eventType": "DEVICE_STATUS", "eventTimestamp": "2026-11-25T18:40:00Z", "memberMsisdn": "919812300003", "displayName": "Dad", "status": "Active", "message": "Dad's phone was off — off for 4 hours, back on at 10:40 pm"}, {"eventId": "H099", "eventType": "FRAUD", "eventTimestamp": "2026-11-25T13:42:00Z", "memberMsisdn": "919812300002", "displayName": "Mom", "status": "Warned", "message": "Mom got a spam call — you sent her a warning"}, {"eventId": "H098", "eventType": "DEVICE_STATUS", "eventTimestamp": "2026-10-16T06:12:00Z", "memberMsisdn": "919812300003", "displayName": "Dad", "status": "On", "message": "Device Safety is on for Dad — all protections on"}]}, "traceId": "dajkkl_12373", "status": "SUCCESS", "message": "History fetched successfully", "errors": null, "statusCode": 200}}}, "400": {"description": "Query parameter 'familyId' is required / invalid date range", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Query parameter 'familyId' is required / invalid date range", "errors": [{"code": "SH-40001", "message": "Query parameter 'familyId' is required / invalid date range", "field": "familyId"}], "statusCode": 400}}}, "401": {"description": "Missing or invalid authentication token", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Missing or invalid authentication token", "errors": [{"code": "SH-40101", "message": "Missing or invalid authentication token"}], "statusCode": 401}}}, "403": {"description": "Caller not permitted for this history scope (responder-only types)", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Caller not permitted for this history scope (responder-only types)", "errors": [{"code": "SH-40301", "message": "Caller not permitted for this history scope (responder-only types)"}], "statusCode": 403}}}, "404": {"description": "Family not found", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Family not found", "errors": [{"code": "SH-40401", "message": "Family not found"}], "statusCode": 404}}}, "429": {"description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff", "errors": [{"code": "SH-42901", "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"}], "statusCode": 429}}}, "500": {"description": "Unexpected error occurred", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Unexpected error occurred", "errors": [{"code": "SH-50000", "message": "Unexpected error occurred"}], "statusCode": 500}}}, "502": {"description": "Downstream service (FSC / UCM / Network / Whalebone) failed", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed", "errors": [{"code": "SH-50302", "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"}], "statusCode": 502}}}, "504": {"description": "Downstream service timed out", "schema": {"$ref": "#/definitions/ErrorResponse"}, "examples": {"application/json": {"data": null, "traceId": "b70f89b1", "status": "FAILURE", "message": "Downstream service timed out", "errors": [{"code": "SH-50401", "message": "Downstream service timed out"}], "statusCode": 504}}}}}}}, "definitions": {"ServiceStatus": {"type": "object", "title": "ServiceStatus", "description": "[PENDING source] per-service availability/health", "properties": {"service": {"type": "string", "enum": ["CHECKIN", "SOS", "FRAUD_SPAM", "REACHABILITY", "SAFE_TRIP", "DEVICE_SAFETY", "PARENTAL_CONTROLS"]}, "available": {"type": "boolean", "description": "Service available for this member (e.g. SPAM Airtel-only)"}, "working": {"type": "boolean", "description": "Functional now (app + permissions ok)"}, "status": {"type": "string", "enum": ["WORKING", "NOT_WORKING", "MISSING_PERMISSION", "NOT_SUBSCRIBED", "NOT_AVAILABLE"]}, "missingPermission": {"type": "string", "description": "e.g. LOCATION when SOS not working"}}, "required": ["service"]}, "AlertSummary": {"type": "object", "title": "AlertSummary", "description": "Highest-priority active alert on a card", "properties": {"alertId": {"type": "string"}, "alertType": {"type": "string", "enum": ["SOS", "CHECKIN", "CHECKIN_NEED_HELP", "FRAUD_SPAM", "LOW_BATTERY", "BACK_ONLINE", "GEOFENCE", "DEVICE_SAFETY", "CIRCLE_EVENT", "PARENTAL_REQUEST"]}, "status": {"type": "string"}, "createdOn": {"type": "string", "format": "date-time"}, "summary": {"type": "string"}}, "required": ["alertType"]}, "HistoryItem": {"type": "object", "title": "HistoryItem", "description": "One alert/activity entry (FSC history/fetch)", "properties": {"eventId": {"type": "string"}, "eventType": {"type": "string", "enum": ["CHECK_IN", "SOS", "FRAUD", "ALARM", "DEVICE_STATUS"]}, "eventTimestamp": {"type": "string", "format": "date-time"}, "memberMsisdn": {"type": "string"}, "displayName": {"type": "string", "description": "relation/name via UCM"}, "status": {"type": "string"}, "message": {"type": "string", "description": "human-readable summary"}, "additionalData": {"type": "string"}}, "required": ["eventId", "eventType"]}, "HomeResponse": {"type": "object", "title": "HomeResponse", "description": "Family/Home aggregate", "properties": {"familyId": {"type": "string"}, "familyName": {"type": "string"}, "circleStatus": {"type": "string", "enum": ["Active", "Expiring", "Paused", "Closing"]}, "currentMember": {"$ref": "#/definitions/Member"}, "members": {"type": "array", "items": {"$ref": "#/definitions/Member"}}, "activeAlertsCount": {"type": "integer", "format": "int32"}}, "required": ["familyId", "circleStatus", "currentMember", "members"]}, "CheckInEntry": {"type": "object", "title": "CheckInEntry", "description": "[PENDING source] latest check-in details", "properties": {"id": {"type": "string"}, "status": {"type": "string"}, "response": {"type": "string"}, "scheduleType": {"type": "string"}, "lastUpdatedOn": {"type": "string", "format": "date-time"}}}, "MemberDetailResponse": {"type": "object", "title": "MemberDetailResponse", "description": "Member detail aggregate", "properties": {"member": {"$ref": "#/definitions/Member"}, "services": {"type": "array", "items": {"$ref": "#/definitions/ServiceStatus"}}, "latestCheckIn": {"$ref": "#/definitions/CheckInEntry"}, "deviceSafety": {"type": "object", "description": "[PENDING — Whalebone] protection status", "properties": {"status": {"type": "string", "enum": ["ON", "OFF", "PENDING"]}, "protections": {"type": "array", "items": {"type": "string"}}}}, "parentalControl": {"type": "object", "description": "[PENDING] activation + screen-time", "properties": {"activated": {"type": "boolean"}, "screenTimeDailyMinutes": {"type": "integer", "format": "int32"}}}}, "required": ["member"]}, "HistoryResponse": {"type": "object", "title": "HistoryResponse", "description": "Alerts & activity history (FSC history/fetch), role-scoped", "properties": {"historyInfos": {"type": "array", "items": {"$ref": "#/definitions/HistoryItem"}}}, "required": []}, "ApiError": {"type": "object", "title": "ApiError", "description": "One error detail", "properties": {"code": {"type": "string", "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message — for client handling, logs and support correlation. e.g. SH-40001"}, "message": {"type": "string", "description": "Human-readable error"}, "field": {"type": "string", "description": "Offending field/param, if applicable (e.g. familyId)"}}, "required": ["code", "message"]}, "ErrorResponse": {"type": "object", "title": "ErrorResponse", "description": "Standard error envelope (data = null)", "properties": {"data": {"type": "object", "description": "null on error"}, "traceId": {"type": "string"}, "status": {"type": "string", "enum": ["FAILURE"]}, "message": {"type": "string"}, "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}}, "statusCode": {"type": "integer", "format": "int32"}}, "required": ["status", "statusCode", "errors"]}, "HomeApiResponse": {"type": "object", "title": "HomeApiResponse", "description": "Standard response envelope", "properties": {"data": {"$ref": "#/definitions/HomeResponse"}, "traceId": {"type": "string", "description": "End-to-end trace id (X-Request-ID)"}, "status": {"type": "string", "enum": ["SUCCESS", "FAILURE"]}, "message": {"type": "string", "description": "e.g. 'Family home fetched successfully'"}, "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}, "description": "null on success"}, "statusCode": {"type": "integer", "format": "int32", "description": "HTTP status code, e.g. 200"}}, "required": ["status", "statusCode"]}, "MemberApiResponse": {"type": "object", "title": "MemberApiResponse", "description": "Standard response envelope", "properties": {"data": {"$ref": "#/definitions/MemberDetailResponse"}, "traceId": {"type": "string", "description": "End-to-end trace id (X-Request-ID)"}, "status": {"type": "string", "enum": ["SUCCESS", "FAILURE"]}, "message": {"type": "string", "description": "e.g. 'Member fetched successfully'"}, "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}, "description": "null on success"}, "statusCode": {"type": "integer", "format": "int32", "description": "HTTP status code, e.g. 200"}}, "required": ["status", "statusCode"]}, "HistoryApiResponse": {"type": "object", "title": "HistoryApiResponse", "description": "Standard response envelope", "properties": {"data": {"$ref": "#/definitions/HistoryResponse"}, "traceId": {"type": "string", "description": "End-to-end trace id (X-Request-ID)"}, "status": {"type": "string", "enum": ["SUCCESS", "FAILURE"]}, "message": {"type": "string", "description": "e.g. 'History fetched successfully'"}, "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}, "description": "null on success"}, "statusCode": {"type": "integer", "format": "int32", "description": "HTTP status code, e.g. 200"}}, "required": ["status", "statusCode"]}, "DeviceStatus": {"type": "object", "title": "DeviceStatus", "description": "Per-member device + network status", "properties": {"batteryStatus": {"type": "string", "description": "Battery % as string e.g. '82' (null if unknown)"}, "ringerStatus": {"type": "string", "description": "Ringer mode", "enum": ["NORMAL", "VIBRATE", "SILENT"]}, "networkStrength": {"type": "string", "enum": ["STRONG", "MODERATE", "WEAK", "NONE"]}, "lastSeenOnNetworkTime": {"type": "string", "description": "Last time on network", "format": "date-time"}, "unreachability": {"type": "string", "description": "Why unreachable; null = reachable", "enum": ["SWITCHED_OFF", "NO_COVERAGE", "SWITCHED_OFF_OR_FLIGHT", "BATTERY_DEAD", "INACTIVE_NUMBER"]}, "permissions": {"type": "string", "description": "OS permissions state", "enum": ["ENABLED", "DISABLED", "PARTIAL"]}, "location": {"type": "string", "description": "Device GPS location availability (SOS window): 'Available' / null"}, "networkLastLocation": {"type": "string", "description": "Network (LBS) last-known location availability: 'Available' / null"}}}, "Member": {"type": "object", "title": "Member", "description": "Circle member — identity + deviceStatus + latest check-in/alert", "properties": {"memberId": {"type": "string", "description": "Member id"}, "msisdn": {"type": "string"}, "relationship": {"type": "string", "description": "UCM relation (Mom/Dad/SELF)"}, "airtelCustomer": {"type": "integer", "format": "int32", "description": "0 Airtel else 1"}, "role": {"type": "string", "enum": ["ADMIN", "CO_ADMIN", "SUB_ADMIN", "SPONSER", "MEMBER"]}, "isResponder": {"type": "boolean"}, "membershipStatus": {"type": "string", "enum": ["Active", "InvitePending", "Paused", "Inactive"]}, "deviceStatus": {"$ref": "#/definitions/DeviceStatus"}, "latestCheckInSummary": {"type": "string"}, "activeAlert": {"$ref": "#/definitions/AlertSummary"}, "featuresBrokenHint": {"type": "string", "description": "e.g. 'Location is unavailable'"}}, "required": ["memberId", "msisdn"]}}};window.ui=SwaggerUIBundle({spec:spec,dom_id:"#swagger-ui",deepLinking:true,presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],plugins:[SwaggerUIBundle.plugins.DownloadUrl],layout:"StandaloneLayout",docExpansion:"list",filter:true,tryItOutEnabled:true});};</script></body></html>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>BEFE Layer-1 — Swagger UI</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css"/><style>html{box-sizing:border-box;overflow-y:scroll}*,*:before,*:after{box-sizing:inherit}body{margin:0;background:#fafafa}</style></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script><script>window.onload=function(){const spec={
+  "swagger": "2.0",
+  "info": {
+    "title": "Family Safety — BEFE Layer-1 (App → Channel BE)",
+    "version": "1.2",
+    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT — business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.",
+    "x-field-changes": {
+      "v1.2": [
+        "ENVELOPE: reverted to FLAT `responseCode` + `responseMessage` + `traceId` at top level; removed the `data` wrapper and the `status`/`message`/`errors`/`statusCode` success fields.",
+        "REMOVED `checkInHistory` from the member response (per product decision — Member shows only `latestCheckIn`)."
+      ],
+      "v1.1": [
+        "`me` -> `currentMember` (Home).",
+        "`membershipId` (member card) -> `memberId`.",
+        "`signals` / `Signals` object -> `deviceStatus` / `DeviceStatus` (now shared by Home members and Member detail).",
+        "`reachabilityReason` -> `deviceStatus.unreachability` (null = reachable).",
+        "`batteryPercent` / `lastBatteryLevel` (int) -> `deviceStatus.batteryStatus` (string).",
+        "`ringerMode` -> `deviceStatus.ringerStatus`.",
+        "`lastOnNetworkAt` -> `deviceStatus.lastSeenOnNetworkTime`.",
+        "ADDED `deviceStatus.permissions`, `deviceStatus.location`, `deviceStatus.networkLastLocation`; `simStatus` dropped.",
+        "AlertSummary: `message` -> `summary`, `raisedAt` -> `createdOn`; ADDED `alertId`, `status`.",
+        "Member detail: `MemberInfo` + `deviceDetail`/`DeviceDetail` split collapsed into one shared `Member` (with `deviceStatus` inside); `parental` -> `parentalControl`; REMOVED `safetyReportUrl`.",
+        "Home: REMOVED top-level `responders[]` (responder flag now `Member.isResponder`)."
+      ]
+    }
+  },
+  "host": "guardian.airtel.com",
+  "basePath": "/befe/fsc/v1",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "tags": [
+    {
+      "name": "Home",
+      "description": "Family / Home aggregate"
+    },
+    {
+      "name": "Member",
+      "description": "Member detail aggregate"
+    },
+    {
+      "name": "History",
+      "description": "Alerts & activity history"
+    }
+  ],
+  "paths": {
+    "/home": {
+      "get": {
+        "tags": [
+          "Home"
+        ],
+        "summary": "Family + members (relation, role, isResponder) + deviceStatus + latest check-in/alert. One call for the Home screen. Flat envelope (v1.2).",
+        "operationId": "getHome",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Circle/family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "msisdn",
+            "in": "query",
+            "description": "Caller MSISDN (role scoping)",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/HomeResponse"
+            },
+            "examples": {
+              "application/json": {
+                "familyId": "123",
+                "familyName": "Safety Circle",
+                "circleStatus": "Active",
+                "currentMember": {
+                  "memberId": "M001",
+                  "msisdn": "9810000001",
+                  "relationship": "SELF",
+                  "airtelCustomer": 0,
+                  "role": "ADMIN",
+                  "isResponder": true,
+                  "membershipStatus": "Active",
+                  "deviceStatus": {
+                    "batteryStatus": "82",
+                    "ringerStatus": "SILENT",
+                    "networkStrength": "STRONG",
+                    "lastSeenOnNetworkTime": "2026-11-26T09:41:00Z",
+                    "unreachability": null,
+                    "permissions": "ENABLED",
+                    "location": "Available",
+                    "networkLastLocation": "Available"
+                  },
+                  "latestCheckInSummary": "Replied 'I'm fine' at 9:04 am",
+                  "activeAlert": null,
+                  "featuresBrokenHint": null
+                },
+                "members": [
+                  {
+                    "memberId": "M003",
+                    "msisdn": "9810000003",
+                    "relationship": "Father",
+                    "airtelCustomer": 0,
+                    "role": "MEMBER",
+                    "isResponder": false,
+                    "membershipStatus": "Active",
+                    "deviceStatus": {
+                      "batteryStatus": "6",
+                      "ringerStatus": "NORMAL",
+                      "networkStrength": "NONE",
+                      "lastSeenOnNetworkTime": "2026-11-25T18:40:00Z",
+                      "unreachability": "SWITCHED_OFF",
+                      "permissions": "ENABLED",
+                      "location": null,
+                      "networkLastLocation": "Available"
+                    },
+                    "latestCheckInSummary": "Paused until phone is back on",
+                    "activeAlert": {
+                      "alertId": "AL77",
+                      "alertType": "BACK_ONLINE",
+                      "status": "OPEN",
+                      "createdOn": "2026-11-25T18:40:00Z",
+                      "summary": "Notify when phone is back online"
+                    },
+                    "featuresBrokenHint": "Location is unavailable"
+                  }
+                ],
+                "activeAlertsCount": 1,
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "dajkkl_12373"
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameter 'familyId' is required",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Query parameter 'familyId' is required",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Query parameter 'familyId' is required",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller MSISDN is not a member of this circle",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller MSISDN is not a member of this circle",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller MSISDN is not a member of this circle"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Family not found for the given familyId",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Family not found for the given familyId",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Family not found for the given familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/members/{membershipId}": {
+      "get": {
+        "tags": [
+          "Member"
+        ],
+        "summary": "Member services (network getMember) + full device status (device status API) + check-ins. One call for the member page.",
+        "operationId": "getMember",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "description": "Membership id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Family id",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/MemberDetailResponse"
+            },
+            "examples": {
+              "application/json": {
+                "member": {
+                  "memberId": "M003",
+                  "msisdn": "9810000003",
+                  "relationship": "Father",
+                  "airtelCustomer": 0,
+                  "role": "MEMBER",
+                  "isResponder": false,
+                  "membershipStatus": "Active",
+                  "deviceStatus": {
+                    "batteryStatus": "6",
+                    "ringerStatus": "NORMAL",
+                    "networkStrength": "NONE",
+                    "lastSeenOnNetworkTime": "2026-11-25T18:40:00Z",
+                    "unreachability": "SWITCHED_OFF",
+                    "permissions": "ENABLED",
+                    "location": null,
+                    "networkLastLocation": "Available"
+                  },
+                  "latestCheckInSummary": "Paused until phone is back on",
+                  "activeAlert": {
+                    "alertId": "AL77",
+                    "alertType": "BACK_ONLINE",
+                    "status": "OPEN",
+                    "createdOn": "2026-11-25T18:40:00Z",
+                    "summary": "Notify when phone is back online"
+                  },
+                  "featuresBrokenHint": "Location is unavailable"
+                },
+                "services": [
+                  {
+                    "service": "CHECKIN",
+                    "available": true,
+                    "working": true,
+                    "status": "WORKING",
+                    "missingPermission": null
+                  },
+                  {
+                    "service": "SOS",
+                    "available": true,
+                    "working": false,
+                    "status": "NOT_WORKING",
+                    "missingPermission": "LOCATION"
+                  }
+                ],
+                "latestCheckIn": {
+                  "id": "CK55",
+                  "status": "Responded",
+                  "response": "I'm fine",
+                  "scheduleType": "Periodic",
+                  "lastUpdatedOn": "2026-11-25T09:04:00Z"
+                },
+                "deviceSafety": {
+                  "status": "ON",
+                  "protections": [
+                    "Dangerous websites",
+                    "Scam links",
+                    "Ads"
+                  ]
+                },
+                "parentalControl": {
+                  "activated": false,
+                  "screenTimeDailyMinutes": null
+                },
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "dajkkl_12374"
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameter 'familyId' is required / invalid membershipId",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Query parameter 'familyId' is required / invalid membershipId",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Query parameter 'familyId' is required / invalid membershipId",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to view this member",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller is not allowed to view this member",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to view this member"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Member or family not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Member or family not found",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Member or family not found"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "summary": "Consolidated alert & activity history (FSC history/fetch). Filters by member/type/date; role-scoped.",
+        "operationId": "getHistory",
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "Family id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "msisdn",
+            "in": "query",
+            "description": "Filter to a member",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "description": "Filter",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "CHECK_IN",
+              "SOS",
+              "FRAUD",
+              "ALARM",
+              "DEVICE_STATUS"
+            ]
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "active|history|all",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "active",
+              "history",
+              "all"
+            ]
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "description": "Caller role for visibility",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "CO_ADMIN",
+              "MEMBER",
+              "RESPONDER"
+            ]
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "description": "yyyy-MM-dd",
+            "required": false,
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "description": "yyyy-MM-dd",
+            "required": false,
+            "type": "string",
+            "format": "date"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/HistoryResponse"
+            },
+            "examples": {
+              "application/json": {
+                "historyInfos": [
+                  {
+                    "eventId": "H101",
+                    "eventType": "CHECK_IN",
+                    "eventTimestamp": "2026-11-26T09:04:00Z",
+                    "memberMsisdn": "919812300002",
+                    "displayName": "Mom",
+                    "status": "Received",
+                    "message": "Mom replied 'I'm fine' to the 9:00 am check-in"
+                  },
+                  {
+                    "eventId": "H100",
+                    "eventType": "DEVICE_STATUS",
+                    "eventTimestamp": "2026-11-25T18:40:00Z",
+                    "memberMsisdn": "919812300003",
+                    "displayName": "Dad",
+                    "status": "Active",
+                    "message": "Dad's phone was off — off for 4 hours, back on at 10:40 pm"
+                  },
+                  {
+                    "eventId": "H099",
+                    "eventType": "FRAUD",
+                    "eventTimestamp": "2026-11-25T13:42:00Z",
+                    "memberMsisdn": "919812300002",
+                    "displayName": "Mom",
+                    "status": "Warned",
+                    "message": "Mom got a spam call — you sent her a warning"
+                  },
+                  {
+                    "eventId": "H098",
+                    "eventType": "DEVICE_STATUS",
+                    "eventTimestamp": "2026-10-16T06:12:00Z",
+                    "memberMsisdn": "919812300003",
+                    "displayName": "Dad",
+                    "status": "On",
+                    "message": "Device Safety is on for Dad — all protections on"
+                  }
+                ],
+                "responseCode": "0",
+                "responseMessage": "SUCCESS",
+                "traceId": "dajkkl_12373"
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameter 'familyId' is required / invalid date range",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40001",
+                "responseMessage": "Query parameter 'familyId' is required / invalid date range",
+                "traceId": "b70f89b1",
+                "statusCode": 400,
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Query parameter 'familyId' is required / invalid date range",
+                    "field": "familyId"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40101",
+                "responseMessage": "Missing or invalid authentication token",
+                "traceId": "b70f89b1",
+                "statusCode": 401,
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token"
+                  }
+                ]
+              }
+            }
+          },
+          "403": {
+            "description": "Caller not permitted for this history scope (responder-only types)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40301",
+                "responseMessage": "Caller not permitted for this history scope (responder-only types)",
+                "traceId": "b70f89b1",
+                "statusCode": 403,
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller not permitted for this history scope (responder-only types)"
+                  }
+                ]
+              }
+            }
+          },
+          "404": {
+            "description": "Family not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-40401",
+                "responseMessage": "Family not found",
+                "traceId": "b70f89b1",
+                "statusCode": 404,
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Family not found"
+                  }
+                ]
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-42901",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "traceId": "b70f89b1",
+                "statusCode": 429,
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50000",
+                "responseMessage": "Unexpected error occurred",
+                "traceId": "b70f89b1",
+                "statusCode": 500,
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred"
+                  }
+                ]
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50302",
+                "responseMessage": "Downstream service (FSC / UCM / Network / Whalebone) failed",
+                "traceId": "b70f89b1",
+                "statusCode": 502,
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / UCM / Network / Whalebone) failed"
+                  }
+                ]
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "responseCode": "SH-50401",
+                "responseMessage": "Downstream service timed out",
+                "traceId": "b70f89b1",
+                "statusCode": 504,
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "ServiceStatus": {
+      "type": "object",
+      "title": "ServiceStatus",
+      "description": "[PENDING source] per-service availability/health",
+      "properties": {
+        "service": {
+          "type": "string",
+          "enum": [
+            "CHECKIN",
+            "SOS",
+            "FRAUD_SPAM",
+            "REACHABILITY",
+            "SAFE_TRIP",
+            "DEVICE_SAFETY",
+            "PARENTAL_CONTROLS"
+          ]
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Service available for this member (e.g. SPAM Airtel-only)"
+        },
+        "working": {
+          "type": "boolean",
+          "description": "Functional now (app + permissions ok)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "WORKING",
+            "NOT_WORKING",
+            "MISSING_PERMISSION",
+            "NOT_SUBSCRIBED",
+            "NOT_AVAILABLE"
+          ]
+        },
+        "missingPermission": {
+          "type": "string",
+          "description": "e.g. LOCATION when SOS not working"
+        }
+      },
+      "required": [
+        "service"
+      ]
+    },
+    "AlertSummary": {
+      "type": "object",
+      "title": "AlertSummary",
+      "description": "Highest-priority active alert on a card",
+      "properties": {
+        "alertId": {
+          "type": "string"
+        },
+        "alertType": {
+          "type": "string",
+          "enum": [
+            "SOS",
+            "CHECKIN",
+            "CHECKIN_NEED_HELP",
+            "FRAUD_SPAM",
+            "LOW_BATTERY",
+            "BACK_ONLINE",
+            "GEOFENCE",
+            "DEVICE_SAFETY",
+            "CIRCLE_EVENT",
+            "PARENTAL_REQUEST"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "createdOn": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alertType"
+      ]
+    },
+    "HistoryItem": {
+      "type": "object",
+      "title": "HistoryItem",
+      "description": "One alert/activity entry (FSC history/fetch)",
+      "properties": {
+        "eventId": {
+          "type": "string"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "CHECK_IN",
+            "SOS",
+            "FRAUD",
+            "ALARM",
+            "DEVICE_STATUS"
+          ]
+        },
+        "eventTimestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "relation/name via UCM"
+        },
+        "status": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "description": "human-readable summary"
+        },
+        "additionalData": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "eventId",
+        "eventType"
+      ]
+    },
+    "HomeResponse": {
+      "type": "object",
+      "title": "HomeResponse",
+      "description": "Family/Home aggregate (flat envelope — v1.2)",
+      "properties": {
+        "familyId": {
+          "type": "string"
+        },
+        "familyName": {
+          "type": "string"
+        },
+        "circleStatus": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "Expiring",
+            "Paused",
+            "Closing"
+          ]
+        },
+        "currentMember": {
+          "$ref": "#/definitions/Member"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Member"
+          }
+        },
+        "activeAlertsCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID). Replaces the original FSC `transactionId`."
+        }
+      },
+      "required": [
+        "familyId",
+        "circleStatus",
+        "currentMember",
+        "members",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ]
+    },
+    "CheckInEntry": {
+      "type": "object",
+      "title": "CheckInEntry",
+      "description": "[PENDING source] latest check-in details",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "response": {
+          "type": "string"
+        },
+        "scheduleType": {
+          "type": "string"
+        },
+        "lastUpdatedOn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MemberDetailResponse": {
+      "type": "object",
+      "title": "MemberDetailResponse",
+      "description": "Member detail aggregate (flat envelope — v1.2). `checkInHistory` REMOVED in v1.2. `services`/`latestCheckIn`/`deviceSafety`/`parentalControl` are source-pending.",
+      "properties": {
+        "member": {
+          "$ref": "#/definitions/Member"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatus"
+          }
+        },
+        "latestCheckIn": {
+          "$ref": "#/definitions/CheckInEntry"
+        },
+        "deviceSafety": {
+          "type": "object",
+          "description": "[PENDING — Whalebone] protection status",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "ON",
+                "OFF",
+                "PENDING"
+              ]
+            },
+            "protections": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "parentalControl": {
+          "type": "object",
+          "description": "[PENDING] activation + screen-time",
+          "properties": {
+            "activated": {
+              "type": "boolean"
+            },
+            "screenTimeDailyMinutes": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID). Replaces the original FSC `transactionId`."
+        }
+      },
+      "required": [
+        "member",
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ]
+    },
+    "HistoryResponse": {
+      "type": "object",
+      "title": "HistoryResponse",
+      "description": "Alerts & activity history (flat envelope — v1.2), role-scoped",
+      "properties": {
+        "historyInfos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HistoryItem"
+          }
+        },
+        "responseCode": {
+          "type": "string",
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID). Replaces the original FSC `transactionId`."
+        }
+      },
+      "required": [
+        "responseCode",
+        "responseMessage",
+        "traceId"
+      ]
+    },
+    "ApiError": {
+      "type": "object",
+      "title": "ApiError",
+      "description": "One error detail",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message — for client handling, logs and support correlation. e.g. SH-40001"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error"
+        },
+        "field": {
+          "type": "string",
+          "description": "Offending field/param, if applicable (e.g. familyId)"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "title": "ErrorResponse",
+      "description": "Standard FLAT error envelope (v1.2). No `data` wrapper.",
+      "properties": {
+        "responseCode": {
+          "type": "string",
+          "description": "App error code (namespace SH). e.g. 'SH-40001'. Replaces v1.1 `status`."
+        },
+        "responseMessage": {
+          "type": "string",
+          "description": "Human-readable error. Replaces v1.1 `message`."
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id for support/log correlation."
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 400."
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "One or more error details."
+        }
+      },
+      "required": [
+        "responseCode",
+        "responseMessage",
+        "statusCode",
+        "errors"
+      ]
+    },
+    "DeviceStatus": {
+      "type": "object",
+      "title": "DeviceStatus",
+      "description": "Per-member device + network status",
+      "properties": {
+        "batteryStatus": {
+          "type": "string",
+          "description": "Battery % as string e.g. '82' (null if unknown)"
+        },
+        "ringerStatus": {
+          "type": "string",
+          "description": "Ringer mode",
+          "enum": [
+            "NORMAL",
+            "VIBRATE",
+            "SILENT"
+          ]
+        },
+        "networkStrength": {
+          "type": "string",
+          "enum": [
+            "STRONG",
+            "MODERATE",
+            "WEAK",
+            "NONE"
+          ]
+        },
+        "lastSeenOnNetworkTime": {
+          "type": "string",
+          "description": "Last time on network",
+          "format": "date-time"
+        },
+        "unreachability": {
+          "type": "string",
+          "description": "Why unreachable; null = reachable",
+          "enum": [
+            "SWITCHED_OFF",
+            "NO_COVERAGE",
+            "SWITCHED_OFF_OR_FLIGHT",
+            "BATTERY_DEAD",
+            "INACTIVE_NUMBER"
+          ]
+        },
+        "permissions": {
+          "type": "string",
+          "description": "OS permissions state",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "PARTIAL"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "description": "Device GPS location availability (SOS window): 'Available' / null"
+        },
+        "networkLastLocation": {
+          "type": "string",
+          "description": "Network (LBS) last-known location availability: 'Available' / null"
+        }
+      }
+    },
+    "Member": {
+      "type": "object",
+      "title": "Member",
+      "description": "Circle member — identity + deviceStatus + latest check-in/alert",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "description": "Member id"
+        },
+        "msisdn": {
+          "type": "string"
+        },
+        "relationship": {
+          "type": "string",
+          "description": "UCM relation (Mom/Dad/SELF)"
+        },
+        "airtelCustomer": {
+          "type": "integer",
+          "format": "int32",
+          "description": "0 Airtel else 1"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "ADMIN",
+            "CO_ADMIN",
+            "SUB_ADMIN",
+            "SPONSER",
+            "MEMBER"
+          ]
+        },
+        "isResponder": {
+          "type": "boolean"
+        },
+        "membershipStatus": {
+          "type": "string",
+          "enum": [
+            "Active",
+            "InvitePending",
+            "Paused",
+            "Inactive"
+          ]
+        },
+        "deviceStatus": {
+          "$ref": "#/definitions/DeviceStatus"
+        },
+        "latestCheckInSummary": {
+          "type": "string"
+        },
+        "activeAlert": {
+          "$ref": "#/definitions/AlertSummary"
+        },
+        "featuresBrokenHint": {
+          "type": "string",
+          "description": "e.g. 'Location is unavailable'"
+        }
+      },
+      "required": [
+        "memberId",
+        "msisdn"
+      ]
+    }
+  }
+};window.ui=SwaggerUIBundle({spec:spec,dom_id:"#swagger-ui",deepLinking:true,presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],plugins:[SwaggerUIBundle.plugins.DownloadUrl],layout:"StandaloneLayout",docExpansion:"list",filter:true,tryItOutEnabled:true});};</script></body></html>

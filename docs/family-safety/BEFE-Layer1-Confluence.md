@@ -17,9 +17,9 @@ The **BEFE (Guardian) Layer-1** is the app-facing contract. The app makes **one 
 
 - **Base path:** `/befe/fsc/v1`
 - **Identity:** `familyId = circleId`, `msisdn = deviceId = subscriptionId`.
-- **Envelope (all responses):** `{ data, traceId, status, message, errors, statusCode }`.
-  - Success: `data` = payload, `status="SUCCESS"`, `errors=null`, `statusCode=200`.
-  - Error: `data=null`, `status="FAILURE"`, `errors=[{code,message,field}]`, `statusCode=4xx/5xx`.
+- **Envelope (all responses, v1.2):** FLAT — business fields sit at the top level alongside `responseCode`, `responseMessage`, `traceId`. **No `data` wrapper.**
+  - Success: payload fields at top level, `responseCode="0"`, `responseMessage="SUCCESS"`.
+  - Error: `responseCode` = primary app code (e.g. `SH-40001`), `responseMessage` = text, `statusCode=4xx/5xx`, `errors=[{code,message,field}]`.
   - `errors[].code` (e.g. `SH-40001`) = application error code (namespace `SH` = Safety-Hub): a **stable id independent of HTTP status/wording**, for programmatic client handling, log/support correlation. `statusCode` = HTTP transport category; the app `code` = the precise business error; `field` = offending param.
 
 ## 2. Architecture
@@ -119,63 +119,63 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 
 ## 6. Example responses
 
+> **Envelope (v1.2):** FLAT — business fields sit at the top level next to `responseCode` (`"0"` = success), `responseMessage` (`"SUCCESS"`) and `traceId`. No `data` wrapper.
+
 ### 6.1 `GET /home`
 ```json
-{ "data": {
-    "familyId":"FAM1024","familyName":"Sharma Family","circleStatus":"Active",
-    "currentMember":{
-      "memberId":"M001","msisdn":"919812300001","relationship":"SELF","airtelCustomer":0,
-      "role":"ADMIN","isResponder":true,"membershipStatus":"Active",
-      "deviceStatus":{"batteryStatus":"82","ringerStatus":"SILENT","networkStrength":"STRONG",
-        "lastSeenOnNetworkTime":"2026-11-26T09:02:00Z","unreachability":null,
-        "permissions":"ENABLED","location":"Available","networkLastLocation":"Available"},
-      "latestCheckInSummary":"Checked in at 9:00 am","activeAlert":null,"featuresBrokenHint":null },
-    "members":[
-      {"memberId":"M003","msisdn":"919812300003","relationship":"Father","airtelCustomer":0,
-       "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
-       "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
-         "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
-         "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
-       "latestCheckInSummary":null,
-       "activeAlert":{"alertType":"LOW_BATTERY","message":"Dad's phone is switched off","raisedAt":"2026-11-25T18:41:00Z"},
-       "featuresBrokenHint":"Location is unavailable"},
-      {"memberId":"M004","msisdn":"919812300004","relationship":"Daughter","airtelCustomer":1,
-       "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
-       "deviceStatus":{"batteryStatus":"58","ringerStatus":"VIBRATE","networkStrength":"MODERATE",
-         "lastSeenOnNetworkTime":"2026-11-26T08:55:00Z","unreachability":null,
-         "permissions":"PARTIAL","location":"Available","networkLastLocation":"Available"},
-       "latestCheckInSummary":null,"activeAlert":null,"featuresBrokenHint":null}],
-    "activeAlertsCount":1 },
-  "traceId":"dajkkl_12373","status":"SUCCESS","message":"Family home fetched successfully","errors":null,"statusCode":200 }
+{
+  "familyId":"123","familyName":"Safety Circle","circleStatus":"Active",
+  "currentMember":{
+    "memberId":"M001","msisdn":"9810000001","relationship":"SELF","airtelCustomer":0,
+    "role":"ADMIN","isResponder":true,"membershipStatus":"Active",
+    "deviceStatus":{"batteryStatus":"82","ringerStatus":"SILENT","networkStrength":"STRONG",
+      "lastSeenOnNetworkTime":"2026-11-26T09:41:00Z","unreachability":null,
+      "permissions":"ENABLED","location":"Available","networkLastLocation":"Available"},
+    "latestCheckInSummary":"Replied 'I'm fine' at 9:04 am","activeAlert":null,"featuresBrokenHint":null },
+  "members":[
+    {"memberId":"M003","msisdn":"9810000003","relationship":"Father","airtelCustomer":0,
+     "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
+     "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
+       "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
+       "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
+     "latestCheckInSummary":"Paused until phone is back on",
+     "activeAlert":{"alertId":"AL77","alertType":"BACK_ONLINE","status":"OPEN",
+       "createdOn":"2026-11-25T18:40:00Z","summary":"Notify when phone is back online"},
+     "featuresBrokenHint":"Location is unavailable"}],
+  "activeAlertsCount":1,
+  "responseCode":"0","responseMessage":"SUCCESS","traceId":"b70f89b1" }
 ```
 
 ### 6.2 `GET /members/M003` (Dad offline)
 ```json
-{ "data": {
-    "member":{
-      "memberId":"M003","msisdn":"919812300003","relationship":"Father","airtelCustomer":0,
-      "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
-      "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
-        "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
-        "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
-      "latestCheckInSummary":null,
-      "activeAlert":{"alertType":"LOW_BATTERY","message":"Dad's phone is switched off","raisedAt":"2026-11-25T18:41:00Z"},
-      "featuresBrokenHint":"Location is unavailable"},
-    "services":[{"service":"SOS","working":false,"status":"NOT_WORKING","missingPermission":"LOCATION"}],
-    "latestCheckIn":null,
-    "deviceSafety":{"status":"ON","protections":["Dangerous websites","Scam links","Ads"]},
-    "parentalControl":{"activated":false,"screenTimeDailyMinutes":null} },
-  "traceId":"dajkkl_12374","status":"SUCCESS","message":"Member fetched successfully","errors":null,"statusCode":200 }
+{
+  "member":{
+    "memberId":"M003","msisdn":"9810000003","relationship":"Father","airtelCustomer":0,
+    "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
+    "deviceStatus":{"batteryStatus":"6","ringerStatus":"NORMAL","networkStrength":"NONE",
+      "lastSeenOnNetworkTime":"2026-11-25T18:40:00Z","unreachability":"SWITCHED_OFF",
+      "permissions":"ENABLED","location":null,"networkLastLocation":"Available"},
+    "latestCheckInSummary":"Paused until phone is back on",
+    "activeAlert":{"alertId":"AL77","alertType":"BACK_ONLINE","status":"OPEN",
+      "createdOn":"2026-11-25T18:40:00Z","summary":"Notify when phone is back online"},
+    "featuresBrokenHint":"Location is unavailable"},
+  "services":[
+    {"service":"CHECKIN","available":true,"working":true,"status":"WORKING","missingPermission":null},
+    {"service":"SOS","available":true,"working":false,"status":"NOT_WORKING","missingPermission":"LOCATION"}],
+  "latestCheckIn":{"id":"CK55","status":"Responded","response":"I'm fine","scheduleType":"Periodic","lastUpdatedOn":"2026-11-25T09:04:00Z"},
+  "deviceSafety":{"status":"ON","protections":["Dangerous websites","Scam links","Ads"]},
+  "parentalControl":{"activated":false,"screenTimeDailyMinutes":null},
+  "responseCode":"0","responseMessage":"SUCCESS","traceId":"b70f89b1" }
 ```
-> `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` shown for shape only — downstream source **pending**.
+> `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` shown for shape only — downstream source **pending**. `checkInHistory` was **removed** in v1.2.
 
 ### 6.3 `GET /history`
 ```json
-{ "data": {
-    "historyInfos":[
-      {"eventId":"H101","eventType":"CHECK_IN","memberMsisdn":"919812300002","displayName":"Mom","status":"Received","message":"Mom replied 'I'm fine' to the 9:00 am check-in","eventTimestamp":"2026-11-26T09:04:00Z"},
-      {"eventId":"H099","eventType":"FRAUD","displayName":"Mom","status":"Warned","message":"Mom got a spam call — you sent her a warning","eventTimestamp":"2026-11-25T13:42:00Z"}] },
-  "traceId":"dajkkl_12375","status":"SUCCESS","message":"History fetched successfully","errors":null,"statusCode":200 }
+{
+  "historyInfos":[
+    {"eventId":"H101","eventType":"CHECK_IN","memberMsisdn":"919812300002","displayName":"Mom","status":"Received","message":"Mom replied 'I'm fine' to the 9:00 am check-in","eventTimestamp":"2026-11-26T09:04:00Z"},
+    {"eventId":"H099","eventType":"FRAUD","memberMsisdn":"919812300002","displayName":"Mom","status":"Warned","message":"Mom got a spam call — you sent her a warning","eventTimestamp":"2026-11-25T13:42:00Z"}],
+  "responseCode":"0","responseMessage":"SUCCESS","traceId":"b70f89b1" }
 ```
 
 ---
@@ -198,13 +198,15 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 
 ## 8. Error envelope & codes
 
-Error response shape:
+Error response shape (FLAT — v1.2):
 ```json
-{ "data": null, "traceId": "b70f89b1", "status": "FAILURE",
-  "message": "Query parameter 'familyId' is required",
-  "errors": [ { "code": "SH-40001", "message": "Query parameter 'familyId' is required", "field": "familyId" } ],
-  "statusCode": 400 }
+{ "responseCode": "SH-40001",
+  "responseMessage": "Query parameter 'familyId' is required",
+  "traceId": "b70f89b1",
+  "statusCode": 400,
+  "errors": [ { "code": "SH-40001", "message": "Query parameter 'familyId' is required", "field": "familyId" } ] }
 ```
+> On success `responseCode` = `"0"` and `responseMessage` = `"SUCCESS"`; on error `responseCode` carries the primary app code (also repeated, with `field`, inside `errors[]`).
 
 | app `code` | `statusCode` | type | Meaning |
 |---|---|---|---|
@@ -240,6 +242,33 @@ Error response shape:
 |---|---|---|
 | 26 Nov 2026 | 1.0 | Initial Layer-1 spec: `/home`, `/members/{id}`, `/history` with aggregate DTOs + examples |
 | 29 Nov 2026 | 1.1 | Naming sync with swagger: `me`→`currentMember`; shared `Member` with `deviceStatus` **inside** (unified `DeviceStatus`: `batteryStatus`, `ringerStatus`, `networkStrength`, `lastSeenOnNetworkTime`, `unreachability`, `permissions`, `location`, `networkLastLocation`); removed `responders[]`, `Signals`/`DeviceDetail`/`MemberInfo` split, `checkInHistory`, `safetyReportUrl`; `/members` → `member` + `services` + `latestCheckIn` + `deviceSafety` + `parentalControl` (last four marked **source-pending**) |
+| 29 Nov 2026 | 1.2 | **Envelope flattened** to `responseCode`/`responseMessage`/`traceId` (removed `data` wrapper + `status`/`message`/`statusCode` on success); `checkInHistory` removed from member |
+
+## 12. Field-name change map
+
+The swagger (`info.x-field-changes`) records the same list. Field renames applied as the contract evolved:
+
+| Old | New | Where |
+|---|---|---|
+| `{ data:{…}, status, message, statusCode }` wrapper | **flat** `responseCode` + `responseMessage` + `traceId` | all responses (v1.2) |
+| `transactionId` | `traceId` | envelope |
+| `me` | `currentMember` | `/home` |
+| `membershipId` (member card) | `memberId` | `Member` |
+| `signals` / `Signals` object | `deviceStatus` / `DeviceStatus` | `Member` (shared) |
+| `reachabilityReason` | `deviceStatus.unreachability` (null = reachable) | `DeviceStatus` |
+| `batteryPercent` / `lastBatteryLevel` (int) | `deviceStatus.batteryStatus` (string) | `DeviceStatus` |
+| `ringerMode` | `deviceStatus.ringerStatus` | `DeviceStatus` |
+| `lastOnNetworkAt` | `deviceStatus.lastSeenOnNetworkTime` | `DeviceStatus` |
+| — (new) | `deviceStatus.permissions`, `deviceStatus.location`, `deviceStatus.networkLastLocation` | `DeviceStatus` |
+| `simStatus` | *(dropped)* | `DeviceStatus` |
+| `AlertSummary.message` | `AlertSummary.summary` | `AlertSummary` |
+| `AlertSummary.raisedAt` | `AlertSummary.createdOn` | `AlertSummary` |
+| — (new) | `AlertSummary.alertId`, `AlertSummary.status` | `AlertSummary` |
+| `MemberInfo` + `deviceDetail`/`DeviceDetail` split | single shared `Member` (with `deviceStatus` inside) | `/members` |
+| `parental` | `parentalControl` | `/members` |
+| `safetyReportUrl` | *(removed)* | `/members` |
+| `checkInHistory` | *(removed, v1.2)* | `/members` |
+| `responders[]` (top-level) | *(removed → `Member.isResponder`)* | `/home` |
 
 ---
 

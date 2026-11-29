@@ -52,10 +52,10 @@
 <ul>
 <li><strong>Base path:</strong> <code>/befe/fsc/v1</code></li>
 <li><strong>Identity:</strong> <code>familyId = circleId</code>, <code>msisdn = deviceId = subscriptionId</code>.</li>
-<li><strong>Envelope (all responses):</strong> <code>{ data, traceId, status, message, errors, statusCode }</code>.
+<li><strong>Envelope (all responses, v1.2):</strong> FLAT — business fields sit at the top level alongside <code>responseCode</code>, <code>responseMessage</code>, <code>traceId</code>. <strong>No <code>data</code> wrapper.</strong>
 <ul>
-<li>Success: <code>data</code> = payload, <code>status=&quot;SUCCESS&quot;</code>, <code>errors=null</code>, <code>statusCode=200</code>.</li>
-<li>Error: <code>data=null</code>, <code>status=&quot;FAILURE&quot;</code>, <code>errors=[{code,message,field}]</code>, <code>statusCode=4xx/5xx</code>.</li>
+<li>Success: payload fields at top level, <code>responseCode=&quot;0&quot;</code>, <code>responseMessage=&quot;SUCCESS&quot;</code>.</li>
+<li>Error: <code>responseCode</code> = primary app code (e.g. <code>SH-40001</code>), <code>responseMessage</code> = text, <code>statusCode=4xx/5xx</code>, <code>errors=[{code,message,field}]</code>.</li>
 <li><code>errors[].code</code> (e.g. <code>SH-40001</code>) = application error code (namespace <code>SH</code> = Safety-Hub): a <strong>stable id independent of HTTP status/wording</strong>, for programmatic client handling, log/support correlation. <code>statusCode</code> = HTTP transport category; the app <code>code</code> = the precise business error; <code>field</code> = offending param.</li>
 </ul>
 </li>
@@ -277,60 +277,61 @@
 <p><strong>Response:</strong> <code>historyInfos[]</code> of <code>HistoryItem { eventId, eventType, eventTimestamp, memberMsisdn, displayName, status, message, additionalData }</code>.</p>
 <hr>
 <h2>6. Example responses</h2>
+<blockquote>
+<p><strong>Envelope (v1.2):</strong> FLAT — business fields sit at the top level next to <code>responseCode</code> (<code>&quot;0&quot;</code> = success), <code>responseMessage</code> (<code>&quot;SUCCESS&quot;</code>) and <code>traceId</code>. No <code>data</code> wrapper.</p>
+</blockquote>
 <h3>6.1 <code>GET /home</code></h3>
-<pre><code class="language-json">{ &quot;data&quot;: {
-    &quot;familyId&quot;:&quot;FAM1024&quot;,&quot;familyName&quot;:&quot;Sharma Family&quot;,&quot;circleStatus&quot;:&quot;Active&quot;,
-    &quot;currentMember&quot;:{
-      &quot;memberId&quot;:&quot;M001&quot;,&quot;msisdn&quot;:&quot;919812300001&quot;,&quot;relationship&quot;:&quot;SELF&quot;,&quot;airtelCustomer&quot;:0,
-      &quot;role&quot;:&quot;ADMIN&quot;,&quot;isResponder&quot;:true,&quot;membershipStatus&quot;:&quot;Active&quot;,
-      &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;82&quot;,&quot;ringerStatus&quot;:&quot;SILENT&quot;,&quot;networkStrength&quot;:&quot;STRONG&quot;,
-        &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T09:02:00Z&quot;,&quot;unreachability&quot;:null,
-        &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
-      &quot;latestCheckInSummary&quot;:&quot;Checked in at 9:00 am&quot;,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null },
-    &quot;members&quot;:[
-      {&quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;919812300003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
-       &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
-       &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
-         &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
-         &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
-       &quot;latestCheckInSummary&quot;:null,
-       &quot;activeAlert&quot;:{&quot;alertType&quot;:&quot;LOW_BATTERY&quot;,&quot;message&quot;:&quot;Dad's phone is switched off&quot;,&quot;raisedAt&quot;:&quot;2026-11-25T18:41:00Z&quot;},
-       &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;},
-      {&quot;memberId&quot;:&quot;M004&quot;,&quot;msisdn&quot;:&quot;919812300004&quot;,&quot;relationship&quot;:&quot;Daughter&quot;,&quot;airtelCustomer&quot;:1,
-       &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
-       &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;58&quot;,&quot;ringerStatus&quot;:&quot;VIBRATE&quot;,&quot;networkStrength&quot;:&quot;MODERATE&quot;,
-         &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T08:55:00Z&quot;,&quot;unreachability&quot;:null,
-         &quot;permissions&quot;:&quot;PARTIAL&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
-       &quot;latestCheckInSummary&quot;:null,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null}],
-    &quot;activeAlertsCount&quot;:1 },
-  &quot;traceId&quot;:&quot;dajkkl_12373&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;Family home fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
+<pre><code class="language-json">{
+  &quot;familyId&quot;:&quot;123&quot;,&quot;familyName&quot;:&quot;Safety Circle&quot;,&quot;circleStatus&quot;:&quot;Active&quot;,
+  &quot;currentMember&quot;:{
+    &quot;memberId&quot;:&quot;M001&quot;,&quot;msisdn&quot;:&quot;9810000001&quot;,&quot;relationship&quot;:&quot;SELF&quot;,&quot;airtelCustomer&quot;:0,
+    &quot;role&quot;:&quot;ADMIN&quot;,&quot;isResponder&quot;:true,&quot;membershipStatus&quot;:&quot;Active&quot;,
+    &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;82&quot;,&quot;ringerStatus&quot;:&quot;SILENT&quot;,&quot;networkStrength&quot;:&quot;STRONG&quot;,
+      &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T09:41:00Z&quot;,&quot;unreachability&quot;:null,
+      &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+    &quot;latestCheckInSummary&quot;:&quot;Replied 'I'm fine' at 9:04 am&quot;,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null },
+  &quot;members&quot;:[
+    {&quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;9810000003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
+     &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
+     &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
+       &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
+       &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+     &quot;latestCheckInSummary&quot;:&quot;Paused until phone is back on&quot;,
+     &quot;activeAlert&quot;:{&quot;alertId&quot;:&quot;AL77&quot;,&quot;alertType&quot;:&quot;BACK_ONLINE&quot;,&quot;status&quot;:&quot;OPEN&quot;,
+       &quot;createdOn&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;summary&quot;:&quot;Notify when phone is back online&quot;},
+     &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;}],
+  &quot;activeAlertsCount&quot;:1,
+  &quot;responseCode&quot;:&quot;0&quot;,&quot;responseMessage&quot;:&quot;SUCCESS&quot;,&quot;traceId&quot;:&quot;b70f89b1&quot; }
 </code></pre>
 <h3>6.2 <code>GET /members/M003</code> (Dad offline)</h3>
-<pre><code class="language-json">{ &quot;data&quot;: {
-    &quot;member&quot;:{
-      &quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;919812300003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
-      &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
-      &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
-        &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
-        &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
-      &quot;latestCheckInSummary&quot;:null,
-      &quot;activeAlert&quot;:{&quot;alertType&quot;:&quot;LOW_BATTERY&quot;,&quot;message&quot;:&quot;Dad's phone is switched off&quot;,&quot;raisedAt&quot;:&quot;2026-11-25T18:41:00Z&quot;},
-      &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;},
-    &quot;services&quot;:[{&quot;service&quot;:&quot;SOS&quot;,&quot;working&quot;:false,&quot;status&quot;:&quot;NOT_WORKING&quot;,&quot;missingPermission&quot;:&quot;LOCATION&quot;}],
-    &quot;latestCheckIn&quot;:null,
-    &quot;deviceSafety&quot;:{&quot;status&quot;:&quot;ON&quot;,&quot;protections&quot;:[&quot;Dangerous websites&quot;,&quot;Scam links&quot;,&quot;Ads&quot;]},
-    &quot;parentalControl&quot;:{&quot;activated&quot;:false,&quot;screenTimeDailyMinutes&quot;:null} },
-  &quot;traceId&quot;:&quot;dajkkl_12374&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;Member fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
+<pre><code class="language-json">{
+  &quot;member&quot;:{
+    &quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;9810000003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
+    &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
+    &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;6&quot;,&quot;ringerStatus&quot;:&quot;NORMAL&quot;,&quot;networkStrength&quot;:&quot;NONE&quot;,
+      &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;unreachability&quot;:&quot;SWITCHED_OFF&quot;,
+      &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:null,&quot;networkLastLocation&quot;:&quot;Available&quot;},
+    &quot;latestCheckInSummary&quot;:&quot;Paused until phone is back on&quot;,
+    &quot;activeAlert&quot;:{&quot;alertId&quot;:&quot;AL77&quot;,&quot;alertType&quot;:&quot;BACK_ONLINE&quot;,&quot;status&quot;:&quot;OPEN&quot;,
+      &quot;createdOn&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;summary&quot;:&quot;Notify when phone is back online&quot;},
+    &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;},
+  &quot;services&quot;:[
+    {&quot;service&quot;:&quot;CHECKIN&quot;,&quot;available&quot;:true,&quot;working&quot;:true,&quot;status&quot;:&quot;WORKING&quot;,&quot;missingPermission&quot;:null},
+    {&quot;service&quot;:&quot;SOS&quot;,&quot;available&quot;:true,&quot;working&quot;:false,&quot;status&quot;:&quot;NOT_WORKING&quot;,&quot;missingPermission&quot;:&quot;LOCATION&quot;}],
+  &quot;latestCheckIn&quot;:{&quot;id&quot;:&quot;CK55&quot;,&quot;status&quot;:&quot;Responded&quot;,&quot;response&quot;:&quot;I'm fine&quot;,&quot;scheduleType&quot;:&quot;Periodic&quot;,&quot;lastUpdatedOn&quot;:&quot;2026-11-25T09:04:00Z&quot;},
+  &quot;deviceSafety&quot;:{&quot;status&quot;:&quot;ON&quot;,&quot;protections&quot;:[&quot;Dangerous websites&quot;,&quot;Scam links&quot;,&quot;Ads&quot;]},
+  &quot;parentalControl&quot;:{&quot;activated&quot;:false,&quot;screenTimeDailyMinutes&quot;:null},
+  &quot;responseCode&quot;:&quot;0&quot;,&quot;responseMessage&quot;:&quot;SUCCESS&quot;,&quot;traceId&quot;:&quot;b70f89b1&quot; }
 </code></pre>
 <blockquote>
-<p><code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> shown for shape only — downstream source <strong>pending</strong>.</p>
+<p><code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> shown for shape only — downstream source <strong>pending</strong>. <code>checkInHistory</code> was <strong>removed</strong> in v1.2.</p>
 </blockquote>
 <h3>6.3 <code>GET /history</code></h3>
-<pre><code class="language-json">{ &quot;data&quot;: {
-    &quot;historyInfos&quot;:[
-      {&quot;eventId&quot;:&quot;H101&quot;,&quot;eventType&quot;:&quot;CHECK_IN&quot;,&quot;memberMsisdn&quot;:&quot;919812300002&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Received&quot;,&quot;message&quot;:&quot;Mom replied 'I'm fine' to the 9:00 am check-in&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-26T09:04:00Z&quot;},
-      {&quot;eventId&quot;:&quot;H099&quot;,&quot;eventType&quot;:&quot;FRAUD&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Warned&quot;,&quot;message&quot;:&quot;Mom got a spam call — you sent her a warning&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-25T13:42:00Z&quot;}] },
-  &quot;traceId&quot;:&quot;dajkkl_12375&quot;,&quot;status&quot;:&quot;SUCCESS&quot;,&quot;message&quot;:&quot;History fetched successfully&quot;,&quot;errors&quot;:null,&quot;statusCode&quot;:200 }
+<pre><code class="language-json">{
+  &quot;historyInfos&quot;:[
+    {&quot;eventId&quot;:&quot;H101&quot;,&quot;eventType&quot;:&quot;CHECK_IN&quot;,&quot;memberMsisdn&quot;:&quot;919812300002&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Received&quot;,&quot;message&quot;:&quot;Mom replied 'I'm fine' to the 9:00 am check-in&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-26T09:04:00Z&quot;},
+    {&quot;eventId&quot;:&quot;H099&quot;,&quot;eventType&quot;:&quot;FRAUD&quot;,&quot;memberMsisdn&quot;:&quot;919812300002&quot;,&quot;displayName&quot;:&quot;Mom&quot;,&quot;status&quot;:&quot;Warned&quot;,&quot;message&quot;:&quot;Mom got a spam call — you sent her a warning&quot;,&quot;eventTimestamp&quot;:&quot;2026-11-25T13:42:00Z&quot;}],
+  &quot;responseCode&quot;:&quot;0&quot;,&quot;responseMessage&quot;:&quot;SUCCESS&quot;,&quot;traceId&quot;:&quot;b70f89b1&quot; }
 </code></pre>
 <hr>
 <h2>7. Enumerations</h2>
@@ -389,12 +390,16 @@
 </tbody>
 </table>
 <h2>8. Error envelope &amp; codes</h2>
-<p>Error response shape:</p>
-<pre><code class="language-json">{ &quot;data&quot;: null, &quot;traceId&quot;: &quot;b70f89b1&quot;, &quot;status&quot;: &quot;FAILURE&quot;,
-  &quot;message&quot;: &quot;Query parameter 'familyId' is required&quot;,
-  &quot;errors&quot;: [ { &quot;code&quot;: &quot;SH-40001&quot;, &quot;message&quot;: &quot;Query parameter 'familyId' is required&quot;, &quot;field&quot;: &quot;familyId&quot; } ],
-  &quot;statusCode&quot;: 400 }
+<p>Error response shape (FLAT — v1.2):</p>
+<pre><code class="language-json">{ &quot;responseCode&quot;: &quot;SH-40001&quot;,
+  &quot;responseMessage&quot;: &quot;Query parameter 'familyId' is required&quot;,
+  &quot;traceId&quot;: &quot;b70f89b1&quot;,
+  &quot;statusCode&quot;: 400,
+  &quot;errors&quot;: [ { &quot;code&quot;: &quot;SH-40001&quot;, &quot;message&quot;: &quot;Query parameter 'familyId' is required&quot;, &quot;field&quot;: &quot;familyId&quot; } ] }
 </code></pre>
+<blockquote>
+<p>On success <code>responseCode</code> = <code>&quot;0&quot;</code> and <code>responseMessage</code> = <code>&quot;SUCCESS&quot;</code>; on error <code>responseCode</code> carries the primary app code (also repeated, with <code>field</code>, inside <code>errors[]</code>).</p>
+</blockquote>
 <table>
 <thead>
 <tr>
@@ -513,6 +518,119 @@
 <td>29 Nov 2026</td>
 <td>1.1</td>
 <td>Naming sync with swagger: <code>me</code>→<code>currentMember</code>; shared <code>Member</code> with <code>deviceStatus</code> <strong>inside</strong> (unified <code>DeviceStatus</code>: <code>batteryStatus</code>, <code>ringerStatus</code>, <code>networkStrength</code>, <code>lastSeenOnNetworkTime</code>, <code>unreachability</code>, <code>permissions</code>, <code>location</code>, <code>networkLastLocation</code>); removed <code>responders[]</code>, <code>Signals</code>/<code>DeviceDetail</code>/<code>MemberInfo</code> split, <code>checkInHistory</code>, <code>safetyReportUrl</code>; <code>/members</code> → <code>member</code> + <code>services</code> + <code>latestCheckIn</code> + <code>deviceSafety</code> + <code>parentalControl</code> (last four marked <strong>source-pending</strong>)</td>
+</tr>
+<tr>
+<td>29 Nov 2026</td>
+<td>1.2</td>
+<td><strong>Envelope flattened</strong> to <code>responseCode</code>/<code>responseMessage</code>/<code>traceId</code> (removed <code>data</code> wrapper + <code>status</code>/<code>message</code>/<code>statusCode</code> on success); <code>checkInHistory</code> removed from member</td>
+</tr>
+</tbody>
+</table>
+<h2>12. Field-name change map</h2>
+<p>The swagger (<code>info.x-field-changes</code>) records the same list. Field renames applied as the contract evolved:</p>
+<table>
+<thead>
+<tr>
+<th>Old</th>
+<th>New</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{ data:{…}, status, message, statusCode }</code> wrapper</td>
+<td><strong>flat</strong> <code>responseCode</code> + <code>responseMessage</code> + <code>traceId</code></td>
+<td>all responses (v1.2)</td>
+</tr>
+<tr>
+<td><code>transactionId</code></td>
+<td><code>traceId</code></td>
+<td>envelope</td>
+</tr>
+<tr>
+<td><code>me</code></td>
+<td><code>currentMember</code></td>
+<td><code>/home</code></td>
+</tr>
+<tr>
+<td><code>membershipId</code> (member card)</td>
+<td><code>memberId</code></td>
+<td><code>Member</code></td>
+</tr>
+<tr>
+<td><code>signals</code> / <code>Signals</code> object</td>
+<td><code>deviceStatus</code> / <code>DeviceStatus</code></td>
+<td><code>Member</code> (shared)</td>
+</tr>
+<tr>
+<td><code>reachabilityReason</code></td>
+<td><code>deviceStatus.unreachability</code> (null = reachable)</td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td><code>batteryPercent</code> / <code>lastBatteryLevel</code> (int)</td>
+<td><code>deviceStatus.batteryStatus</code> (string)</td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td><code>ringerMode</code></td>
+<td><code>deviceStatus.ringerStatus</code></td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td><code>lastOnNetworkAt</code></td>
+<td><code>deviceStatus.lastSeenOnNetworkTime</code></td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td>— (new)</td>
+<td><code>deviceStatus.permissions</code>, <code>deviceStatus.location</code>, <code>deviceStatus.networkLastLocation</code></td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td><code>simStatus</code></td>
+<td><em>(dropped)</em></td>
+<td><code>DeviceStatus</code></td>
+</tr>
+<tr>
+<td><code>AlertSummary.message</code></td>
+<td><code>AlertSummary.summary</code></td>
+<td><code>AlertSummary</code></td>
+</tr>
+<tr>
+<td><code>AlertSummary.raisedAt</code></td>
+<td><code>AlertSummary.createdOn</code></td>
+<td><code>AlertSummary</code></td>
+</tr>
+<tr>
+<td>— (new)</td>
+<td><code>AlertSummary.alertId</code>, <code>AlertSummary.status</code></td>
+<td><code>AlertSummary</code></td>
+</tr>
+<tr>
+<td><code>MemberInfo</code> + <code>deviceDetail</code>/<code>DeviceDetail</code> split</td>
+<td>single shared <code>Member</code> (with <code>deviceStatus</code> inside)</td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td><code>parental</code></td>
+<td><code>parentalControl</code></td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td><code>safetyReportUrl</code></td>
+<td><em>(removed)</em></td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td><code>checkInHistory</code></td>
+<td><em>(removed, v1.2)</em></td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td><code>responders[]</code> (top-level)</td>
+<td><em>(removed → <code>Member.isResponder</code>)</em></td>
+<td><code>/home</code></td>
 </tr>
 </tbody>
 </table>
