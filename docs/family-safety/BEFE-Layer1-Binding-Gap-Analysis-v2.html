@@ -1,0 +1,423 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>BEFE Layer-1 — Binding &amp; Gap Analysis v2 (+ Enhancement Roadmap)</h1>
+<p><strong>Date:</strong> 29 Nov 2026 · <strong>Code:</strong> <code>MYAIR-123570-Safety-Circle-APIs-amit @ cf8a318</code> (working tree)
+<strong>Inputs:</strong> <code>befe-layer1-swagger(4)</code> (App→Channel-BE contract), <code>swagger-api-docs-FSC_v2.0</code> (downstream FSC), <code>befe-layer1-api-contract-confluence</code>, and the controller code at this commit.
+Supersedes <code>BEFE-Layer1-Binding-Gap-Analysis.md</code> (which was <code>c129520</code>).</p>
+<hr>
+<h2>0. What changed since the last review (c129520 → cf8a318)</h2>
+<p>Three things are now <strong>fixed</strong> in code:</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Before</th>
+<th>Now (cf8a318)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Envelope drift</strong></td>
+<td>3 shapes; History leaked <code>transactionId</code>; error body <code>{errors,traceId}</code></td>
+<td>Unified flat: success <code>{…,responseCode:&quot;0&quot;,responseMessage:&quot;SUCCESS&quot;,traceId}</code>; error <code>{responseCode,responseMessage,statusCode,traceId,errors[{code,message,field}]}</code></td>
+</tr>
+<tr>
+<td><strong>Error status/codes</strong></td>
+<td>everything 400/502; <code>NET-/UCM-</code> codes</td>
+<td><code>AppErrorCode</code> carries <code>SH-xxxxx</code>+HTTP status+type+message; 403/404/504 reachable; audit logs the <code>SH</code> code + category</td>
+</tr>
+<tr>
+<td><strong>Alerts on <code>/home</code></strong></td>
+<td><code>activeAlertsCount</code>/<code>activeAlert</code> always null (history not called)</td>
+<td><code>HomeService</code> now calls <code>history/fetch</code>, <code>HomeMapper</code> computes <code>activeAlertsCount</code> + <strong>per-member <code>activeAlert</code></strong> (latest active by MSISDN), and <strong>soft-fails</strong> to empty if history is down</td>
+</tr>
+</tbody>
+</table>
+<p>Good moves beyond the brief: the Home history fetch <strong>degrades, not fails</strong> (catches <code>AdapterException</code> → empty), and <code>MemberMapper</code> already accepts an <code>activeAlert</code> param (plumbing ready for the member page).</p>
+<hr>
+<h2>1. Endpoint binding matrix</h2>
+<table>
+<thead>
+<tr>
+<th>Layer-1 endpoint</th>
+<th>Controller</th>
+<th>Bound?</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /home</code></td>
+<td><code>fetchHome → HomeService</code></td>
+<td>✅ <strong>Bound</strong></td>
+<td>UCM profile + FSC family/get + device/status/fetch + <strong>history/fetch (alerts)</strong></td>
+</tr>
+<tr>
+<td><code>GET /members/{membershipId}</code></td>
+<td><code>fetchMember → MemberService</code></td>
+<td>⚠️ <strong>Bound, different URI</strong></td>
+<td>code is <code>GET /member?familyId&amp;memberId</code> (query, singular) vs the contract path param</td>
+</tr>
+<tr>
+<td><code>GET /history</code></td>
+<td><code>fetchHistory → HistoryService</code></td>
+<td>✅ <strong>Bound</strong></td>
+<td>FSC history/fetch; <strong>still no caller auth / role scoping</strong> (see §4, E-A)</td>
+</tr>
+<tr>
+<td><code>POST /profile</code></td>
+<td><code>fetchSafetyCircleProfile</code></td>
+<td>➕ <strong>Extra</strong></td>
+<td>not in the Layer-1 contract</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>2. Downstream FSC v2.0 coverage</h2>
+<table>
+<thead>
+<tr>
+<th>FSC v2.0 op</th>
+<th>Wired?</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>family/get</code></td>
+<td>✅</td>
+<td>/home</td>
+</tr>
+<tr>
+<td><code>member/get</code></td>
+<td>✅</td>
+<td>/member</td>
+</tr>
+<tr>
+<td><code>device/status/fetch</code></td>
+<td>✅</td>
+<td>/home, /member</td>
+</tr>
+<tr>
+<td><code>history/fetch</code></td>
+<td>✅</td>
+<td>/history <strong>and now /home</strong></td>
+</tr>
+<tr>
+<td><code>trigger/checkin/status/check</code></td>
+<td>❌ <strong>not wired</strong></td>
+<td>needed by /member (<code>latestCheckIn</code>,<code>checkInHistory</code>)</td>
+</tr>
+<tr>
+<td><code>trigger/sos/*</code>, <code>alarm/*</code>, <code>family/save</code>, `member/save</td>
+<td>delete</td>
+<td>role/update<code>, </code>trigger/checkin/` (writes)</td>
+</tr>
+<tr>
+<td>UCM <code>fetchSafetyCircleProfile</code></td>
+<td>✅</td>
+<td>/home, /member</td>
+</tr>
+<tr>
+<td>UCM titles/<code>displayName</code> batch</td>
+<td>❌ <strong>not wired</strong></td>
+<td>contract shows <code>displayName</code> on every card + history row</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>3. Field-level source status</h2>
+<h3><code>/home</code> — much improved</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Status</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>familyId/familyName/circleStatus</code></td>
+<td>✅</td>
+<td></td>
+</tr>
+<tr>
+<td><code>me</code>→<code>currentMember</code>, <code>members[]</code></td>
+<td>✅ (renamed)</td>
+<td></td>
+</tr>
+<tr>
+<td><code>signals</code>→<code>deviceStatus</code></td>
+<td>✅ (shape differs)</td>
+<td>8-field vs contract <code>signals</code></td>
+</tr>
+<tr>
+<td><code>activeAlertsCount</code></td>
+<td>✅ <strong>now populated</strong></td>
+<td>counts active-status history events</td>
+</tr>
+<tr>
+<td>per-member <code>activeAlert</code></td>
+<td>✅ <strong>now populated</strong></td>
+<td>latest active by <code>targetMsisdn</code></td>
+</tr>
+<tr>
+<td><code>displayName</code></td>
+<td>✖ <strong>absent</strong></td>
+<td><code>MemberDetails</code> has no <code>displayName</code>; UCM titles unwired</td>
+</tr>
+<tr>
+<td><code>responders[]</code></td>
+<td>✖ dropped</td>
+<td></td>
+</tr>
+<tr>
+<td><code>latestCheckInSummary</code>,<code>featuresBrokenHint</code></td>
+<td>🟡 null</td>
+<td>not computed</td>
+</tr>
+</tbody>
+</table>
+<h3><code>/members/{membershipId}</code></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Status</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>member</code></td>
+<td>✖ shape</td>
+<td><code>MemberDetails</code> with <code>deviceStatus</code> nested (contract = <code>MemberInfo</code> + external <code>deviceDetail</code>)</td>
+</tr>
+<tr>
+<td><code>deviceDetail</code> (20 fields)</td>
+<td>✖ not produced</td>
+<td>only 8-field <code>deviceStatus</code></td>
+</tr>
+<tr>
+<td><code>activeAlert</code></td>
+<td>🟡 null</td>
+<td><strong><code>MemberMapper</code> accepts it but <code>MemberServiceImpl</code> passes <code>null</code></strong> — one-line win</td>
+</tr>
+<tr>
+<td><code>services[]</code></td>
+<td>⛔ null</td>
+<td>no source wired</td>
+</tr>
+<tr>
+<td><code>latestCheckIn</code>,<code>checkInHistory[]</code></td>
+<td>🟡 null</td>
+<td><strong><code>trigger/checkin/status/check</code> unwired</strong> (exists downstream)</td>
+</tr>
+<tr>
+<td><code>safetyReportUrl</code></td>
+<td>⛔ null</td>
+<td>no source</td>
+</tr>
+<tr>
+<td><code>deviceSafety</code>,<code>parentalControl</code></td>
+<td>⛔ null</td>
+<td>no Whalebone connector</td>
+</tr>
+<tr>
+<td><code>displayName</code></td>
+<td>✖ absent</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h3><code>/history</code></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Status</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>historyInfos[]</code></td>
+<td>✅</td>
+<td></td>
+</tr>
+<tr>
+<td><code>displayName</code> per entry</td>
+<td>✖ absent</td>
+<td>no UCM title enrichment; <code>HistoryItem</code> has no field</td>
+</tr>
+<tr>
+<td>role-scoped visibility</td>
+<td>⛔ not implemented</td>
+<td><code>role</code> rejected (403), not re-derived from token</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>4. Error-handling coverage vs <code>swagger(4)</code></h2>
+<table>
+<thead>
+<tr>
+<th>Contract case</th>
+<th>Expected</th>
+<th>cf8a318 behaviour</th>
+<th>Covered?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400 <code>SH-40001</code> VALIDATION</td>
+<td>validation/missing param</td>
+<td><code>MethodArgumentNotValid</code> + <strong><code>MissingServletRequestParameter</code></strong> + header → 400</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>401 <code>SH-40101</code> AUTH</td>
+<td>missing/invalid token</td>
+<td><strong>code exists but no <code>AuthenticationEntryPoint</code> wired</strong> → Spring's default empty 401</td>
+<td>❌ <strong>still a gap</strong></td>
+</tr>
+<tr>
+<td>403 <code>SH-40301</code> FORBIDDEN</td>
+<td>caller not in circle</td>
+<td><code>CALLER_NOT_IN_CIRCLE</code>/<code>HISTORY_ROLE_UNSUPPORTED</code> → <strong>403</strong></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>404 <code>SH-40401</code> NOT_FOUND</td>
+<td>family/member not found</td>
+<td><code>PROFILE_NOT_FOUND</code>/<code>PARTY_GROUP_NOT_FOUND</code>/<code>REQUESTED_MEMBER_NOT_IN_CIRCLE</code> → <strong>404</strong></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>429 <code>SH-42901</code> RATE_LIMIT</td>
+<td>rate limit</td>
+<td>code exists; <strong>no limiter throws it</strong></td>
+<td>❌ not reachable</td>
+</tr>
+<tr>
+<td>500 <code>SH-50000</code> UNKNOWN</td>
+<td>unexpected</td>
+<td>generic → 500</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>502 <code>SH-50302</code> DOWNSTREAM</td>
+<td>downstream failed</td>
+<td><code>AdapterException</code> → 502 <code>SH-50302</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>504 <code>SH-50401</code> DOWNSTREAM</td>
+<td>timeout</td>
+<td>adapter detects timeout (transport + HTTP 504/408) → <strong>504</strong></td>
+<td>✅</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Error shape</strong> now matches the flat v1.2 envelope (<code>responseCode/responseMessage/statusCode/traceId/errors[{code,message,field}]</code>). <strong>But <code>swagger(4)</code> itself still documents the old <code>{data,…,statusCode}</code> wrapper</strong> — so the <em>document</em> is now the thing out of sync with the code. Update <code>swagger(4)</code> to the flat shape (the repo's v1.2 swagger already is).</p>
+<p>Residual error gaps: <strong>401 envelope</strong> (E-B), <strong>429 enforcement</strong>, and <strong>circuit-open → <code>CIRCUIT_IN_OPEN_STATE</code></strong> has no handler (moot until resilience is wired).</p>
+<hr>
+<h2>5. How to enhance the code (prioritised)</h2>
+<h3>🔴 P0 — Security</h3>
+<ul>
+<li><strong>E-A <code>/history</code> authorization (BOLA/IDOR).</strong> Still unverified: <code>fetchHistory</code> gets no caller, and <code>HistoryService</code> never checks circle membership. Any authenticated consumer can read any family's history by changing <code>familyId</code>.
+<em>Fix:</em> pass caller MSISDN from <code>ivUser</code> into <code>HistoryRequest</code>; in <code>HistoryService</code> resolve the circle via <code>SafetyCircleProfileService</code> and <code>CALLER_NOT_IN_CIRCLE</code> (403) if absent — mirror <code>/home</code>. Then <strong>re-derive the caller's role from the token</strong> and apply the who-sees-what matrix (fraud/low-battery = responder-only) instead of rejecting <code>role</code>.</li>
+<li><strong>E-B 401 envelope.</strong> <code>AppErrorCode.AUTH_TOKEN_INVALID</code> exists but nothing emits it. Add a <code>RestAuthenticationEntryPoint</code> (writes the canonical <code>SH-40101</code> body) and wire it in <code>SpringSecurityConfig</code> via <code>httpBasic(h -&gt; h.authenticationEntryPoint(entryPoint))</code> + <code>exceptionHandling(...)</code>. (I shipped this class in the <code>patches/</code> set — it was not carried into cf8a318.)</li>
+<li><strong>E-C Secrets + hashing.</strong> Move <code>security.basic</code> creds to Consul/vault; raise <code>BCrypt(4)</code> → ≥10; mask MSISDN in <code>SafetyHubAuditLoggingEvent</code> (full request/response is serialised today) and in <code>log.info(... id=...)</code>.</li>
+</ul>
+<h3>🟠 P0 — Resilience (config exists, not applied)</h3>
+<ul>
+<li>Annotate the connector (or adapter) methods with <code>@CircuitBreaker(name=…, fallbackMethod=…)</code> + <code>@Retry(name=…)</code> using the <code>CircuitBreakerConstants</code>/<code>RetryConstant</code> names already in <code>bootstrap.yaml</code>. Reconcile the yaml instance names (<code>..._INSTANCE</code>) with the constants.</li>
+<li>Add <code>@ExceptionHandler(CallNotPermittedException.class)</code> → <code>CIRCUIT_IN_OPEN_STATE</code> (map to 503 or keep 502) so an open circuit returns the envelope, not a 500.</li>
+</ul>
+<h3>🟠 P1 — Finish the aggregate wiring</h3>
+<ul>
+<li><strong>Member <code>activeAlert</code>:</strong> <code>MemberMapper</code> already takes it; <code>MemberServiceImpl</code> passes <code>null</code>. Fetch active history for that MSISDN (reuse the Home alert logic) and pass it. One focused change.</li>
+<li><strong>Member check-ins:</strong> wire <code>trigger/checkin/status/check</code> (add a <code>NetworkAdapter.checkinStatus</code> + connector method, map <code>ResponseCheckinStatusPojo</code> → <code>latestCheckIn</code>/<code>checkInHistory</code>). It's the only contract read whose downstream already exists but is unused.</li>
+<li><strong>UCM <code>displayName</code>:</strong> add <code>displayName</code> to <code>MemberDetails</code>/<code>HistoryItem</code> and resolve names (relationship/title) from the UCM profile already fetched for <code>/home</code>, and a UCM titles batch for <code>/history</code>.</li>
+<li><strong>Downstream business-code check (F3):</strong> <code>isUnsuccessful</code> only checks HTTP status. Treat a non-<code>&quot;0&quot;</code> <code>responseCode</code> on <code>NetworkFamilyResponse</code>/<code>NetworkMembersResponse</code>/<code>NetworkHistoryResponse</code> as a downstream failure (or surface it). <code>/home</code> &amp; <code>/member</code> are partly shielded by <code>familyId</code> cross-checks; <code>/history</code> is not.</li>
+</ul>
+<h3>🟡 P1 — Correctness / consistency found in cf8a318</h3>
+<ul>
+<li><strong>Config read duplicated:</strong> both <code>HomeServiceImpl.fetchHistory</code> and <code>HomeMapperImpl.activeAlerts</code> read <code>historyProperties.getActiveStatuses()</code>, and <code>HomeServiceImpl</code> throws <code>IllegalStateException</code> (→ 500) when it's empty while the mapper would just yield zero alerts. Centralise the active-status filter in one place (mapper), drop the service-side <code>IllegalStateException</code>, or make it a config-validation at startup.</li>
+<li><strong>Silent soft-fail masking:</strong> <code>HomeServiceImpl.fetchHistory</code> catches <code>AdapterException</code> (incl. the family-mismatch it raises in <code>validateHistoryFamily</code>) and returns empty — a real data mismatch becomes &quot;no alerts&quot; with only a <code>warn</code>. Add a metric/counter so degraded Home renders are observable.</li>
+<li><strong><code>activeAlertsCount</code> semantics:</strong> currently counts <em>active history events</em>, not distinct alerts/members. Confirm against the badge's intended meaning; if it's &quot;members needing attention&quot;, count distinct <code>targetMsisdn</code>.</li>
+</ul>
+<h3>🟡 P2 — Contract &amp; platform</h3>
+<ul>
+<li><strong>Update <code>swagger(4)</code></strong> to the flat v1.2 envelope so the published contract matches the code (the repo's <code>befe-layer1-swagger.json</code> is already v1.2 — point the App team at it).</li>
+<li><strong>Decide <code>/member</code> URI:</strong> <code>/members/{membershipId}</code> (contract) vs <code>/member?memberId=</code> (code). The Confluence §7 note assumes the path form and <code>membershipId→{familyId,msisdn}</code> resolution.</li>
+<li><strong>429 limiter:</strong> add a per-MSISDN limiter (bucket4j or gateway) that throws <code>RATE_LIMITED</code>; the mapping is already in place.</li>
+<li><strong><code>deviceDetail</code> richness:</strong> if the member page needs phoneOff/reachable/lockState/simStatus/checkinWorking/sosWorking/location, model the full <code>DeviceDetail</code> (device/status/fetch already returns a property list the mapper can widen).</li>
+</ul>
+<h3>⚪ Quality / DX</h3>
+<ul>
+<li><strong>DRY the success envelope:</strong> the <code>{…, &quot;0&quot;, &quot;SUCCESS&quot;, traceId}</code> tail is hand-built in <code>HomeMapperImpl</code>, <code>MemberServiceImpl</code>, <code>HistoryServiceImpl</code>. A small <code>ResponseEnvelope.success(traceId)</code> helper (or a shared interface + static factory) removes the repetition and the risk of drift.</li>
+<li><strong>Remove dead code:</strong> <code>ConnectorRequest&lt;T&gt;</code> and <code>HistoryProperties.circleHistoryRoles</code> are unused.</li>
+<li><strong>Tests to add:</strong> controller-level 401 (once wired), 403 (not-in-circle), 404 (not-found), 504 (timeout), circuit-open, rate-limit; a <code>SocketTimeoutException</code> cause in <code>NetworkAdapterTest</code> asserting <code>DOWNSTREAM_TIMEOUT</code>.</li>
+</ul>
+<hr>
+<h2>6. Scorecard</h2>
+<table>
+<thead>
+<tr>
+<th>Theme</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Envelope unified</td>
+<td>✅ done (update swagger(4) doc)</td>
+</tr>
+<tr>
+<td>Error status + <code>SH</code> codes</td>
+<td>✅ done except <strong>401 wiring</strong> + <strong>429 enforcement</strong></td>
+</tr>
+<tr>
+<td>Alerts on Home</td>
+<td>✅ done</td>
+</tr>
+<tr>
+<td><code>/history</code> authorization</td>
+<td>🔴 <strong>still open — top priority</strong></td>
+</tr>
+<tr>
+<td>Resilience4j applied</td>
+<td>🟠 config present, <strong>not wired</strong></td>
+</tr>
+<tr>
+<td>Member check-in / services / deviceDetail / displayName</td>
+<td>🟡 pending (checkin downstream exists)</td>
+</tr>
+<tr>
+<td>Whalebone deviceSafety/parental</td>
+<td>⛔ no downstream yet</td>
+</tr>
+</tbody>
+</table>
+<p><em>Net: the two requested changes landed cleanly and Home alerts are a bonus. The highest-value next steps are <strong><code>/history</code> auth + role scoping</strong> and <strong>turning on the resilience config that's already written</strong>, then finishing the member-page wiring (check-in status + the already-plumbed <code>activeAlert</code>).</em></p>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
