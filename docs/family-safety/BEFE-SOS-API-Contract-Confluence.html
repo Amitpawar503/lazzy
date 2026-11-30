@@ -111,6 +111,72 @@ flowchart TB
     AGG --> UCM
     FSC -. no GPS .-> NET
 </div>
+<h3>End-to-end flow (tiers: App → BEFE → Channel BE → downstream)</h3>
+<div class="mermaid" id="mmd_1">
+flowchart TB
+    subgraph T1[App tier]
+      APP[Thanks App]
+    end
+    subgraph T2[BEFE / Guardian — Layer-2 gateway]
+      BE[/sos · GET and POST/]
+    end
+    subgraph T3[Channel BE — Family Safety orchestrator]
+      OR[auth · validate · fan-out · compose · role-scope]
+    end
+    subgraph T4[Downstream systems]
+      FSC[FSC / Network  /fsc<br/>trigger/sos · status/check<br/>cancel · alarm/sos/kill · device/status/fetch]
+      UCM[UCM<br/>names / relationship]
+      NET[Network LBS<br/>location fallback — no GPS]
+      WB[Whalebone<br/>device-safety / parental — NOT used for SOS]
+    end
+    APP -->|HTTPS Bearer token| BE
+    BE -->|forward + caller from token| OR
+    OR --> FSC
+    OR --> UCM
+    OR -. not called .- WB
+    FSC -. no GPS .-> NET
+    FSC -->|state + device status| OR
+    UCM -->|names| OR
+    OR -->|SosActionData / SosInfo| BE
+    BE -->|200 - data, status:SUCCESS| APP
+</div>
+<h3>End-to-end sequence (App → BEFE → Channel BE → Network/UCM)</h3>
+<div class="mermaid" id="mmd_2">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE / Guardian
+    participant CBE as Channel BE
+    participant FSC as FSC / Network (/fsc)
+    participant NET as Network LBS
+    participant UCM
+    participant WB as Whalebone
+    App->>App: client countdown (cancel window)
+    App->>BEFE: POST /sos { action:CREATE, location }
+    BEFE->>CBE: forward (initiator MSISDN + role from token)
+    CBE->>FSC: trigger/sos/ CREATE (familyId, initiator, location)
+    alt location absent / no GPS
+      FSC->>NET: LBS lookup
+      NET-->>FSC: lat,long (locationSource=LBS)
+    end
+    FSC-->>CBE: triggerId ; responders alerted first
+    Note over CBE,WB: Whalebone not involved for SOS (device-safety / parental only)
+    CBE-->>BEFE: SosActionData { sosId, action, alarmStatus:Active }
+    BEFE-->>App: 200 { data, status:SUCCESS }
+    Note over FSC: 2-min responder window → escalatedToCircle
+    App->>BEFE: GET /sos?sosId (live takeover poll)
+    BEFE->>CBE: getSos(sosId)
+    par enrich
+      CBE->>FSC: sos status/check(triggerId)
+      CBE->>FSC: device/status/fetch(initiator) → battery / signal / ringer
+      CBE->>UCM: names(initiator, responders)
+    end
+    CBE-->>BEFE: SosInfo { location, batteryPercent, networkStrength, ringerMode, responders[] }
+    BEFE-->>App: 200
+</div>
+<blockquote>
+<p><code>ACKNOWLEDGE</code> / <code>RESOLVE</code> / <code>DISSOLVE</code> follow the same <code>App → BEFE → Channel BE → FSC</code> chain (DISSOLVE fans to <code>trigger/sos/cancel</code> + <code>alarm/sos/kill</code>, initiator-only). Whalebone is never called on the SOS journey.</p>
+</blockquote>
 <hr>
 <h2>2. Conventions</h2>
 <h3>Request headers</h3>
@@ -414,7 +480,7 @@ Accept: application/json
 <h3>Errors</h3>
 <p><code>400</code> familyId missing · <code>401</code> · <code>403</code> not in circle · <code>404</code> SOS/family not found · <code>429</code> · <code>500</code> · <code>502</code> FSC status/check failed · <code>504</code>.</p>
 <h3>API flow</h3>
-<div class="mermaid" id="mmd_1">
+<div class="mermaid" id="mmd_3">
 sequenceDiagram
     autonumber
     participant App
@@ -435,7 +501,7 @@ sequenceDiagram
     BEFE-->>App: 200 { data, status:SUCCESS }
 </div>
 <h3>Fan-out</h3>
-<div class="mermaid" id="mmd_2">
+<div class="mermaid" id="mmd_4">
 flowchart LR
     G[GET /sos familyId ?sosId] --> AGG[Aggregator  budget ~1.5s]
     AGG --> F[FSC sos status/check]
@@ -575,7 +641,7 @@ flowchart LR
 <h3>Errors</h3>
 <p><code>400</code> bad/missing <code>action</code>/<code>sosId</code>/<code>location</code> · <code>403</code> not responder / <strong>not initiator (DISSOLVE)</strong> · <code>404</code> SOS not found · <code>409</code> SOS already active / resolve-after-resolve · <code>502</code> FSC/alarm failed · <code>504</code>.</p>
 <h3>API flow — raise, escalate, respond, dissolve</h3>
-<div class="mermaid" id="mmd_3">
+<div class="mermaid" id="mmd_5">
 sequenceDiagram
     autonumber
     participant App

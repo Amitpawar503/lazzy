@@ -59,6 +59,62 @@ flowchart TB
     AGG --> HIST
 ```
 
+### End-to-end flow (tiers: App → BEFE → Channel BE → downstream)
+
+```mermaid
+flowchart TB
+    subgraph T1[App tier]
+      APP[Thanks App]
+    end
+    subgraph T2[BEFE / Guardian — Layer-2 gateway]
+      BE[/checkins · GET and POST/]
+    end
+    subgraph T3[Channel BE — Family Safety orchestrator]
+      OR[auth · validate · fan-out · compose · role-scope]
+    end
+    subgraph T4[Downstream systems]
+      FSC[FSC / Network  /fsc<br/>trigger/checkin · status/check<br/>device/status/fetch · history/fetch]
+      UCM[UCM<br/>names / relationship]
+      WB[Whalebone<br/>device-safety / parental — NOT used for check-in]
+    end
+    APP -->|HTTPS Bearer token| BE
+    BE -->|forward + caller from token| OR
+    OR --> FSC
+    OR --> UCM
+    OR -. not called .- WB
+    FSC -->|state + device status| OR
+    UCM -->|names| OR
+    OR -->|CheckinActionData / CheckinInfo| BE
+    BE -->|200 - data, status:SUCCESS| APP
+```
+
+### End-to-end sequence (App → BEFE → Channel BE → Network/UCM)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE / Guardian
+    participant CBE as Channel BE
+    participant FSC as FSC / Network (/fsc)
+    participant UCM
+    participant WB as Whalebone
+    App->>BEFE: POST /checkins { action:CREATE, targetMsisdns[], schedule }
+    BEFE->>CBE: forward (caller MSISDN + role from token)
+    CBE->>UCM: verify caller ∈ circle (+ titles)
+    UCM-->>CBE: membership, names/relationship
+    CBE->>FSC: device/status/fetch(target) — reachability
+    FSC-->>CBE: device status → deliveryHint
+    CBE->>FSC: trigger/checkin/ CREATE (familyId, initiator, target, schedule)
+    FSC-->>CBE: ResponseGenericPojo (triggerId)
+    Note over CBE,WB: Whalebone not involved for check-in (device-safety / parental only)
+    CBE->>CBE: compose + role-scope (need-help visibility)
+    CBE-->>BEFE: CheckinActionData { checkinId, action, status, deliveryHint }
+    BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+```
+
+> **Read path** (`GET /checkins`) uses the same tiers: `BEFE → Channel BE →` (FSC `status/check` **‖** UCM names **‖** History `CHECK_IN`) → compose → back up to the App. Whalebone is never called on the Check-in journey.
+
 ---
 
 ## 2. Conventions

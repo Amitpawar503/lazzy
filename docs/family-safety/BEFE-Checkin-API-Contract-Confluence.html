@@ -111,6 +111,59 @@ flowchart TB
     AGG --> UCM
     AGG --> HIST
 </div>
+<h3>End-to-end flow (tiers: App → BEFE → Channel BE → downstream)</h3>
+<div class="mermaid" id="mmd_1">
+flowchart TB
+    subgraph T1[App tier]
+      APP[Thanks App]
+    end
+    subgraph T2[BEFE / Guardian — Layer-2 gateway]
+      BE[/checkins · GET and POST/]
+    end
+    subgraph T3[Channel BE — Family Safety orchestrator]
+      OR[auth · validate · fan-out · compose · role-scope]
+    end
+    subgraph T4[Downstream systems]
+      FSC[FSC / Network  /fsc<br/>trigger/checkin · status/check<br/>device/status/fetch · history/fetch]
+      UCM[UCM<br/>names / relationship]
+      WB[Whalebone<br/>device-safety / parental — NOT used for check-in]
+    end
+    APP -->|HTTPS Bearer token| BE
+    BE -->|forward + caller from token| OR
+    OR --> FSC
+    OR --> UCM
+    OR -. not called .- WB
+    FSC -->|state + device status| OR
+    UCM -->|names| OR
+    OR -->|CheckinActionData / CheckinInfo| BE
+    BE -->|200 - data, status:SUCCESS| APP
+</div>
+<h3>End-to-end sequence (App → BEFE → Channel BE → Network/UCM)</h3>
+<div class="mermaid" id="mmd_2">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE / Guardian
+    participant CBE as Channel BE
+    participant FSC as FSC / Network (/fsc)
+    participant UCM
+    participant WB as Whalebone
+    App->>BEFE: POST /checkins { action:CREATE, targetMsisdns[], schedule }
+    BEFE->>CBE: forward (caller MSISDN + role from token)
+    CBE->>UCM: verify caller ∈ circle (+ titles)
+    UCM-->>CBE: membership, names/relationship
+    CBE->>FSC: device/status/fetch(target) — reachability
+    FSC-->>CBE: device status → deliveryHint
+    CBE->>FSC: trigger/checkin/ CREATE (familyId, initiator, target, schedule)
+    FSC-->>CBE: ResponseGenericPojo (triggerId)
+    Note over CBE,WB: Whalebone not involved for check-in (device-safety / parental only)
+    CBE->>CBE: compose + role-scope (need-help visibility)
+    CBE-->>BEFE: CheckinActionData { checkinId, action, status, deliveryHint }
+    BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+</div>
+<blockquote>
+<p><strong>Read path</strong> (<code>GET /checkins</code>) uses the same tiers: <code>BEFE → Channel BE →</code> (FSC <code>status/check</code> <strong>‖</strong> UCM names <strong>‖</strong> History <code>CHECK_IN</code>) → compose → back up to the App. Whalebone is never called on the Check-in journey.</p>
+</blockquote>
 <hr>
 <h2>2. Conventions</h2>
 <h3>Request headers</h3>
@@ -489,7 +542,7 @@ Accept: application/json
 <h3>Errors</h3>
 <p><code>400</code> familyId missing · <code>401</code> · <code>403</code> caller not in circle · <code>404</code> check-in/family not found · <code>429</code> · <code>500</code> · <code>502</code> FSC status/check failed · <code>504</code>.</p>
 <h3>API flow</h3>
-<div class="mermaid" id="mmd_1">
+<div class="mermaid" id="mmd_3">
 sequenceDiagram
     autonumber
     participant App
@@ -510,7 +563,7 @@ sequenceDiagram
     BEFE-->>App: 200 { data, status:SUCCESS }
 </div>
 <h3>Fan-out</h3>
-<div class="mermaid" id="mmd_2">
+<div class="mermaid" id="mmd_4">
 flowchart LR
     G[GET /checkins familyId<br/>?checkinId ?scope] --> AGG[Aggregator]
     AGG --> F[FSC status/check]
@@ -665,7 +718,7 @@ flowchart LR
 <h3>Errors</h3>
 <p><code>400</code> bad/missing <code>action</code> or <code>checkinId</code> · <code>403</code> caller not in circle · <code>404</code> check-in not found · <code>409</code> already responded / dismissed / expired · <code>502</code> FSC trigger failed · <code>504</code>.</p>
 <h3>API flow — create &amp; respond</h3>
-<div class="mermaid" id="mmd_3">
+<div class="mermaid" id="mmd_5">
 sequenceDiagram
     autonumber
     participant App

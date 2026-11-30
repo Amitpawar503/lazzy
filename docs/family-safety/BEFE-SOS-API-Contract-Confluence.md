@@ -59,6 +59,75 @@ flowchart TB
     FSC -. no GPS .-> NET
 ```
 
+### End-to-end flow (tiers: App → BEFE → Channel BE → downstream)
+
+```mermaid
+flowchart TB
+    subgraph T1[App tier]
+      APP[Thanks App]
+    end
+    subgraph T2[BEFE / Guardian — Layer-2 gateway]
+      BE[/sos · GET and POST/]
+    end
+    subgraph T3[Channel BE — Family Safety orchestrator]
+      OR[auth · validate · fan-out · compose · role-scope]
+    end
+    subgraph T4[Downstream systems]
+      FSC[FSC / Network  /fsc<br/>trigger/sos · status/check<br/>cancel · alarm/sos/kill · device/status/fetch]
+      UCM[UCM<br/>names / relationship]
+      NET[Network LBS<br/>location fallback — no GPS]
+      WB[Whalebone<br/>device-safety / parental — NOT used for SOS]
+    end
+    APP -->|HTTPS Bearer token| BE
+    BE -->|forward + caller from token| OR
+    OR --> FSC
+    OR --> UCM
+    OR -. not called .- WB
+    FSC -. no GPS .-> NET
+    FSC -->|state + device status| OR
+    UCM -->|names| OR
+    OR -->|SosActionData / SosInfo| BE
+    BE -->|200 - data, status:SUCCESS| APP
+```
+
+### End-to-end sequence (App → BEFE → Channel BE → Network/UCM)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE / Guardian
+    participant CBE as Channel BE
+    participant FSC as FSC / Network (/fsc)
+    participant NET as Network LBS
+    participant UCM
+    participant WB as Whalebone
+    App->>App: client countdown (cancel window)
+    App->>BEFE: POST /sos { action:CREATE, location }
+    BEFE->>CBE: forward (initiator MSISDN + role from token)
+    CBE->>FSC: trigger/sos/ CREATE (familyId, initiator, location)
+    alt location absent / no GPS
+      FSC->>NET: LBS lookup
+      NET-->>FSC: lat,long (locationSource=LBS)
+    end
+    FSC-->>CBE: triggerId ; responders alerted first
+    Note over CBE,WB: Whalebone not involved for SOS (device-safety / parental only)
+    CBE-->>BEFE: SosActionData { sosId, action, alarmStatus:Active }
+    BEFE-->>App: 200 { data, status:SUCCESS }
+    Note over FSC: 2-min responder window → escalatedToCircle
+    App->>BEFE: GET /sos?sosId (live takeover poll)
+    BEFE->>CBE: getSos(sosId)
+    par enrich
+      CBE->>FSC: sos status/check(triggerId)
+      CBE->>FSC: device/status/fetch(initiator) → battery / signal / ringer
+      CBE->>UCM: names(initiator, responders)
+    end
+    CBE-->>BEFE: SosInfo { location, batteryPercent, networkStrength, ringerMode, responders[] }
+    BEFE-->>App: 200
+```
+
+> `ACKNOWLEDGE` / `RESOLVE` / `DISSOLVE` follow the same `App → BEFE → Channel BE → FSC` chain (DISSOLVE fans to `trigger/sos/cancel` + `alarm/sos/kill`, initiator-only). Whalebone is never called on the SOS journey.
+
 ---
 
 ## 2. Conventions
