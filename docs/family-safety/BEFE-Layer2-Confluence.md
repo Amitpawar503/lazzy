@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Swagger** | Family Safety — BEFE Layer-2 (Check-in & SOS), v1.2 |
+| **Swagger** | Family Safety — BEFE Layer-2 (Check-in & SOS), v1.3 |
 | **Base URL** | `https://guardian.airtel.com/befe/fsc/v1` |
 | **Owner** | Channel BE / Family Safety Orchestrator |
-| **Page version** | 1.2 · **Date** 30 Nov 2026 |
+| **Page version** | 1.3 · **Date** 30 Nov 2026 |
 | **Status** | For review. Downstream = FSC v2.0 trigger APIs; a few UI fields are GAP/ASSUMPTION (flagged). |
 | **Sibling** | BEFE Layer-1 (`/home`, `/members/{id}`, `/history`) |
 
@@ -15,28 +15,27 @@ Sources: Figma *06 Check-ins* (`1105:270566`), *07 SOS* (`1105:279341`); *Safety
 
 ## 1. Overview
 
-Layer-2 covers the two **action** journeys on top of the Layer-1 read screens. Like FSC, **BEFE exposes one unified POST per journey**, switched by an `action` enum. Channel BE maps the enum to the right FSC trigger call. GET reads stay separate.
+**Two resources, each GET + POST** — the list and detail reads are merged into one GET per resource (pass the id as a query param to get a single item).
 
-| Endpoint | Method | `action` enum / purpose | Downstream (FSC v2.0) |
+| Endpoint | Method | Purpose | Downstream (FSC v2.0) |
 |---|---|---|---|
-| `/checkins` | **POST** | `CREATE` \| `RESPONSE` \| `DISMISS` \| `PAUSE` \| `RESUME` | `POST /api/v1/trigger/checkin/` (`triggerCheckinAction`) |
-| `/checkins` | GET | hub list (open + recent) | `GET /api/v1/trigger/checkin/status/check` |
-| `/checkins/{checkinId}` | GET | detail / escalation | `GET …/trigger/checkin/status/check?triggerId` |
-| `/sos` | **POST** | `CREATE` \| `ACKNOWLEDGE` \| `RESOLVE` \| `DISSOLVE` \| `LOCATION` | `POST /api/v1/trigger/sos/` (`triggerSosAction`) + cancel/kill |
-| `/sos/active` | GET | active SOS (home takeover/widget) | `GET …/trigger/sos/status/check?familyId` |
-| `/sos/{sosId}` | GET | live SOS state | `GET …/trigger/sos/status/check?triggerId` |
+| `/checkins` | **GET** | hub list; **`?checkinId=<id>`** → that one check-in's full detail | `GET /api/v1/trigger/checkin/status/check` |
+| `/checkins` | **POST** | unified action `CREATE` \| `RESPONSE` \| `DISMISS` \| `PAUSE` \| `RESUME` | `POST /api/v1/trigger/checkin/` (`triggerCheckinAction`) |
+| `/sos` | **GET** | active SOS for the circle; **`?sosId=<id>`** → that one SOS's live detail | `GET /api/v1/trigger/sos/status/check` |
+| `/sos` | **POST** | unified action `CREATE` \| `ACKNOWLEDGE` \| `RESOLVE` \| `DISSOLVE` \| `LOCATION` | `POST /api/v1/trigger/sos/` + cancel/kill |
 
-### Response envelope (v1.2) — same as BEFE Layer-1
+**Merged reads:** one model per resource serves both views. `GET /checkins` returns `data.checkins[]`; with `checkinId` the array holds exactly that one item (full detail, incl. `responses[]`). `GET /sos` returns `data.sosEvents[]` = the active SOS (0 or 1); with `sosId` it holds that one item. No separate `/checkins/{id}` or `/sos/{id}` route.
 
-**Every** response is wrapped in `{ data, traceId, status, message, errors, statusCode }`.
+### Response envelope — same as BEFE Layer-1
 
-- **Success:** `data` = the payload, `status = "SUCCESS"`, `errors = null`, `statusCode = 200`.
+Every response: `{ data, traceId, status, message, errors, statusCode }`.
+- **Success:** `data` = payload, `status = "SUCCESS"`, `errors = null`, `statusCode = 200`.
 - **Error:** `data = null`, `status = "FAILURE"`, `errors = [{ code, message, field }]`, `statusCode = 4xx/5xx`.
 
 ```json
-{ "data": { "checkinId": "CK55", "action": "RESPONSE", "status": "Active" },
+{ "data": { "checkins": [ { "checkinId": "CK55", "...": "..." } ] },
   "traceId": "dajkkl_12373", "status": "SUCCESS",
-  "message": "Check-in action completed successfully", "errors": null, "statusCode": 200 }
+  "message": "Check-ins fetched successfully", "errors": null, "statusCode": 200 }
 ```
 ```json
 { "data": null, "traceId": "b70f89b1", "status": "FAILURE",
@@ -52,90 +51,63 @@ Layer-2 covers the two **action** journeys on top of the Layer-1 read screens. L
 ## 2. Conventions
 
 - **Headers:** `Authorization: Bearer <token>` (required), `Accept: application/json`, `X-Request-Id` (optional → `traceId`).
-- **Unified action POST:** one body per journey with an `action` field; other fields are conditional and tagged `[ACTION]` in the schema:
+- **Merged GET:** the optional id query param (`checkinId` / `sosId`) switches list → single detail. Same response schema either way (an array).
+- **Unified action POST:** one body per resource with an `action` field; other fields conditional, tagged `[ACTION]`:
   - **`CheckinActionRequest`** — `action` ∈ `CREATE | RESPONSE | DISMISS | PAUSE | RESUME`
   - **`SosActionRequest`** — `action` ∈ `CREATE | ACKNOWLEDGE | RESOLVE | DISSOLVE | LOCATION`
-- **id semantics:** `checkinId` / `sosId` = FSC `triggerId`. Required for every action **except `CREATE`**.
-- **Downstream envelope:** FSC replies `{responseCode, responseMessage, transactionId, …}`; BEFE does **not** leak these — it returns its own `{data, traceId, status, message, …}` wrapper.
-
-### Field-naming conventions
-Clean, consistent names across both journeys:
-- names of people: `…DisplayName` (`targetDisplayName`, `initiatorDisplayName`, responder `displayName`)
-- phone numbers: `…Msisdn` (`targetMsisdn`, `initiatorMsisdn`, `resolvedByMsisdn`)
-- timestamps: `…At` (`requestedAt`, `respondedAt`, `expectedAt`, `startedAt`, `acknowledgedAt`, `resolvedAt`)
-- member reply text: `responseText`; battery: `batteryPercent` (int).
+- **id semantics:** `checkinId` / `sosId` = FSC `triggerId`. Required for every POST action **except `CREATE`**.
+- **Field naming:** people → `…DisplayName`; numbers → `…Msisdn`; timestamps → `…At`; member reply → `responseText`; battery → `batteryPercent`.
 
 ---
 
 ## 3. Check-in
 
-### 3.1 `POST /checkins` — unified action
+### 3.1 `GET /checkins` — hub list **or** single detail
+**Query:** `familyId` (req), `checkinId` (opt → single detail), `msisdn` (opt), `scope` (`open|recent|all`, list only), `role` (opt).
+**`data` — `CheckinListData`** → `checkins[]` of **CheckinInfo**:
+
+| Field | Type | Notes |
+|---|---|---|
+| `checkinId` | string | = FSC `triggerId` |
+| `familyId`, `initiatorMsisdn` | string | |
+| `targetMsisdn` | string | member MSISDN |
+| `targetDisplayName` | string | relation/name via UCM |
+| `status` | enum | Active / Dismissed / Paused |
+| `message` | string | shown to target |
+| `scheduleType` | enum | OneTime / Periodic |
+| `scheduleTime` | string | HH:mm local |
+| `scheduleDays` | enum[] | EVERYDAY/WEEKDAYS/MON…SUN |
+| `startDate`, `endDate` | date | |
+| `latestResponse` | obj | `{ responseText, responseStatus(Pending/Received/Expired/Dismissed), respondedAt }` |
+| `requestedAt` | date-time | when raised |
+| `escalationStage` | enum | AWAITING / REMINDED / IVR / RESPONDED / NEED_HELP / EXPIRED |
+| `needsHelp` | bool | member replied "I need help" |
+| `responses[]` | CheckinResponseInfo | **full history** — populated on the single-item (`?checkinId`) view |
+
+> `latestResponse` + the summary fields drive the hub list; `responses[]` fills in when you query one check-in. PRD limits: one open check-in per target; ≤ 3 received/day; IVR 15 min; expire 24 h.
+
+### 3.2 `POST /checkins` — unified action
 **Query:** `familyId` (req). **Body — `CheckinActionRequest`:**
 
 | Field | Type | Applies to | Notes |
 |---|---|---|---|
 | `action` | enum | **all** | CREATE / RESPONSE / DISMISS / PAUSE / RESUME |
-| `checkinId` | string | RESPONSE, DISMISS, PAUSE, RESUME | CREATE: client id or omit |
-| `targetMsisdns` | string[] | CREATE | 1+ targets (multi-target) |
-| `message` | string | CREATE | shown to target |
-| `scheduleType` | enum | CREATE | OneTime / Periodic |
-| `scheduleTime` | string | CREATE | HH:mm local (one/day) |
-| `scheduleDays` | enum[] | CREATE (Periodic) | EVERYDAY/WEEKDAYS/MON…SUN |
-| `startDate`, `endDate` | date | CREATE | omit `endDate` = until paused/dismissed |
+| `checkinId` | string | all but CREATE | |
+| `targetMsisdns` | string[] | CREATE | 1+ targets |
+| `message` | string | CREATE | |
+| `scheduleType`, `scheduleTime`, `scheduleDays`, `startDate`, `endDate` | — | CREATE | schedule |
 | `responseAction` | enum | RESPONSE | **OKAY / NEED_HELP** |
-| `responseText` | string | RESPONSE | optional status text |
-| `respondedAt` | date-time | RESPONSE | |
+| `responseText`, `respondedAt` | — | RESPONSE | |
 
 **`data` — `CheckinActionData`:** `{ checkinId, action, status }` (`action` echoes what ran).
-> PRD limits: one open check-in per target; ≤ 3 received/day; unreachable-at-send → tell sender, defer IVR (15 min), expire 24 h.
-
-### 3.2 `GET /checkins` — hub list
-**Query:** `familyId` (req), `msisdn`, `scope` (`open|recent|all`), `role`.
-**`data` — `CheckinListData`** → `checkins[]` of **CheckinEntry**:
-
-| Field | Type | Notes |
-|---|---|---|
-| `checkinId` | string | = FSC `triggerId` |
-| `targetMsisdn` | string | member MSISDN |
-| `targetDisplayName` | string | relation/name via UCM |
-| `status` | enum | Active / Dismissed / Paused |
-| `scheduleType` | enum | OneTime / Periodic |
-| `scheduleTime` | string | HH:mm local |
-| `latestResponse` | obj | `{ responseText, responseStatus(Pending/Received/Expired/Dismissed), respondedAt }` |
-| `requestedAt` | date-time | when the check-in was raised |
-| `escalationStage` | enum | AWAITING / REMINDED / IVR / RESPONDED / NEED_HELP / EXPIRED |
-| `needsHelp` | bool | member replied "I need help" |
-
-### 3.3 `GET /checkins/{checkinId}` — detail
-**`data` — `CheckinDetailData`:** identity + `message` + schedule (`scheduleType`, `scheduleTime`, `scheduleDays[]`, `startDate`, `endDate`) + `escalationStage` + `needsHelp` + `responses[]` of **CheckinResponseInfo** `{ responseText, responseStatus, expectedAt, respondedAt }`.
 
 ---
 
 ## 4. SOS
 
-### 4.1 `POST /sos` — unified action
-**Query:** `familyId` (req). **Body — `SosActionRequest`:**
-
-| Field | Type | Applies to | Notes |
-|---|---|---|---|
-| `action` | enum | **all** | CREATE / ACKNOWLEDGE / RESOLVE / DISSOLVE / LOCATION |
-| `sosId` | string | ACKNOWLEDGE, RESOLVE, DISSOLVE, LOCATION | CREATE: client id or omit |
-| `location` | string | CREATE, LOCATION | `'lat,long'`; CREATE absent → Network LBS fallback |
-| `capturedAt` | date-time | LOCATION | ping timestamp |
-| `note` | string | CREATE, ACKNOWLEDGE, RESOLVE | optional note / ETA |
-
-Actor MSISDN (initiator/responder/resolver) is **derived from the token**, not the body.
-**`data` — `SosActionData`:** `{ sosId, action, alarmStatus }`.
-
-**Action rules:**
-- `CREATE` — after the client-side countdown (US 15); BEFE never runs the timer.
-- `ACKNOWLEDGE` — responder "I'm responding" (US 16).
-- `RESOLVE` — initiator or responder closes.
-- `DISSOLVE` — **initiator only**, sent-by-mistake (US 17) → FSC `trigger/sos/cancel` + `alarm/sos/kill`.
-- `LOCATION` — live ping while `alarmStatus=Active` *(GAP / ASSUMPTION — B38).*
-
-### 4.2 `GET /sos/{sosId}` & `GET /sos/active` — live state (US 16)
-**`data` — `SosDetailData`:**
+### 4.1 `GET /sos` — active SOS **or** single detail
+**Query:** `familyId` (req), `sosId` (opt → single detail).
+**`data` — `SosListData`** → `sosEvents[]` of **SosInfo** (active SOS = 0 or 1; the `sosId` view = exactly 1):
 
 | Field | Type | Notes |
 |---|---|---|
@@ -145,13 +117,19 @@ Actor MSISDN (initiator/responder/resolver) is **derived from the token**, not t
 | `acknowledgementStatus` | enum | Acknowledged / UnAcknowledged |
 | `resolutionStatus` | enum | Resolved / UnResolved |
 | `location`, `locationSource` | string / enum | `'lat,long'`; GPS / LBS / NONE |
-| `batteryPercent` | int | battery % (live view), null if unknown |
+| `batteryPercent` | int | battery % (null if unknown) |
 | `startedAt` | date-time | `sosAlarmTimestamp` |
 | `escalatedToCircle` | bool | **true once the 2-min responder window lapses → whole circle alerted** |
 | `responders[]` | SosResponder | `{ msisdn, displayName, status(Responding/Acknowledged), acknowledgedAt }` |
 | `resolvedByMsisdn`, `resolvedAt` | string / date-time | |
 
-> **Responder model (Figma 03):** responders get the SOS first; if none opens it within **2 min**, the whole circle is alerted (`escalatedToCircle=true`). `/sos/active` returns the same shape; `data = null` when none active.
+> **Responder model (Figma 03):** responders get the SOS first; if none opens it within **2 min**, the whole circle is alerted. Active view: `sosEvents` is empty when nothing is active.
+
+### 4.2 `POST /sos` — unified action
+**Query:** `familyId` (req). **Body — `SosActionRequest`:** `action` (req), `sosId` (all but CREATE), `location` (CREATE/LOCATION), `capturedAt` (LOCATION), `note` (CREATE/ACKNOWLEDGE/RESOLVE). Actor MSISDN from token.
+**`data` — `SosActionData`:** `{ sosId, action, alarmStatus }`.
+
+**Action rules:** `CREATE` after client countdown (US 15); `ACKNOWLEDGE` = responder "I'm responding" (US 16); `RESOLVE` = close; `DISSOLVE` = **initiator only**, sent-by-mistake (US 17) → FSC `trigger/sos/cancel` + `alarm/sos/kill`; `LOCATION` = live ping while active *(GAP — B38).*
 
 ---
 
@@ -178,7 +156,6 @@ Actor MSISDN (initiator/responder/resolver) is **derived from the token**, not t
 
 ## 6. Error envelope & codes
 
-Same wrapper, `data = null`:
 ```json
 { "data": null, "traceId": "b70f89b1", "status": "FAILURE",
   "message": "Caller is not allowed to perform this action in the circle",
@@ -188,7 +165,7 @@ Same wrapper, `data = null`:
 
 | app `code` | `statusCode` | Meaning |
 |---|---|---|
-| `SH-40001` | 400 | Missing/invalid param or `action` field (bad enum, missing `checkinId`/`sosId` for a non-CREATE action, missing `location`) |
+| `SH-40001` | 400 | Missing/invalid param or `action` (bad enum, missing `checkinId`/`sosId` for a non-CREATE action, missing `location`) |
 | `SH-40101` | 401 | Missing/invalid token |
 | `SH-40301` | 403 | Not a member / not responder / not initiator (DISSOLVE) |
 | `SH-40401` | 404 | Circle / member / check-in / SOS not found |
@@ -198,39 +175,36 @@ Same wrapper, `data = null`:
 | `SH-50302` | 502 | FSC / Network downstream failed |
 | `SH-50401` | 504 | Downstream timed out |
 
-**409** is the Layer-2 addition vs Layer-1 — the action POSTs are stateful, so an invalid transition is rejected distinctly. `errors[].code` (`SH-xxxxx`) is the stable app code; `statusCode` is the HTTP category; `field` names the offending param.
+**409** is the Layer-2 addition — the action POSTs are stateful. `errors[].code` (`SH-xxxxx`) is the stable app code; `statusCode` the HTTP category; `field` the offending param.
 
 ---
 
 ## 7. Downstream mapping (FSC v2.0)
 
-Each BEFE `action` maps 1:1 to the FSC trigger action, **except** SOS `DISSOLVE`/`LOCATION`:
-
-| BEFE `action` | FSC v2.0 request | Key fields |
+| BEFE | FSC v2.0 request | Key fields |
 |---|---|---|
-| **Check-in** `CREATE` | `POST /trigger/checkin/` `CREATE` | `familyId`, `initiatorMsisdn`, `targetMsisdn` (per target), `message`, `scheduleType/Time/Days`, `startDate/endDate` |
-| `RESPONSE` | `POST /trigger/checkin/` `RESPONSE` | `triggerId`, `checkinResponse`(`responseText`), `checkinTime`(`respondedAt`); `responseAction=NEED_HELP` flags escalation |
-| `DISMISS`/`PAUSE`/`RESUME` | `POST /trigger/checkin/` same enum | `triggerId`, actor `initiatorMsisdn` (admin-validated by FSC) |
-| list / detail | `GET /trigger/checkin/status/check` | `familyId`/`triggerId`, `targetMsisdn` → `ResponseCheckinStatusPojo.responseCheckinDatas[]` |
-| **SOS** `CREATE` | `POST /trigger/sos/` `CREATE` | `familyId`, `initiatorMsisdn`, `location` |
-| `ACKNOWLEDGE` | `POST /trigger/sos/` `ACKNOWLEDGE` | `triggerId`, `acknowledgedBy`, `acknowledgementTimestamp` |
-| `RESOLVE` | `POST /trigger/sos/` `RESOLVE` | `triggerId`, `resolvedBy`, `resolvedTimestamp` |
-| `DISSOLVE` | `DELETE /trigger/sos/cancel` + `POST /alarm/sos/kill` | `triggerId`, `initiatorMsisdn`; `sosAlarmId`, `sosAlarmAction=Kill` |
-| `LOCATION` | *GAP — FSC `trigger/sos/` update (B38)* | `triggerId`, `location`, `capturedAt` |
-| active / detail | `GET /trigger/sos/status/check` | `familyId`/`triggerId` → `ResponseSosStatusPojo.responseSosDatas[]` |
+| `GET /checkins` (list / `?checkinId`) | `GET /trigger/checkin/status/check` | `familyId` / `triggerId`, `targetMsisdn` → `ResponseCheckinStatusPojo.responseCheckinDatas[]` → `CheckinInfo[]` |
+| `POST /checkins` `CREATE` | `POST /trigger/checkin/` `CREATE` | `familyId`, `initiatorMsisdn`, `targetMsisdn` (per target), `message`, schedule |
+| `POST /checkins` `RESPONSE` | `POST /trigger/checkin/` `RESPONSE` | `triggerId`, `checkinResponse`(`responseText`), `checkinTime`; `responseAction=NEED_HELP` flags escalation |
+| `POST /checkins` `DISMISS`/`PAUSE`/`RESUME` | `POST /trigger/checkin/` same enum | `triggerId`, actor `initiatorMsisdn` |
+| `GET /sos` (active / `?sosId`) | `GET /trigger/sos/status/check` | `familyId` / `triggerId` → `ResponseSosStatusPojo.responseSosDatas[]` → `SosInfo[]` |
+| `POST /sos` `CREATE` | `POST /trigger/sos/` `CREATE` | `familyId`, `initiatorMsisdn`, `location` |
+| `POST /sos` `ACKNOWLEDGE` | `POST /trigger/sos/` `ACKNOWLEDGE` | `triggerId`, `acknowledgedBy`, `acknowledgementTimestamp` |
+| `POST /sos` `RESOLVE` | `POST /trigger/sos/` `RESOLVE` | `triggerId`, `resolvedBy`, `resolvedTimestamp` |
+| `POST /sos` `DISSOLVE` | `DELETE /trigger/sos/cancel` + `POST /alarm/sos/kill` | `triggerId`, `initiatorMsisdn`; `sosAlarmId`, `sosAlarmAction=Kill` |
+| `POST /sos` `LOCATION` | *GAP — FSC `trigger/sos/` update (B38)* | `triggerId`, `location`, `capturedAt` |
 
-**BEFE composes (not 1:1 in FSC):** `targetDisplayName`/`initiatorDisplayName` (UCM titles), `escalationStage`/`needsHelp` (from responses + PRD IVR/expiry), `escalatedToCircle` (2-min window), `batteryPercent`/`locationSource` (device status + LBS fallback).
-
-**GAPs (FSC must share/build):** check-in **list** aggregate, multi-target CREATE, need-help + connected-ack; SOS **live location** (B38), multi-responder state, dissolve-vs-mistake-vs-auto-24h; UCM titles batch; role-scoped visibility.
+**BEFE composes (not 1:1 in FSC):** `targetDisplayName`/`initiatorDisplayName` (UCM titles), `escalationStage`/`needsHelp` (responses + PRD IVR/expiry), `escalatedToCircle` (2-min window), `batteryPercent`/`locationSource` (device status + LBS fallback).
+**GAPs:** check-in **list** aggregate, multi-target CREATE, need-help + connected-ack; SOS **live location** (B38), multi-responder state, dissolve-vs-mistake-vs-auto-24h; UCM titles batch; role-scoped visibility.
 
 ---
 
 ## 8. Non-functional
 
-- **Countdown is client-side** — `POST /sos action=CREATE` only after the user fails to cancel; BEFE never runs the timer.
-- **Degrade, don't fail:** on `/sos/{id}` live polling a down device-status source yields `batteryPercent=null` / `locationSource=NONE` rather than failing the screen.
-- **Idempotency:** `RESPONSE`/`ACKNOWLEDGE`/`RESOLVE`/`DISSOLVE` idempotent for the same actor+state; a repeat returns `409 SH-40901` only on an invalid transition.
-- **Role scoping:** `NEED_HELP` check-ins and SOS escalation respect the circle's responder/role matrix; caller role re-derived from token.
+- **Countdown is client-side** — `POST /sos action=CREATE` only after the user fails to cancel.
+- **Degrade, don't fail:** `GET /sos?sosId=` with a down device-status source → `batteryPercent=null` / `locationSource=NONE`, not a failed screen.
+- **Idempotency:** `RESPONSE`/`ACKNOWLEDGE`/`RESOLVE`/`DISSOLVE` idempotent for same actor+state; a repeat returns `409 SH-40901` only on an invalid transition.
+- **Role scoping:** `NEED_HELP` check-ins and SOS escalation respect the responder/role matrix; role re-derived from token.
 - **Tracing:** `X-Request-Id` propagated App → BEFE → Channel BE → FSC; returned as `traceId`.
 
 ---
@@ -239,9 +213,10 @@ Each BEFE `action` maps 1:1 to the FSC trigger action, **except** SOS `DISSOLVE`
 
 | Date | Version | Change |
 |---|---|---|
-| 30 Nov 2026 | 1.0 | Initial Layer-2 spec with a route per verb |
-| 30 Nov 2026 | 1.1 | Collapsed to one unified action POST per journey, switched by an `action` enum (mirrors FSC's unified trigger endpoints) |
-| 30 Nov 2026 | 1.2 | **Envelope → `{ data, traceId, status, message, errors, statusCode }` wrapper** (matches Layer-1); field names tidied (`…DisplayName`/`…Msisdn`/`…At`, `responseText`, `batteryPercent`, `requestedAt`, `resolvedByMsisdn`) |
+| 30 Nov 2026 | 1.0 | Initial Layer-2 spec (route per verb) |
+| 30 Nov 2026 | 1.1 | One unified action POST per journey (`action` enum) |
+| 30 Nov 2026 | 1.2 | `{ data, … }` response envelope + tidied field names |
+| 30 Nov 2026 | 1.3 | **Merged the GET reads** — one `GET /checkins` (list, or `?checkinId` detail) and one `GET /sos` (active, or `?sosId` detail); unified `CheckinInfo` / `SosInfo` models; removed `/checkins/{id}`, `/sos/{id}`, `/sos/active`. Now 2 paths total |
 
 ---
 

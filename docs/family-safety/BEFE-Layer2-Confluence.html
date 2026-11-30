@@ -26,7 +26,7 @@
 <tbody>
 <tr>
 <td><strong>Swagger</strong></td>
-<td>Family Safety — BEFE Layer-2 (Check-in &amp; SOS), v1.2</td>
+<td>Family Safety — BEFE Layer-2 (Check-in &amp; SOS), v1.3</td>
 </tr>
 <tr>
 <td><strong>Base URL</strong></td>
@@ -38,7 +38,7 @@
 </tr>
 <tr>
 <td><strong>Page version</strong></td>
-<td>1.2 · <strong>Date</strong> 30 Nov 2026</td>
+<td>1.3 · <strong>Date</strong> 30 Nov 2026</td>
 </tr>
 <tr>
 <td><strong>Status</strong></td>
@@ -53,64 +53,53 @@
 <p>Sources: Figma <em>06 Check-ins</em> (<code>1105:270566</code>), <em>07 SOS</em> (<code>1105:279341</code>); <em>Safety Circle PRD</em> US 15–23; <strong>FSC v2.0 Swagger</strong> (<code>/fsc</code> — trigger/checkin, trigger/sos, alarm); <em>FSC↔BEFE API Requirements</em> B26–B38.</p>
 <hr>
 <h2>1. Overview</h2>
-<p>Layer-2 covers the two <strong>action</strong> journeys on top of the Layer-1 read screens. Like FSC, <strong>BEFE exposes one unified POST per journey</strong>, switched by an <code>action</code> enum. Channel BE maps the enum to the right FSC trigger call. GET reads stay separate.</p>
+<p><strong>Two resources, each GET + POST</strong> — the list and detail reads are merged into one GET per resource (pass the id as a query param to get a single item).</p>
 <table>
 <thead>
 <tr>
 <th>Endpoint</th>
 <th>Method</th>
-<th><code>action</code> enum / purpose</th>
+<th>Purpose</th>
 <th>Downstream (FSC v2.0)</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>/checkins</code></td>
-<td><strong>POST</strong></td>
-<td><code>CREATE</code> | <code>RESPONSE</code> | <code>DISMISS</code> | <code>PAUSE</code> | <code>RESUME</code></td>
-<td><code>POST /api/v1/trigger/checkin/</code> (<code>triggerCheckinAction</code>)</td>
-</tr>
-<tr>
-<td><code>/checkins</code></td>
-<td>GET</td>
-<td>hub list (open + recent)</td>
+<td><strong>GET</strong></td>
+<td>hub list; <strong><code>?checkinId=&lt;id&gt;</code></strong> → that one check-in's full detail</td>
 <td><code>GET /api/v1/trigger/checkin/status/check</code></td>
 </tr>
 <tr>
-<td><code>/checkins/{checkinId}</code></td>
-<td>GET</td>
-<td>detail / escalation</td>
-<td><code>GET …/trigger/checkin/status/check?triggerId</code></td>
+<td><code>/checkins</code></td>
+<td><strong>POST</strong></td>
+<td>unified action <code>CREATE</code> | <code>RESPONSE</code> | <code>DISMISS</code> | <code>PAUSE</code> | <code>RESUME</code></td>
+<td><code>POST /api/v1/trigger/checkin/</code> (<code>triggerCheckinAction</code>)</td>
+</tr>
+<tr>
+<td><code>/sos</code></td>
+<td><strong>GET</strong></td>
+<td>active SOS for the circle; <strong><code>?sosId=&lt;id&gt;</code></strong> → that one SOS's live detail</td>
+<td><code>GET /api/v1/trigger/sos/status/check</code></td>
 </tr>
 <tr>
 <td><code>/sos</code></td>
 <td><strong>POST</strong></td>
-<td><code>CREATE</code> | <code>ACKNOWLEDGE</code> | <code>RESOLVE</code> | <code>DISSOLVE</code> | <code>LOCATION</code></td>
-<td><code>POST /api/v1/trigger/sos/</code> (<code>triggerSosAction</code>) + cancel/kill</td>
-</tr>
-<tr>
-<td><code>/sos/active</code></td>
-<td>GET</td>
-<td>active SOS (home takeover/widget)</td>
-<td><code>GET …/trigger/sos/status/check?familyId</code></td>
-</tr>
-<tr>
-<td><code>/sos/{sosId}</code></td>
-<td>GET</td>
-<td>live SOS state</td>
-<td><code>GET …/trigger/sos/status/check?triggerId</code></td>
+<td>unified action <code>CREATE</code> | <code>ACKNOWLEDGE</code> | <code>RESOLVE</code> | <code>DISSOLVE</code> | <code>LOCATION</code></td>
+<td><code>POST /api/v1/trigger/sos/</code> + cancel/kill</td>
 </tr>
 </tbody>
 </table>
-<h3>Response envelope (v1.2) — same as BEFE Layer-1</h3>
-<p><strong>Every</strong> response is wrapped in <code>{ data, traceId, status, message, errors, statusCode }</code>.</p>
+<p><strong>Merged reads:</strong> one model per resource serves both views. <code>GET /checkins</code> returns <code>data.checkins[]</code>; with <code>checkinId</code> the array holds exactly that one item (full detail, incl. <code>responses[]</code>). <code>GET /sos</code> returns <code>data.sosEvents[]</code> = the active SOS (0 or 1); with <code>sosId</code> it holds that one item. No separate <code>/checkins/{id}</code> or <code>/sos/{id}</code> route.</p>
+<h3>Response envelope — same as BEFE Layer-1</h3>
+<p>Every response: <code>{ data, traceId, status, message, errors, statusCode }</code>.</p>
 <ul>
-<li><strong>Success:</strong> <code>data</code> = the payload, <code>status = &quot;SUCCESS&quot;</code>, <code>errors = null</code>, <code>statusCode = 200</code>.</li>
+<li><strong>Success:</strong> <code>data</code> = payload, <code>status = &quot;SUCCESS&quot;</code>, <code>errors = null</code>, <code>statusCode = 200</code>.</li>
 <li><strong>Error:</strong> <code>data = null</code>, <code>status = &quot;FAILURE&quot;</code>, <code>errors = [{ code, message, field }]</code>, <code>statusCode = 4xx/5xx</code>.</li>
 </ul>
-<pre><code class="language-json">{ &quot;data&quot;: { &quot;checkinId&quot;: &quot;CK55&quot;, &quot;action&quot;: &quot;RESPONSE&quot;, &quot;status&quot;: &quot;Active&quot; },
+<pre><code class="language-json">{ &quot;data&quot;: { &quot;checkins&quot;: [ { &quot;checkinId&quot;: &quot;CK55&quot;, &quot;...&quot;: &quot;...&quot; } ] },
   &quot;traceId&quot;: &quot;dajkkl_12373&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
-  &quot;message&quot;: &quot;Check-in action completed successfully&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200 }
+  &quot;message&quot;: &quot;Check-ins fetched successfully&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200 }
 </code></pre>
 <pre><code class="language-json">{ &quot;data&quot;: null, &quot;traceId&quot;: &quot;b70f89b1&quot;, &quot;status&quot;: &quot;FAILURE&quot;,
   &quot;message&quot;: &quot;Query parameter 'action' is required&quot;,
@@ -122,26 +111,111 @@
 <h2>2. Conventions</h2>
 <ul>
 <li><strong>Headers:</strong> <code>Authorization: Bearer &lt;token&gt;</code> (required), <code>Accept: application/json</code>, <code>X-Request-Id</code> (optional → <code>traceId</code>).</li>
-<li><strong>Unified action POST:</strong> one body per journey with an <code>action</code> field; other fields are conditional and tagged <code>[ACTION]</code> in the schema:
+<li><strong>Merged GET:</strong> the optional id query param (<code>checkinId</code> / <code>sosId</code>) switches list → single detail. Same response schema either way (an array).</li>
+<li><strong>Unified action POST:</strong> one body per resource with an <code>action</code> field; other fields conditional, tagged <code>[ACTION]</code>:
 <ul>
 <li><strong><code>CheckinActionRequest</code></strong> — <code>action</code> ∈ <code>CREATE | RESPONSE | DISMISS | PAUSE | RESUME</code></li>
 <li><strong><code>SosActionRequest</code></strong> — <code>action</code> ∈ <code>CREATE | ACKNOWLEDGE | RESOLVE | DISSOLVE | LOCATION</code></li>
 </ul>
 </li>
-<li><strong>id semantics:</strong> <code>checkinId</code> / <code>sosId</code> = FSC <code>triggerId</code>. Required for every action <strong>except <code>CREATE</code></strong>.</li>
-<li><strong>Downstream envelope:</strong> FSC replies <code>{responseCode, responseMessage, transactionId, …}</code>; BEFE does <strong>not</strong> leak these — it returns its own <code>{data, traceId, status, message, …}</code> wrapper.</li>
-</ul>
-<h3>Field-naming conventions</h3>
-<p>Clean, consistent names across both journeys:</p>
-<ul>
-<li>names of people: <code>…DisplayName</code> (<code>targetDisplayName</code>, <code>initiatorDisplayName</code>, responder <code>displayName</code>)</li>
-<li>phone numbers: <code>…Msisdn</code> (<code>targetMsisdn</code>, <code>initiatorMsisdn</code>, <code>resolvedByMsisdn</code>)</li>
-<li>timestamps: <code>…At</code> (<code>requestedAt</code>, <code>respondedAt</code>, <code>expectedAt</code>, <code>startedAt</code>, <code>acknowledgedAt</code>, <code>resolvedAt</code>)</li>
-<li>member reply text: <code>responseText</code>; battery: <code>batteryPercent</code> (int).</li>
+<li><strong>id semantics:</strong> <code>checkinId</code> / <code>sosId</code> = FSC <code>triggerId</code>. Required for every POST action <strong>except <code>CREATE</code></strong>.</li>
+<li><strong>Field naming:</strong> people → <code>…DisplayName</code>; numbers → <code>…Msisdn</code>; timestamps → <code>…At</code>; member reply → <code>responseText</code>; battery → <code>batteryPercent</code>.</li>
 </ul>
 <hr>
 <h2>3. Check-in</h2>
-<h3>3.1 <code>POST /checkins</code> — unified action</h3>
+<h3>3.1 <code>GET /checkins</code> — hub list <strong>or</strong> single detail</h3>
+<p><strong>Query:</strong> <code>familyId</code> (req), <code>checkinId</code> (opt → single detail), <code>msisdn</code> (opt), <code>scope</code> (<code>open|recent|all</code>, list only), <code>role</code> (opt).
+<strong><code>data</code> — <code>CheckinListData</code></strong> → <code>checkins[]</code> of <strong>CheckinInfo</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>checkinId</code></td>
+<td>string</td>
+<td>= FSC <code>triggerId</code></td>
+</tr>
+<tr>
+<td><code>familyId</code>, <code>initiatorMsisdn</code></td>
+<td>string</td>
+<td></td>
+</tr>
+<tr>
+<td><code>targetMsisdn</code></td>
+<td>string</td>
+<td>member MSISDN</td>
+</tr>
+<tr>
+<td><code>targetDisplayName</code></td>
+<td>string</td>
+<td>relation/name via UCM</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>enum</td>
+<td>Active / Dismissed / Paused</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>string</td>
+<td>shown to target</td>
+</tr>
+<tr>
+<td><code>scheduleType</code></td>
+<td>enum</td>
+<td>OneTime / Periodic</td>
+</tr>
+<tr>
+<td><code>scheduleTime</code></td>
+<td>string</td>
+<td>HH:mm local</td>
+</tr>
+<tr>
+<td><code>scheduleDays</code></td>
+<td>enum[]</td>
+<td>EVERYDAY/WEEKDAYS/MON…SUN</td>
+</tr>
+<tr>
+<td><code>startDate</code>, <code>endDate</code></td>
+<td>date</td>
+<td></td>
+</tr>
+<tr>
+<td><code>latestResponse</code></td>
+<td>obj</td>
+<td><code>{ responseText, responseStatus(Pending/Received/Expired/Dismissed), respondedAt }</code></td>
+</tr>
+<tr>
+<td><code>requestedAt</code></td>
+<td>date-time</td>
+<td>when raised</td>
+</tr>
+<tr>
+<td><code>escalationStage</code></td>
+<td>enum</td>
+<td>AWAITING / REMINDED / IVR / RESPONDED / NEED_HELP / EXPIRED</td>
+</tr>
+<tr>
+<td><code>needsHelp</code></td>
+<td>bool</td>
+<td>member replied &quot;I need help&quot;</td>
+</tr>
+<tr>
+<td><code>responses[]</code></td>
+<td>CheckinResponseInfo</td>
+<td><strong>full history</strong> — populated on the single-item (<code>?checkinId</code>) view</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><code>latestResponse</code> + the summary fields drive the hub list; <code>responses[]</code> fills in when you query one check-in. PRD limits: one open check-in per target; ≤ 3 received/day; IVR 15 min; expire 24 h.</p>
+</blockquote>
+<h3>3.2 <code>POST /checkins</code> — unified action</h3>
 <p><strong>Query:</strong> <code>familyId</code> (req). <strong>Body — <code>CheckinActionRequest</code>:</strong></p>
 <table>
 <thead>
@@ -162,44 +236,26 @@
 <tr>
 <td><code>checkinId</code></td>
 <td>string</td>
-<td>RESPONSE, DISMISS, PAUSE, RESUME</td>
-<td>CREATE: client id or omit</td>
+<td>all but CREATE</td>
+<td></td>
 </tr>
 <tr>
 <td><code>targetMsisdns</code></td>
 <td>string[]</td>
 <td>CREATE</td>
-<td>1+ targets (multi-target)</td>
+<td>1+ targets</td>
 </tr>
 <tr>
 <td><code>message</code></td>
 <td>string</td>
 <td>CREATE</td>
-<td>shown to target</td>
+<td></td>
 </tr>
 <tr>
-<td><code>scheduleType</code></td>
-<td>enum</td>
+<td><code>scheduleType</code>, <code>scheduleTime</code>, <code>scheduleDays</code>, <code>startDate</code>, <code>endDate</code></td>
+<td>—</td>
 <td>CREATE</td>
-<td>OneTime / Periodic</td>
-</tr>
-<tr>
-<td><code>scheduleTime</code></td>
-<td>string</td>
-<td>CREATE</td>
-<td>HH:mm local (one/day)</td>
-</tr>
-<tr>
-<td><code>scheduleDays</code></td>
-<td>enum[]</td>
-<td>CREATE (Periodic)</td>
-<td>EVERYDAY/WEEKDAYS/MON…SUN</td>
-</tr>
-<tr>
-<td><code>startDate</code>, <code>endDate</code></td>
-<td>date</td>
-<td>CREATE</td>
-<td>omit <code>endDate</code> = until paused/dismissed</td>
+<td>schedule</td>
 </tr>
 <tr>
 <td><code>responseAction</code></td>
@@ -208,147 +264,19 @@
 <td><strong>OKAY / NEED_HELP</strong></td>
 </tr>
 <tr>
-<td><code>responseText</code></td>
-<td>string</td>
-<td>RESPONSE</td>
-<td>optional status text</td>
-</tr>
-<tr>
-<td><code>respondedAt</code></td>
-<td>date-time</td>
+<td><code>responseText</code>, <code>respondedAt</code></td>
+<td>—</td>
 <td>RESPONSE</td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <p><strong><code>data</code> — <code>CheckinActionData</code>:</strong> <code>{ checkinId, action, status }</code> (<code>action</code> echoes what ran).</p>
-<blockquote>
-<p>PRD limits: one open check-in per target; ≤ 3 received/day; unreachable-at-send → tell sender, defer IVR (15 min), expire 24 h.</p>
-</blockquote>
-<h3>3.2 <code>GET /checkins</code> — hub list</h3>
-<p><strong>Query:</strong> <code>familyId</code> (req), <code>msisdn</code>, <code>scope</code> (<code>open|recent|all</code>), <code>role</code>.
-<strong><code>data</code> — <code>CheckinListData</code></strong> → <code>checkins[]</code> of <strong>CheckinEntry</strong>:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Type</th>
-<th>Notes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>checkinId</code></td>
-<td>string</td>
-<td>= FSC <code>triggerId</code></td>
-</tr>
-<tr>
-<td><code>targetMsisdn</code></td>
-<td>string</td>
-<td>member MSISDN</td>
-</tr>
-<tr>
-<td><code>targetDisplayName</code></td>
-<td>string</td>
-<td>relation/name via UCM</td>
-</tr>
-<tr>
-<td><code>status</code></td>
-<td>enum</td>
-<td>Active / Dismissed / Paused</td>
-</tr>
-<tr>
-<td><code>scheduleType</code></td>
-<td>enum</td>
-<td>OneTime / Periodic</td>
-</tr>
-<tr>
-<td><code>scheduleTime</code></td>
-<td>string</td>
-<td>HH:mm local</td>
-</tr>
-<tr>
-<td><code>latestResponse</code></td>
-<td>obj</td>
-<td><code>{ responseText, responseStatus(Pending/Received/Expired/Dismissed), respondedAt }</code></td>
-</tr>
-<tr>
-<td><code>requestedAt</code></td>
-<td>date-time</td>
-<td>when the check-in was raised</td>
-</tr>
-<tr>
-<td><code>escalationStage</code></td>
-<td>enum</td>
-<td>AWAITING / REMINDED / IVR / RESPONDED / NEED_HELP / EXPIRED</td>
-</tr>
-<tr>
-<td><code>needsHelp</code></td>
-<td>bool</td>
-<td>member replied &quot;I need help&quot;</td>
-</tr>
-</tbody>
-</table>
-<h3>3.3 <code>GET /checkins/{checkinId}</code> — detail</h3>
-<p><strong><code>data</code> — <code>CheckinDetailData</code>:</strong> identity + <code>message</code> + schedule (<code>scheduleType</code>, <code>scheduleTime</code>, <code>scheduleDays[]</code>, <code>startDate</code>, <code>endDate</code>) + <code>escalationStage</code> + <code>needsHelp</code> + <code>responses[]</code> of <strong>CheckinResponseInfo</strong> <code>{ responseText, responseStatus, expectedAt, respondedAt }</code>.</p>
 <hr>
 <h2>4. SOS</h2>
-<h3>4.1 <code>POST /sos</code> — unified action</h3>
-<p><strong>Query:</strong> <code>familyId</code> (req). <strong>Body — <code>SosActionRequest</code>:</strong></p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Type</th>
-<th>Applies to</th>
-<th>Notes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>action</code></td>
-<td>enum</td>
-<td><strong>all</strong></td>
-<td>CREATE / ACKNOWLEDGE / RESOLVE / DISSOLVE / LOCATION</td>
-</tr>
-<tr>
-<td><code>sosId</code></td>
-<td>string</td>
-<td>ACKNOWLEDGE, RESOLVE, DISSOLVE, LOCATION</td>
-<td>CREATE: client id or omit</td>
-</tr>
-<tr>
-<td><code>location</code></td>
-<td>string</td>
-<td>CREATE, LOCATION</td>
-<td><code>'lat,long'</code>; CREATE absent → Network LBS fallback</td>
-</tr>
-<tr>
-<td><code>capturedAt</code></td>
-<td>date-time</td>
-<td>LOCATION</td>
-<td>ping timestamp</td>
-</tr>
-<tr>
-<td><code>note</code></td>
-<td>string</td>
-<td>CREATE, ACKNOWLEDGE, RESOLVE</td>
-<td>optional note / ETA</td>
-</tr>
-</tbody>
-</table>
-<p>Actor MSISDN (initiator/responder/resolver) is <strong>derived from the token</strong>, not the body.
-<strong><code>data</code> — <code>SosActionData</code>:</strong> <code>{ sosId, action, alarmStatus }</code>.</p>
-<p><strong>Action rules:</strong></p>
-<ul>
-<li><code>CREATE</code> — after the client-side countdown (US 15); BEFE never runs the timer.</li>
-<li><code>ACKNOWLEDGE</code> — responder &quot;I'm responding&quot; (US 16).</li>
-<li><code>RESOLVE</code> — initiator or responder closes.</li>
-<li><code>DISSOLVE</code> — <strong>initiator only</strong>, sent-by-mistake (US 17) → FSC <code>trigger/sos/cancel</code> + <code>alarm/sos/kill</code>.</li>
-<li><code>LOCATION</code> — live ping while <code>alarmStatus=Active</code> <em>(GAP / ASSUMPTION — B38).</em></li>
-</ul>
-<h3>4.2 <code>GET /sos/{sosId}</code> &amp; <code>GET /sos/active</code> — live state (US 16)</h3>
-<p><strong><code>data</code> — <code>SosDetailData</code>:</strong></p>
+<h3>4.1 <code>GET /sos</code> — active SOS <strong>or</strong> single detail</h3>
+<p><strong>Query:</strong> <code>familyId</code> (req), <code>sosId</code> (opt → single detail).
+<strong><code>data</code> — <code>SosListData</code></strong> → <code>sosEvents[]</code> of <strong>SosInfo</strong> (active SOS = 0 or 1; the <code>sosId</code> view = exactly 1):</p>
 <table>
 <thead>
 <tr>
@@ -391,7 +319,7 @@
 <tr>
 <td><code>batteryPercent</code></td>
 <td>int</td>
-<td>battery % (live view), null if unknown</td>
+<td>battery % (null if unknown)</td>
 </tr>
 <tr>
 <td><code>startedAt</code></td>
@@ -416,8 +344,12 @@
 </tbody>
 </table>
 <blockquote>
-<p><strong>Responder model (Figma 03):</strong> responders get the SOS first; if none opens it within <strong>2 min</strong>, the whole circle is alerted (<code>escalatedToCircle=true</code>). <code>/sos/active</code> returns the same shape; <code>data = null</code> when none active.</p>
+<p><strong>Responder model (Figma 03):</strong> responders get the SOS first; if none opens it within <strong>2 min</strong>, the whole circle is alerted. Active view: <code>sosEvents</code> is empty when nothing is active.</p>
 </blockquote>
+<h3>4.2 <code>POST /sos</code> — unified action</h3>
+<p><strong>Query:</strong> <code>familyId</code> (req). <strong>Body — <code>SosActionRequest</code>:</strong> <code>action</code> (req), <code>sosId</code> (all but CREATE), <code>location</code> (CREATE/LOCATION), <code>capturedAt</code> (LOCATION), <code>note</code> (CREATE/ACKNOWLEDGE/RESOLVE). Actor MSISDN from token.
+<strong><code>data</code> — <code>SosActionData</code>:</strong> <code>{ sosId, action, alarmStatus }</code>.</p>
+<p><strong>Action rules:</strong> <code>CREATE</code> after client countdown (US 15); <code>ACKNOWLEDGE</code> = responder &quot;I'm responding&quot; (US 16); <code>RESOLVE</code> = close; <code>DISSOLVE</code> = <strong>initiator only</strong>, sent-by-mistake (US 17) → FSC <code>trigger/sos/cancel</code> + <code>alarm/sos/kill</code>; <code>LOCATION</code> = live ping while active <em>(GAP — B38).</em></p>
 <hr>
 <h2>5. Enumerations</h2>
 <table>
@@ -488,7 +420,6 @@
 </table>
 <hr>
 <h2>6. Error envelope &amp; codes</h2>
-<p>Same wrapper, <code>data = null</code>:</p>
 <pre><code class="language-json">{ &quot;data&quot;: null, &quot;traceId&quot;: &quot;b70f89b1&quot;, &quot;status&quot;: &quot;FAILURE&quot;,
   &quot;message&quot;: &quot;Caller is not allowed to perform this action in the circle&quot;,
   &quot;errors&quot;: [ { &quot;code&quot;: &quot;SH-40301&quot;, &quot;message&quot;: &quot;…&quot;, &quot;field&quot;: null } ],
@@ -506,7 +437,7 @@
 <tr>
 <td><code>SH-40001</code></td>
 <td>400</td>
-<td>Missing/invalid param or <code>action</code> field (bad enum, missing <code>checkinId</code>/<code>sosId</code> for a non-CREATE action, missing <code>location</code>)</td>
+<td>Missing/invalid param or <code>action</code> (bad enum, missing <code>checkinId</code>/<code>sosId</code> for a non-CREATE action, missing <code>location</code>)</td>
 </tr>
 <tr>
 <td><code>SH-40101</code></td>
@@ -550,80 +481,79 @@
 </tr>
 </tbody>
 </table>
-<p><strong>409</strong> is the Layer-2 addition vs Layer-1 — the action POSTs are stateful, so an invalid transition is rejected distinctly. <code>errors[].code</code> (<code>SH-xxxxx</code>) is the stable app code; <code>statusCode</code> is the HTTP category; <code>field</code> names the offending param.</p>
+<p><strong>409</strong> is the Layer-2 addition — the action POSTs are stateful. <code>errors[].code</code> (<code>SH-xxxxx</code>) is the stable app code; <code>statusCode</code> the HTTP category; <code>field</code> the offending param.</p>
 <hr>
 <h2>7. Downstream mapping (FSC v2.0)</h2>
-<p>Each BEFE <code>action</code> maps 1:1 to the FSC trigger action, <strong>except</strong> SOS <code>DISSOLVE</code>/<code>LOCATION</code>:</p>
 <table>
 <thead>
 <tr>
-<th>BEFE <code>action</code></th>
+<th>BEFE</th>
 <th>FSC v2.0 request</th>
 <th>Key fields</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Check-in</strong> <code>CREATE</code></td>
-<td><code>POST /trigger/checkin/</code> <code>CREATE</code></td>
-<td><code>familyId</code>, <code>initiatorMsisdn</code>, <code>targetMsisdn</code> (per target), <code>message</code>, <code>scheduleType/Time/Days</code>, <code>startDate/endDate</code></td>
-</tr>
-<tr>
-<td><code>RESPONSE</code></td>
-<td><code>POST /trigger/checkin/</code> <code>RESPONSE</code></td>
-<td><code>triggerId</code>, <code>checkinResponse</code>(<code>responseText</code>), <code>checkinTime</code>(<code>respondedAt</code>); <code>responseAction=NEED_HELP</code> flags escalation</td>
-</tr>
-<tr>
-<td><code>DISMISS</code>/<code>PAUSE</code>/<code>RESUME</code></td>
-<td><code>POST /trigger/checkin/</code> same enum</td>
-<td><code>triggerId</code>, actor <code>initiatorMsisdn</code> (admin-validated by FSC)</td>
-</tr>
-<tr>
-<td>list / detail</td>
+<td><code>GET /checkins</code> (list / <code>?checkinId</code>)</td>
 <td><code>GET /trigger/checkin/status/check</code></td>
-<td><code>familyId</code>/<code>triggerId</code>, <code>targetMsisdn</code> → <code>ResponseCheckinStatusPojo.responseCheckinDatas[]</code></td>
+<td><code>familyId</code> / <code>triggerId</code>, <code>targetMsisdn</code> → <code>ResponseCheckinStatusPojo.responseCheckinDatas[]</code> → <code>CheckinInfo[]</code></td>
 </tr>
 <tr>
-<td><strong>SOS</strong> <code>CREATE</code></td>
+<td><code>POST /checkins</code> <code>CREATE</code></td>
+<td><code>POST /trigger/checkin/</code> <code>CREATE</code></td>
+<td><code>familyId</code>, <code>initiatorMsisdn</code>, <code>targetMsisdn</code> (per target), <code>message</code>, schedule</td>
+</tr>
+<tr>
+<td><code>POST /checkins</code> <code>RESPONSE</code></td>
+<td><code>POST /trigger/checkin/</code> <code>RESPONSE</code></td>
+<td><code>triggerId</code>, <code>checkinResponse</code>(<code>responseText</code>), <code>checkinTime</code>; <code>responseAction=NEED_HELP</code> flags escalation</td>
+</tr>
+<tr>
+<td><code>POST /checkins</code> <code>DISMISS</code>/<code>PAUSE</code>/<code>RESUME</code></td>
+<td><code>POST /trigger/checkin/</code> same enum</td>
+<td><code>triggerId</code>, actor <code>initiatorMsisdn</code></td>
+</tr>
+<tr>
+<td><code>GET /sos</code> (active / <code>?sosId</code>)</td>
+<td><code>GET /trigger/sos/status/check</code></td>
+<td><code>familyId</code> / <code>triggerId</code> → <code>ResponseSosStatusPojo.responseSosDatas[]</code> → <code>SosInfo[]</code></td>
+</tr>
+<tr>
+<td><code>POST /sos</code> <code>CREATE</code></td>
 <td><code>POST /trigger/sos/</code> <code>CREATE</code></td>
 <td><code>familyId</code>, <code>initiatorMsisdn</code>, <code>location</code></td>
 </tr>
 <tr>
-<td><code>ACKNOWLEDGE</code></td>
+<td><code>POST /sos</code> <code>ACKNOWLEDGE</code></td>
 <td><code>POST /trigger/sos/</code> <code>ACKNOWLEDGE</code></td>
 <td><code>triggerId</code>, <code>acknowledgedBy</code>, <code>acknowledgementTimestamp</code></td>
 </tr>
 <tr>
-<td><code>RESOLVE</code></td>
+<td><code>POST /sos</code> <code>RESOLVE</code></td>
 <td><code>POST /trigger/sos/</code> <code>RESOLVE</code></td>
 <td><code>triggerId</code>, <code>resolvedBy</code>, <code>resolvedTimestamp</code></td>
 </tr>
 <tr>
-<td><code>DISSOLVE</code></td>
+<td><code>POST /sos</code> <code>DISSOLVE</code></td>
 <td><code>DELETE /trigger/sos/cancel</code> + <code>POST /alarm/sos/kill</code></td>
 <td><code>triggerId</code>, <code>initiatorMsisdn</code>; <code>sosAlarmId</code>, <code>sosAlarmAction=Kill</code></td>
 </tr>
 <tr>
-<td><code>LOCATION</code></td>
+<td><code>POST /sos</code> <code>LOCATION</code></td>
 <td><em>GAP — FSC <code>trigger/sos/</code> update (B38)</em></td>
 <td><code>triggerId</code>, <code>location</code>, <code>capturedAt</code></td>
 </tr>
-<tr>
-<td>active / detail</td>
-<td><code>GET /trigger/sos/status/check</code></td>
-<td><code>familyId</code>/<code>triggerId</code> → <code>ResponseSosStatusPojo.responseSosDatas[]</code></td>
-</tr>
 </tbody>
 </table>
-<p><strong>BEFE composes (not 1:1 in FSC):</strong> <code>targetDisplayName</code>/<code>initiatorDisplayName</code> (UCM titles), <code>escalationStage</code>/<code>needsHelp</code> (from responses + PRD IVR/expiry), <code>escalatedToCircle</code> (2-min window), <code>batteryPercent</code>/<code>locationSource</code> (device status + LBS fallback).</p>
-<p><strong>GAPs (FSC must share/build):</strong> check-in <strong>list</strong> aggregate, multi-target CREATE, need-help + connected-ack; SOS <strong>live location</strong> (B38), multi-responder state, dissolve-vs-mistake-vs-auto-24h; UCM titles batch; role-scoped visibility.</p>
+<p><strong>BEFE composes (not 1:1 in FSC):</strong> <code>targetDisplayName</code>/<code>initiatorDisplayName</code> (UCM titles), <code>escalationStage</code>/<code>needsHelp</code> (responses + PRD IVR/expiry), <code>escalatedToCircle</code> (2-min window), <code>batteryPercent</code>/<code>locationSource</code> (device status + LBS fallback).
+<strong>GAPs:</strong> check-in <strong>list</strong> aggregate, multi-target CREATE, need-help + connected-ack; SOS <strong>live location</strong> (B38), multi-responder state, dissolve-vs-mistake-vs-auto-24h; UCM titles batch; role-scoped visibility.</p>
 <hr>
 <h2>8. Non-functional</h2>
 <ul>
-<li><strong>Countdown is client-side</strong> — <code>POST /sos action=CREATE</code> only after the user fails to cancel; BEFE never runs the timer.</li>
-<li><strong>Degrade, don't fail:</strong> on <code>/sos/{id}</code> live polling a down device-status source yields <code>batteryPercent=null</code> / <code>locationSource=NONE</code> rather than failing the screen.</li>
-<li><strong>Idempotency:</strong> <code>RESPONSE</code>/<code>ACKNOWLEDGE</code>/<code>RESOLVE</code>/<code>DISSOLVE</code> idempotent for the same actor+state; a repeat returns <code>409 SH-40901</code> only on an invalid transition.</li>
-<li><strong>Role scoping:</strong> <code>NEED_HELP</code> check-ins and SOS escalation respect the circle's responder/role matrix; caller role re-derived from token.</li>
+<li><strong>Countdown is client-side</strong> — <code>POST /sos action=CREATE</code> only after the user fails to cancel.</li>
+<li><strong>Degrade, don't fail:</strong> <code>GET /sos?sosId=</code> with a down device-status source → <code>batteryPercent=null</code> / <code>locationSource=NONE</code>, not a failed screen.</li>
+<li><strong>Idempotency:</strong> <code>RESPONSE</code>/<code>ACKNOWLEDGE</code>/<code>RESOLVE</code>/<code>DISSOLVE</code> idempotent for same actor+state; a repeat returns <code>409 SH-40901</code> only on an invalid transition.</li>
+<li><strong>Role scoping:</strong> <code>NEED_HELP</code> check-ins and SOS escalation respect the responder/role matrix; role re-derived from token.</li>
 <li><strong>Tracing:</strong> <code>X-Request-Id</code> propagated App → BEFE → Channel BE → FSC; returned as <code>traceId</code>.</li>
 </ul>
 <hr>
@@ -640,17 +570,22 @@
 <tr>
 <td>30 Nov 2026</td>
 <td>1.0</td>
-<td>Initial Layer-2 spec with a route per verb</td>
+<td>Initial Layer-2 spec (route per verb)</td>
 </tr>
 <tr>
 <td>30 Nov 2026</td>
 <td>1.1</td>
-<td>Collapsed to one unified action POST per journey, switched by an <code>action</code> enum (mirrors FSC's unified trigger endpoints)</td>
+<td>One unified action POST per journey (<code>action</code> enum)</td>
 </tr>
 <tr>
 <td>30 Nov 2026</td>
 <td>1.2</td>
-<td><strong>Envelope → <code>{ data, traceId, status, message, errors, statusCode }</code> wrapper</strong> (matches Layer-1); field names tidied (<code>…DisplayName</code>/<code>…Msisdn</code>/<code>…At</code>, <code>responseText</code>, <code>batteryPercent</code>, <code>requestedAt</code>, <code>resolvedByMsisdn</code>)</td>
+<td><code>{ data, … }</code> response envelope + tidied field names</td>
+</tr>
+<tr>
+<td>30 Nov 2026</td>
+<td>1.3</td>
+<td><strong>Merged the GET reads</strong> — one <code>GET /checkins</code> (list, or <code>?checkinId</code> detail) and one <code>GET /sos</code> (active, or <code>?sosId</code> detail); unified <code>CheckinInfo</code> / <code>SosInfo</code> models; removed <code>/checkins/{id}</code>, <code>/sos/{id}</code>, <code>/sos/active</code>. Now 2 paths total</td>
 </tr>
 </tbody>
 </table>

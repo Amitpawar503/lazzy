@@ -2,8 +2,8 @@
   "swagger": "2.0",
   "info": {
     "title": "Family Safety — BEFE Layer-2 (Check-in & SOS)",
-    "version": "1.2",
-    "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc).\n\nACTION MODEL: BEFE exposes ONE unified POST per journey, switched by an `action` enum (POST /checkins -> CREATE|RESPONSE|DISMISS|PAUSE|RESUME; POST /sos -> CREATE|ACKNOWLEDGE|RESOLVE|DISSOLVE|LOCATION). Channel BE maps the enum to the FSC trigger endpoints. GET reads stay separate.\n\nENVELOPE (v1.2): every response is wrapped in { data, traceId, status, message, errors, statusCode } (same shape as BEFE Layer-1). Success: data = payload, status = 'SUCCESS', errors = null, statusCode = 200. Error: data = null, status = 'FAILURE', errors = [{ code, message, field }]."
+    "version": "1.3",
+    "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc).\n\nTWO RESOURCES, each GET + POST:\n * /checkins  — GET lists the hub; add ?checkinId=<id> for ONE check-in's full detail. POST = unified action (CREATE|RESPONSE|DISMISS|PAUSE|RESUME).\n * /sos       — GET returns the circle's ACTIVE SOS; add ?sosId=<id> for ONE SOS's full detail. POST = unified action (CREATE|ACKNOWLEDGE|RESOLVE|DISSOLVE|LOCATION).\n\nENVELOPE (v1.2+): every response is wrapped in { data, traceId, status, message, errors, statusCode } (same as Layer-1). Success: data=payload, status='SUCCESS', errors=null, statusCode=200. Error: data=null, status='FAILURE', errors=[{code,message,field}]."
   },
   "host": "guardian.airtel.com",
   "basePath": "/befe/fsc/v1",
@@ -19,11 +19,11 @@
   "tags": [
     {
       "name": "Check-in",
-      "description": "Check-in hub (GET) + one unified action POST (create/response/dismiss/pause/resume)"
+      "description": "GET /checkins (list OR ?checkinId detail) + unified action POST"
     },
     {
       "name": "SOS",
-      "description": "SOS live state (GET) + one unified action POST (create/acknowledge/resolve/dissolve/location)"
+      "description": "GET /sos (active OR ?sosId detail) + unified action POST"
     }
   ],
   "paths": {
@@ -32,8 +32,9 @@
         "tags": [
           "Check-in"
         ],
-        "summary": "List open + recent check-ins for the circle (or one member). One call for the Check-ins hub.",
-        "operationId": "listCheckins",
+        "summary": "List check-ins for the circle (hub). Add ?checkinId for ONE check-in's full detail.",
+        "description": "Merged read: with `checkinId` the `checkins[]` array holds that single check-in (full detail incl. responses[]); without it, the hub list (open + recent) for `familyId`/`msisdn`.",
+        "operationId": "getCheckins",
         "parameters": [
           {
             "name": "familyId",
@@ -41,6 +42,13 @@
             "description": "Circle/family id",
             "required": true,
             "type": "string"
+          },
+          {
+            "name": "checkinId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Return ONE check-in's detail instead of the list"
           },
           {
             "name": "msisdn",
@@ -59,7 +67,7 @@
               "recent",
               "all"
             ],
-            "description": "open = awaiting response; recent = answered/closed"
+            "description": "List only: open=awaiting; recent=answered/closed"
           },
           {
             "name": "role",
@@ -71,7 +79,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "OK — list, or single item when checkinId is supplied",
             "schema": {
               "$ref": "#/definitions/CheckinListApiResponse"
             },
@@ -81,11 +89,19 @@
                   "checkins": [
                     {
                       "checkinId": "CK55",
+                      "familyId": "FAM1024",
+                      "initiatorMsisdn": "919812300001",
                       "targetMsisdn": "919812300002",
                       "targetDisplayName": "Mom",
                       "status": "Active",
+                      "message": "Reached home yet?",
                       "scheduleType": "Periodic",
                       "scheduleTime": "09:00",
+                      "scheduleDays": [
+                        "WEEKDAYS"
+                      ],
+                      "startDate": "2026-11-01",
+                      "endDate": null,
                       "latestResponse": {
                         "responseText": "I'm fine",
                         "responseStatus": "Received",
@@ -93,15 +109,35 @@
                       },
                       "requestedAt": "2026-11-26T09:00:00Z",
                       "escalationStage": "RESPONDED",
-                      "needsHelp": false
+                      "needsHelp": false,
+                      "responses": [
+                        {
+                          "responseText": "I'm fine",
+                          "responseStatus": "Received",
+                          "expectedAt": "2026-11-26T09:00:00Z",
+                          "respondedAt": "2026-11-26T09:04:00Z"
+                        },
+                        {
+                          "responseText": null,
+                          "responseStatus": "Pending",
+                          "expectedAt": "2026-11-27T09:00:00Z",
+                          "respondedAt": null
+                        }
+                      ]
                     },
                     {
                       "checkinId": "CK56",
+                      "familyId": "FAM1024",
+                      "initiatorMsisdn": "919812300001",
                       "targetMsisdn": "919812300003",
                       "targetDisplayName": "Dad",
                       "status": "Active",
+                      "message": "Checking in",
                       "scheduleType": "OneTime",
                       "scheduleTime": "18:00",
+                      "scheduleDays": null,
+                      "startDate": "2026-11-26",
+                      "endDate": "2026-11-26",
                       "latestResponse": {
                         "responseText": null,
                         "responseStatus": "Pending",
@@ -109,7 +145,8 @@
                       },
                       "requestedAt": "2026-11-26T18:00:00Z",
                       "escalationStage": "AWAITING",
-                      "needsHelp": false
+                      "needsHelp": false,
+                      "responses": []
                     }
                   ]
                 },
@@ -326,7 +363,7 @@
           "Check-in"
         ],
         "summary": "Unified check-in action. `action` ∈ CREATE | RESPONSE | DISMISS | PAUSE | RESUME. Maps to FSC POST /trigger/checkin/.",
-        "description": "Single POST for all check-in writes. CREATE = ad-hoc check-in to targetMsisdns[]; RESPONSE = I'm okay / I need help; DISMISS = sender closes; PAUSE/RESUME = schedule control. `checkinId` required for all but CREATE.",
+        "description": "Single POST for all check-in writes. `checkinId` required for all but CREATE.",
         "operationId": "checkinAction",
         "parameters": [
           {
@@ -567,71 +604,69 @@
         }
       }
     },
-    "/checkins/{checkinId}": {
+    "/sos": {
       "get": {
         "tags": [
-          "Check-in"
+          "SOS"
         ],
-        "summary": "Check-in detail: status, schedule, responses, escalation stage.",
-        "operationId": "getCheckin",
+        "summary": "Active SOS for the circle (home takeover / widget). Add ?sosId for ONE SOS's full detail.",
+        "description": "Merged read: with `sosId` the `sosEvents[]` array holds that single SOS (full live detail); without it, the circle's ACTIVE SOS (0 or 1 element — empty array when none active).",
+        "operationId": "getSos",
         "parameters": [
-          {
-            "name": "checkinId",
-            "in": "path",
-            "required": true,
-            "type": "string"
-          },
           {
             "name": "familyId",
             "in": "query",
             "description": "Circle/family id",
             "required": true,
             "type": "string"
+          },
+          {
+            "name": "sosId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Return ONE SOS's detail instead of the active one"
           }
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "OK — active SOS, or single item when sosId is supplied",
             "schema": {
-              "$ref": "#/definitions/CheckinDetailApiResponse"
+              "$ref": "#/definitions/SosListApiResponse"
             },
             "examples": {
               "application/json": {
                 "data": {
-                  "checkinId": "CK55",
-                  "familyId": "FAM1024",
-                  "initiatorMsisdn": "919812300001",
-                  "targetMsisdn": "919812300002",
-                  "targetDisplayName": "Mom",
-                  "status": "Active",
-                  "message": "Reached home yet?",
-                  "scheduleType": "Periodic",
-                  "scheduleTime": "09:00",
-                  "scheduleDays": [
-                    "WEEKDAYS"
-                  ],
-                  "startDate": "2026-11-01",
-                  "endDate": null,
-                  "escalationStage": "RESPONDED",
-                  "needsHelp": false,
-                  "responses": [
+                  "sosEvents": [
                     {
-                      "responseText": "I'm fine",
-                      "responseStatus": "Received",
-                      "expectedAt": "2026-11-26T09:00:00Z",
-                      "respondedAt": "2026-11-26T09:04:00Z"
-                    },
-                    {
-                      "responseText": null,
-                      "responseStatus": "Pending",
-                      "expectedAt": "2026-11-27T09:00:00Z",
-                      "respondedAt": null
+                      "sosId": "SOS901",
+                      "familyId": "FAM1024",
+                      "initiatorMsisdn": "919812300002",
+                      "initiatorDisplayName": "Mom",
+                      "alarmStatus": "Active",
+                      "acknowledgementStatus": "Acknowledged",
+                      "resolutionStatus": "UnResolved",
+                      "location": "19.0760,72.8777",
+                      "locationSource": "GPS",
+                      "batteryPercent": 48,
+                      "startedAt": "2026-11-26T21:14:00Z",
+                      "escalatedToCircle": false,
+                      "responders": [
+                        {
+                          "msisdn": "919812300001",
+                          "displayName": "Vaibhav",
+                          "status": "Responding",
+                          "acknowledgedAt": "2026-11-26T21:14:40Z"
+                        }
+                      ],
+                      "resolvedByMsisdn": null,
+                      "resolvedAt": null
                     }
                   ]
                 },
                 "traceId": "dajkkl_12373",
                 "status": "SUCCESS",
-                "message": "Check-in fetched successfully",
+                "message": "SOS fetched successfully",
                 "errors": null,
                 "statusCode": 200
               }
@@ -836,15 +871,13 @@
             }
           }
         }
-      }
-    },
-    "/sos": {
+      },
       "post": {
         "tags": [
           "SOS"
         ],
         "summary": "Unified SOS action. `action` ∈ CREATE | ACKNOWLEDGE | RESOLVE | DISSOLVE | LOCATION. Maps to FSC trigger/sos + cancel/kill.",
-        "description": "Single POST for all SOS writes. CREATE = raise after client countdown (location+battery snapshot); ACKNOWLEDGE = responder 'I'm responding'; RESOLVE = close; DISSOLVE = sent-by-mistake (INITIATOR ONLY → trigger/sos/cancel + alarm/sos/kill); LOCATION = live location ping while active. `sosId` required for all but CREATE.",
+        "description": "Single POST for all SOS writes. `sosId` required for all but CREATE. DISSOLVE is initiator-only → trigger/sos/cancel + alarm/sos/kill.",
         "operationId": "sosAction",
         "parameters": [
           {
@@ -879,526 +912,6 @@
                 "traceId": "dajkkl_12373",
                 "status": "SUCCESS",
                 "message": "SOS action completed successfully",
-                "errors": null,
-                "statusCode": 200
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failed — missing/invalid parameter or action field",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Validation failed — missing/invalid parameter or action field",
-                "errors": [
-                  {
-                    "code": "SH-40001",
-                    "message": "Validation failed — missing/invalid parameter or action field",
-                    "field": "action"
-                  }
-                ],
-                "statusCode": 400
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid authentication token",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Missing or invalid authentication token",
-                "errors": [
-                  {
-                    "code": "SH-40101",
-                    "message": "Missing or invalid authentication token",
-                    "field": null
-                  }
-                ],
-                "statusCode": 401
-              }
-            }
-          },
-          "403": {
-            "description": "Caller is not allowed to perform this action in the circle",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Caller is not allowed to perform this action in the circle",
-                "errors": [
-                  {
-                    "code": "SH-40301",
-                    "message": "Caller is not allowed to perform this action in the circle",
-                    "field": null
-                  }
-                ],
-                "statusCode": 403
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found (circle / member / check-in / SOS)",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Resource not found (circle / member / check-in / SOS)",
-                "errors": [
-                  {
-                    "code": "SH-40401",
-                    "message": "Resource not found (circle / member / check-in / SOS)",
-                    "field": null
-                  }
-                ],
-                "statusCode": 404
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-                "errors": [
-                  {
-                    "code": "SH-40901",
-                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-                    "field": null
-                  }
-                ],
-                "statusCode": 409
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Too many requests — per-MSISDN rate limit; retry after backoff",
-                "errors": [
-                  {
-                    "code": "SH-42901",
-                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff",
-                    "field": null
-                  }
-                ],
-                "statusCode": 429
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error occurred",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Unexpected error occurred",
-                "errors": [
-                  {
-                    "code": "SH-50000",
-                    "message": "Unexpected error occurred",
-                    "field": null
-                  }
-                ],
-                "statusCode": 500
-              }
-            }
-          },
-          "502": {
-            "description": "Downstream service (FSC / Network) failed",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Downstream service (FSC / Network) failed",
-                "errors": [
-                  {
-                    "code": "SH-50302",
-                    "message": "Downstream service (FSC / Network) failed",
-                    "field": null
-                  }
-                ],
-                "statusCode": 502
-              }
-            }
-          },
-          "504": {
-            "description": "Downstream service timed out",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Downstream service timed out",
-                "errors": [
-                  {
-                    "code": "SH-50401",
-                    "message": "Downstream service timed out",
-                    "field": null
-                  }
-                ],
-                "statusCode": 504
-              }
-            }
-          }
-        }
-      }
-    },
-    "/sos/active": {
-      "get": {
-        "tags": [
-          "SOS"
-        ],
-        "summary": "Active SOS for the circle (home takeover / widget / Live Activity). data = null when none active.",
-        "operationId": "getActiveSos",
-        "parameters": [
-          {
-            "name": "familyId",
-            "in": "query",
-            "description": "Circle/family id",
-            "required": true,
-            "type": "string"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "schema": {
-              "$ref": "#/definitions/SosDetailApiResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": {
-                  "sosId": "SOS901",
-                  "familyId": "FAM1024",
-                  "initiatorMsisdn": "919812300002",
-                  "initiatorDisplayName": "Mom",
-                  "alarmStatus": "Active",
-                  "acknowledgementStatus": "Acknowledged",
-                  "resolutionStatus": "UnResolved",
-                  "location": "19.0760,72.8777",
-                  "locationSource": "GPS",
-                  "batteryPercent": 48,
-                  "startedAt": "2026-11-26T21:14:00Z",
-                  "escalatedToCircle": false,
-                  "responders": [
-                    {
-                      "msisdn": "919812300001",
-                      "displayName": "Vaibhav",
-                      "status": "Responding",
-                      "acknowledgedAt": "2026-11-26T21:14:40Z"
-                    }
-                  ],
-                  "resolvedByMsisdn": null,
-                  "resolvedAt": null
-                },
-                "traceId": "dajkkl_12373",
-                "status": "SUCCESS",
-                "message": "Active SOS fetched successfully",
-                "errors": null,
-                "statusCode": 200
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failed — missing/invalid parameter or action field",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Validation failed — missing/invalid parameter or action field",
-                "errors": [
-                  {
-                    "code": "SH-40001",
-                    "message": "Validation failed — missing/invalid parameter or action field",
-                    "field": "action"
-                  }
-                ],
-                "statusCode": 400
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid authentication token",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Missing or invalid authentication token",
-                "errors": [
-                  {
-                    "code": "SH-40101",
-                    "message": "Missing or invalid authentication token",
-                    "field": null
-                  }
-                ],
-                "statusCode": 401
-              }
-            }
-          },
-          "403": {
-            "description": "Caller is not allowed to perform this action in the circle",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Caller is not allowed to perform this action in the circle",
-                "errors": [
-                  {
-                    "code": "SH-40301",
-                    "message": "Caller is not allowed to perform this action in the circle",
-                    "field": null
-                  }
-                ],
-                "statusCode": 403
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found (circle / member / check-in / SOS)",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Resource not found (circle / member / check-in / SOS)",
-                "errors": [
-                  {
-                    "code": "SH-40401",
-                    "message": "Resource not found (circle / member / check-in / SOS)",
-                    "field": null
-                  }
-                ],
-                "statusCode": 404
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-                "errors": [
-                  {
-                    "code": "SH-40901",
-                    "message": "Conflict — action not allowed in current state (e.g. already responded / SOS already active)",
-                    "field": null
-                  }
-                ],
-                "statusCode": 409
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests — per-MSISDN rate limit; retry after backoff",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Too many requests — per-MSISDN rate limit; retry after backoff",
-                "errors": [
-                  {
-                    "code": "SH-42901",
-                    "message": "Too many requests — per-MSISDN rate limit; retry after backoff",
-                    "field": null
-                  }
-                ],
-                "statusCode": 429
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error occurred",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Unexpected error occurred",
-                "errors": [
-                  {
-                    "code": "SH-50000",
-                    "message": "Unexpected error occurred",
-                    "field": null
-                  }
-                ],
-                "statusCode": 500
-              }
-            }
-          },
-          "502": {
-            "description": "Downstream service (FSC / Network) failed",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Downstream service (FSC / Network) failed",
-                "errors": [
-                  {
-                    "code": "SH-50302",
-                    "message": "Downstream service (FSC / Network) failed",
-                    "field": null
-                  }
-                ],
-                "statusCode": 502
-              }
-            }
-          },
-          "504": {
-            "description": "Downstream service timed out",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "b70f89b1",
-                "status": "FAILURE",
-                "message": "Downstream service timed out",
-                "errors": [
-                  {
-                    "code": "SH-50401",
-                    "message": "Downstream service timed out",
-                    "field": null
-                  }
-                ],
-                "statusCode": 504
-              }
-            }
-          }
-        }
-      }
-    },
-    "/sos/{sosId}": {
-      "get": {
-        "tags": [
-          "SOS"
-        ],
-        "summary": "Live SOS state: responders, location, battery, acknowledgement/resolution status.",
-        "operationId": "getSos",
-        "parameters": [
-          {
-            "name": "sosId",
-            "in": "path",
-            "required": true,
-            "type": "string"
-          },
-          {
-            "name": "familyId",
-            "in": "query",
-            "description": "Circle/family id",
-            "required": true,
-            "type": "string"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "schema": {
-              "$ref": "#/definitions/SosDetailApiResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": {
-                  "sosId": "SOS901",
-                  "familyId": "FAM1024",
-                  "initiatorMsisdn": "919812300002",
-                  "initiatorDisplayName": "Mom",
-                  "alarmStatus": "Active",
-                  "acknowledgementStatus": "Acknowledged",
-                  "resolutionStatus": "UnResolved",
-                  "location": "19.0760,72.8777",
-                  "locationSource": "GPS",
-                  "batteryPercent": 48,
-                  "startedAt": "2026-11-26T21:14:00Z",
-                  "escalatedToCircle": false,
-                  "responders": [
-                    {
-                      "msisdn": "919812300001",
-                      "displayName": "Vaibhav",
-                      "status": "Responding",
-                      "acknowledgedAt": "2026-11-26T21:14:40Z"
-                    }
-                  ],
-                  "resolvedByMsisdn": null,
-                  "resolvedAt": null
-                },
-                "traceId": "dajkkl_12373",
-                "status": "SUCCESS",
-                "message": "SOS fetched successfully",
                 "errors": null,
                 "statusCode": 200
               }
@@ -1688,67 +1201,6 @@
         }
       }
     },
-    "CheckinEntry": {
-      "type": "object",
-      "title": "CheckinEntry",
-      "properties": {
-        "checkinId": {
-          "type": "string"
-        },
-        "targetMsisdn": {
-          "type": "string"
-        },
-        "targetDisplayName": {
-          "type": "string",
-          "description": "relation/name via UCM"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "Active",
-            "Dismissed",
-            "Paused"
-          ]
-        },
-        "scheduleType": {
-          "type": "string",
-          "enum": [
-            "OneTime",
-            "Periodic"
-          ]
-        },
-        "scheduleTime": {
-          "type": "string",
-          "description": "HH:mm local"
-        },
-        "latestResponse": {
-          "$ref": "#/definitions/CheckinLatestResponse"
-        },
-        "requestedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "escalationStage": {
-          "type": "string",
-          "enum": [
-            "AWAITING",
-            "REMINDED",
-            "IVR",
-            "RESPONDED",
-            "NEED_HELP",
-            "EXPIRED"
-          ]
-        },
-        "needsHelp": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "checkinId",
-        "targetMsisdn",
-        "status"
-      ]
-    },
     "CheckinResponseInfo": {
       "type": "object",
       "properties": {
@@ -1774,24 +1226,14 @@
         }
       }
     },
-    "CheckinListData": {
+    "CheckinInfo": {
       "type": "object",
-      "title": "CheckinListData",
-      "properties": {
-        "checkins": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/CheckinEntry"
-          }
-        }
-      }
-    },
-    "CheckinDetailData": {
-      "type": "object",
-      "title": "CheckinDetailData",
+      "title": "CheckinInfo",
+      "description": "One check-in. Lightweight fields fill in the hub list; `responses[]` (full history) is populated when queried by checkinId.",
       "properties": {
         "checkinId": {
-          "type": "string"
+          "type": "string",
+          "description": "= FSC triggerId"
         },
         "familyId": {
           "type": "string"
@@ -1803,7 +1245,8 @@
           "type": "string"
         },
         "targetDisplayName": {
-          "type": "string"
+          "type": "string",
+          "description": "relation/name via UCM"
         },
         "status": {
           "type": "string",
@@ -1824,7 +1267,8 @@
           ]
         },
         "scheduleTime": {
-          "type": "string"
+          "type": "string",
+          "description": "HH:mm local"
         },
         "scheduleDays": {
           "type": "array",
@@ -1851,8 +1295,23 @@
           "type": "string",
           "format": "date"
         },
+        "latestResponse": {
+          "$ref": "#/definitions/CheckinLatestResponse"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "escalationStage": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "AWAITING",
+            "REMINDED",
+            "IVR",
+            "RESPONDED",
+            "NEED_HELP",
+            "EXPIRED"
+          ]
         },
         "needsHelp": {
           "type": "boolean"
@@ -1861,12 +1320,28 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/CheckinResponseInfo"
-          }
+          },
+          "description": "Full response history (detail view)"
         }
       },
       "required": [
-        "checkinId"
+        "checkinId",
+        "targetMsisdn",
+        "status"
       ]
+    },
+    "CheckinListData": {
+      "type": "object",
+      "title": "CheckinListData",
+      "properties": {
+        "checkins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CheckinInfo"
+          },
+          "description": "Hub list; exactly one element when queried by checkinId"
+        }
+      }
     },
     "CheckinActionData": {
       "type": "object",
@@ -2028,9 +1503,10 @@
         }
       }
     },
-    "SosDetailData": {
+    "SosInfo": {
       "type": "object",
-      "title": "SosDetailData",
+      "title": "SosInfo",
+      "description": "One SOS event (live detail).",
       "properties": {
         "sosId": {
           "type": "string"
@@ -2109,6 +1585,19 @@
         "sosId",
         "alarmStatus"
       ]
+    },
+    "SosListData": {
+      "type": "object",
+      "title": "SosListData",
+      "properties": {
+        "sosEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SosInfo"
+          },
+          "description": "Active SOS (0 or 1); exactly one element when queried by sosId"
+        }
+      }
     },
     "SosActionData": {
       "type": "object",
@@ -2224,46 +1713,6 @@
         "statusCode"
       ]
     },
-    "CheckinDetailApiResponse": {
-      "type": "object",
-      "title": "CheckinDetailApiResponse",
-      "description": "Standard response envelope",
-      "properties": {
-        "data": {
-          "$ref": "#/definitions/CheckinDetailData"
-        },
-        "traceId": {
-          "type": "string",
-          "description": "End-to-end trace id (X-Request-ID)"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "SUCCESS",
-            "FAILURE"
-          ]
-        },
-        "message": {
-          "type": "string"
-        },
-        "errors": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ApiError"
-          },
-          "description": "null on success"
-        },
-        "statusCode": {
-          "type": "integer",
-          "format": "int32",
-          "description": "HTTP status code, e.g. 200"
-        }
-      },
-      "required": [
-        "status",
-        "statusCode"
-      ]
-    },
     "CheckinActionApiResponse": {
       "type": "object",
       "title": "CheckinActionApiResponse",
@@ -2304,13 +1753,13 @@
         "statusCode"
       ]
     },
-    "SosDetailApiResponse": {
+    "SosListApiResponse": {
       "type": "object",
-      "title": "SosDetailApiResponse",
+      "title": "SosListApiResponse",
       "description": "Standard response envelope",
       "properties": {
         "data": {
-          "$ref": "#/definitions/SosDetailData"
+          "$ref": "#/definitions/SosListData"
         },
         "traceId": {
           "type": "string",
