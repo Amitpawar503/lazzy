@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Swagger** | Family Safety — BEFE Layer-2 (Check-in & SOS), v1.3 |
+| **Swagger** | Family Safety — BEFE Layer-2 (Check-in & SOS), v1.4 |
 | **Base URL** | `https://guardian.airtel.com/befe/fsc/v1` |
 | **Owner** | Channel BE / Family Safety Orchestrator |
-| **Page version** | 1.3 · **Date** 30 Nov 2026 |
+| **Page version** | 1.4 · **Date** 30 Nov 2026 |
 | **Status** | For review. Downstream = FSC v2.0 trigger APIs; a few UI fields are GAP/ASSUMPTION (flagged). |
 | **Sibling** | BEFE Layer-1 (`/home`, `/members/{id}`, `/history`) |
 
@@ -99,7 +99,7 @@ Every response: `{ data, traceId, status, message, errors, statusCode }`.
 | `responseAction` | enum | RESPONSE | **OKAY / NEED_HELP** |
 | `responseText`, `respondedAt` | — | RESPONSE | |
 
-**`data` — `CheckinActionData`:** `{ checkinId, action, status }` (`action` echoes what ran).
+**`data` — `CheckinActionData`:** `{ checkinId, action, status, deliveryHint }` (`deliveryHint` = DELIVERED/TARGET_UNREACHABLE/NA from `device/status/fetch`).
 
 ---
 
@@ -117,10 +117,12 @@ Every response: `{ data, traceId, status, message, errors, statusCode }`.
 | `acknowledgementStatus` | enum | Acknowledged / UnAcknowledged |
 | `resolutionStatus` | enum | Resolved / UnResolved |
 | `location`, `locationSource` | string / enum | `'lat,long'`; GPS / LBS / NONE |
-| `batteryPercent` | int | battery % (null if unknown) |
+| `batteryPercent` | int | battery % (null if unknown) — from `device/status/fetch` |
+| `networkStrength` | enum | STRONG/MODERATE/WEAK/NONE — from `device/status/fetch` |
+| `ringerMode` | enum | NORMAL/VIBRATE/SILENT — from `device/status/fetch` |
 | `startedAt` | date-time | `sosAlarmTimestamp` |
 | `escalatedToCircle` | bool | **true once the 2-min responder window lapses → whole circle alerted** |
-| `responders[]` | SosResponder | `{ msisdn, displayName, status(Responding/Acknowledged), acknowledgedAt }` |
+| `responders[]` | SosResponder | `{ msisdn, displayName, status(Alerted/Responding/Acknowledged), acknowledgedAt }` |
 | `resolvedByMsisdn`, `resolvedAt` | string / date-time | |
 
 > **Responder model (Figma 03):** responders get the SOS first; if none opens it within **2 min**, the whole circle is alerted. Active view: `sosEvents` is empty when nothing is active.
@@ -149,7 +151,10 @@ Every response: `{ data, traceId, status, message, errors, statusCode }`.
 | `sos.acknowledgementStatus` | Acknowledged, UnAcknowledged |
 | `sos.resolutionStatus` | Resolved, UnResolved |
 | `sos.locationSource` | GPS, LBS, NONE |
-| `sos.responder.status` | Responding, Acknowledged |
+| `sos.responder.status` | Alerted, Responding, Acknowledged |
+| `sos.networkStrength` | STRONG, MODERATE, WEAK, NONE |
+| `sos.ringerMode` | NORMAL, VIBRATE, SILENT |
+| `checkin.deliveryHint` | DELIVERED, TARGET_UNREACHABLE, NA |
 | `status` (envelope) | SUCCESS, FAILURE |
 
 ---
@@ -216,6 +221,7 @@ Every response: `{ data, traceId, status, message, errors, statusCode }`.
 | 30 Nov 2026 | 1.0 | Initial Layer-2 spec (route per verb) |
 | 30 Nov 2026 | 1.1 | One unified action POST per journey (`action` enum) |
 | 30 Nov 2026 | 1.2 | `{ data, … }` response envelope + tidied field names |
+| 30 Nov 2026 | 1.4 | Device-status enrichment on SOS live (`networkStrength`, `ringerMode`, responder `Alerted`) + check-in `deliveryHint`; see HLD/LLD doc |
 | 30 Nov 2026 | 1.3 | **Merged the GET reads** — one `GET /checkins` (list, or `?checkinId` detail) and one `GET /sos` (active, or `?sosId` detail); unified `CheckinInfo` / `SosInfo` models; removed `/checkins/{id}`, `/sos/{id}`, `/sos/active`. Now 2 paths total |
 
 ---

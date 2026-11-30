@@ -2,7 +2,7 @@
   "swagger": "2.0",
   "info": {
     "title": "Family Safety — BEFE Layer-2 (Check-in & SOS)",
-    "version": "1.3",
+    "version": "1.4",
     "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc).\n\nTWO RESOURCES, each GET + POST:\n * /checkins  — GET lists the hub; add ?checkinId=<id> for ONE check-in's full detail. POST = unified action (CREATE|RESPONSE|DISMISS|PAUSE|RESUME).\n * /sos       — GET returns the circle's ACTIVE SOS; add ?sosId=<id> for ONE SOS's full detail. POST = unified action (CREATE|ACKNOWLEDGE|RESOLVE|DISSOLVE|LOCATION).\n\nENVELOPE (v1.2+): every response is wrapped in { data, traceId, status, message, errors, statusCode } (same as Layer-1). Success: data=payload, status='SUCCESS', errors=null, statusCode=200. Error: data=null, status='FAILURE', errors=[{code,message,field}]."
   },
   "host": "guardian.airtel.com",
@@ -393,7 +393,8 @@
                 "data": {
                   "checkinId": "CK55",
                   "action": "RESPONSE",
-                  "status": "Active"
+                  "status": "Active",
+                  "deliveryHint": "NA"
                 },
                 "traceId": "dajkkl_12373",
                 "status": "SUCCESS",
@@ -648,14 +649,16 @@
                       "resolutionStatus": "UnResolved",
                       "location": "19.0760,72.8777",
                       "locationSource": "GPS",
-                      "batteryPercent": 48,
+                      "batteryPercent": 76,
+                      "networkStrength": "MODERATE",
+                      "ringerMode": "NORMAL",
                       "startedAt": "2026-11-26T21:14:00Z",
                       "escalatedToCircle": false,
                       "responders": [
                         {
                           "msisdn": "919812300001",
                           "displayName": "Vaibhav",
-                          "status": "Responding",
+                          "status": "Alerted",
                           "acknowledgedAt": "2026-11-26T21:14:40Z"
                         }
                       ],
@@ -1368,6 +1371,15 @@
             "Dismissed",
             "Paused"
           ]
+        },
+        "deliveryHint": {
+          "type": "string",
+          "enum": [
+            "DELIVERED",
+            "TARGET_UNREACHABLE",
+            "NA"
+          ],
+          "description": "[CREATE] from device/status/fetch — TARGET_UNREACHABLE defers IVR and tells the sender"
         }
       },
       "required": [
@@ -1493,6 +1505,7 @@
         "status": {
           "type": "string",
           "enum": [
+            "Alerted",
             "Responding",
             "Acknowledged"
           ]
@@ -1556,7 +1569,26 @@
         "batteryPercent": {
           "type": "integer",
           "format": "int32",
-          "description": "0-100; null if unknown"
+          "description": "0-100; null if unknown (from device/status/fetch)"
+        },
+        "networkStrength": {
+          "type": "string",
+          "enum": [
+            "STRONG",
+            "MODERATE",
+            "WEAK",
+            "NONE"
+          ],
+          "description": "from device/status/fetch"
+        },
+        "ringerMode": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "VIBRATE",
+            "SILENT"
+          ],
+          "description": "from device/status/fetch"
         },
         "startedAt": {
           "type": "string",

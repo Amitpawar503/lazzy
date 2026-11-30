@@ -1,0 +1,522 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Family Safety — BEFE Layer-2 Check-in &amp; SOS: HLD &amp; LLD</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Swagger</strong></td>
+<td>Family Safety — BEFE Layer-2 (Check-in &amp; SOS), v1.4</td>
+</tr>
+<tr>
+<td><strong>Base URL</strong></td>
+<td><code>https://guardian.airtel.com/befe/fsc/v1</code></td>
+</tr>
+<tr>
+<td><strong>Owner</strong></td>
+<td>Channel BE / Family Safety Orchestrator</td>
+</tr>
+<tr>
+<td><strong>Page version</strong></td>
+<td>1.0 · <strong>Date</strong> 30 Nov 2026</td>
+</tr>
+<tr>
+<td><strong>Status</strong></td>
+<td>For review. Downstream = FSC v2.0 (<code>/fsc</code>); device signals = Device Status API; names = UCM.</td>
+</tr>
+<tr>
+<td><strong>Related</strong></td>
+<td>BEFE Layer-1 contract (<code>/home</code>, <code>/members/{id}</code>, <code>/history</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Sources:</strong> Figma <em>06 Check-ins</em> (<code>1105:270566</code>), <em>07 SOS</em> (<code>1105:279341</code>) + SOS live-takeover screen; <em>Safety Circle PRD</em> US 15–23; <strong>FSC v2.0 Swagger</strong> (trigger/checkin, trigger/sos, alarm, device/status/fetch, history/fetch); <em>FSC↔BEFE API Requirements</em> B26–B38.</p>
+<blockquote>
+<p>Diagrams are Mermaid. In Confluence, paste each block into a Mermaid Diagram macro (or type <code>/mermaid</code>).</p>
+</blockquote>
+<hr>
+<h2>1. Overview</h2>
+<p>Layer-2 drives the two <strong>action</strong> journeys on top of the Layer-1 read screens. BEFE exposes <strong>two resources, each GET + POST</strong>; the GET merges list &amp; detail, the POST is one unified action switched by an <code>action</code> enum. Channel BE orchestrates FSC + Device Status + UCM and composes one DTO per screen.</p>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/checkins</code></td>
+<td>GET</td>
+<td>hub list; <code>?checkinId</code> → one check-in detail</td>
+</tr>
+<tr>
+<td><code>/checkins</code></td>
+<td>POST</td>
+<td>action <code>CREATE | RESPONSE | DISMISS | PAUSE | RESUME</code></td>
+</tr>
+<tr>
+<td><code>/sos</code></td>
+<td>GET</td>
+<td>active SOS; <code>?sosId</code> → one SOS live detail</td>
+</tr>
+<tr>
+<td><code>/sos</code></td>
+<td>POST</td>
+<td>action <code>CREATE | ACKNOWLEDGE | RESOLVE | DISSOLVE | LOCATION</code></td>
+</tr>
+</tbody>
+</table>
+<h3>Where Layer-2 sits</h3>
+<div class="mermaid" id="mmd_0">
+flowchart TB
+    subgraph APP[App / PageSpace]
+      A1[Check-ins hub]
+      A2[Member check-in / I'm fine / I need help]
+      A3[SOS countdown & live takeover map]
+      A4[Responder: I'm responding]
+    end
+    subgraph BEFE[BEFE / Guardian  /befe/fsc/v1]
+      E1[GET/POST /checkins]
+      E2[GET/POST /sos]
+    end
+    subgraph CBE[Channel BE — Family Safety Orchestrator]
+      AGG[Aggregate + compose + role-scope]
+    end
+    subgraph DOWN[Downstream]
+      FSC[(FSC v2.0  /fsc<br/>trigger/checkin, trigger/sos,<br/>alarm, status/check)]
+      DS[(Device Status<br/>device/status/fetch)]
+      UCM[(UCM<br/>names / relationship)]
+      HIST[(History<br/>history/fetch)]
+      NET[(Network LBS<br/>SOS location fallback)]
+    end
+    A1 --> E1
+    A2 --> E1
+    A3 --> E2
+    A4 --> E2
+    E1 --> AGG
+    E2 --> AGG
+    AGG --> FSC
+    AGG --> DS
+    AGG --> UCM
+    AGG --> HIST
+    FSC -. SOS location fallback .-> NET
+</div>
+<hr>
+<h2>2. Data sources &amp; enrichment — what each contributes</h2>
+<p><strong>The FSC trigger APIs are the system of record for check-in/SOS state. BEFE must enrich them</strong> with device signals (battery/network/ringer/reachability), display names, and — for the &quot;recent&quot; tab and SOS history — the history feed. This is the answer to &quot;is any other data needed from History / UCM / Device Status&quot;:</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>FSC API</th>
+<th>Contributes to</th>
+<th>Needed because</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>FSC trigger</strong></td>
+<td><code>trigger/checkin/status/check</code>, <code>trigger/sos/status/check</code></td>
+<td>state, schedule, responses, responders, ack/resolution, location, timestamps</td>
+<td>system of record</td>
+</tr>
+<tr>
+<td><strong>Device Status</strong></td>
+<td><code>device/status/fetch</code></td>
+<td><strong>SOS live view:</strong> <code>batteryPercent</code>, <code>networkStrength</code>, <code>ringerMode</code>; <strong>check-in CREATE:</strong> target reachability → <code>deliveryHint</code></td>
+<td>FSC SOS status has no battery/signal/ringer; the live-takeover card shows <strong>76% + bars + bell</strong>. Check-in &quot;unreachable at send → defer IVR, tell sender&quot; needs reachability</td>
+</tr>
+<tr>
+<td><strong>UCM</strong></td>
+<td>(profile / titles)</td>
+<td><code>targetDisplayName</code>, <code>initiatorDisplayName</code>, responder <code>displayName</code>, relationship</td>
+<td>FSC returns MSISDNs only; cards show &quot;Mom&quot;/&quot;Dad&quot;</td>
+</tr>
+<tr>
+<td><strong>History</strong></td>
+<td><code>history/fetch</code> (<code>eventType=CHECK_IN</code>/<code>SOS</code>)</td>
+<td><code>/checkins?scope=recent</code> (closed/past), SOS history tab, alert correlation</td>
+<td>status/check returns live per-trigger; closed history &amp; the alerts timeline live in the history feed</td>
+</tr>
+<tr>
+<td><strong>Network LBS</strong></td>
+<td>(via FSC on SOS)</td>
+<td><code>location</code> when GPS absent (<code>locationSource=LBS</code>)</td>
+<td>PRD: if phone can't send GPS, Network falls back to LBS during SOS</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Compose rule:</strong> FSC call is primary; Device Status/UCM are <strong>enrichment</strong> — if they fail or are slow the screen still renders (battery/signal null, name falls back to masked MSISDN), it does <strong>not</strong> fail the whole response. Only losing the FSC state call is a 502.</p>
+<hr>
+<h2>3. Conventions &amp; envelope</h2>
+<ul>
+<li><strong>Headers:</strong> <code>Authorization: Bearer &lt;token&gt;</code> (caller MSISDN + role derived), <code>Accept: application/json</code>, <code>X-Request-Id</code> → <code>traceId</code>.</li>
+<li><strong>Envelope (same as Layer-1):</strong> <code>{ data, traceId, status, message, errors, statusCode }</code>. Success: <code>data</code>=payload, <code>status=&quot;SUCCESS&quot;</code>, <code>errors=null</code>, <code>statusCode=200</code>. Error: <code>data=null</code>, <code>status=&quot;FAILURE&quot;</code>, <code>errors=[{code,message,field}]</code>.</li>
+<li><strong>Unified POST:</strong> one body with <code>action</code> + conditional fields <code>[ACTION]</code>. <code>checkinId</code>/<code>sosId</code> (= FSC <code>triggerId</code>) required for every action except <code>CREATE</code>.</li>
+<li><strong>Field naming:</strong> people → <code>…DisplayName</code>; numbers → <code>…Msisdn</code>; timestamps → <code>…At</code>; reply → <code>responseText</code>; battery → <code>batteryPercent</code>.</li>
+</ul>
+<hr>
+<h2>4. Check-in (Figma 06, PRD US 20–23)</h2>
+<h3>4.1 Screens → data</h3>
+<p>Check-ins hub (open + recent); check in on one/everyone; schedules + pause while travelling; replies app/SMS/IVR + &quot;I need help&quot;; close/dismiss; already-answered; daily limit; phone-off. Member card shows <em>&quot;Check-ins · Replied 'I've reached' at 8:03 am&quot;</em>.</p>
+<h3>4.2 Downstream calls</h3>
+<table>
+<thead>
+<tr>
+<th>BEFE op</th>
+<th>System</th>
+<th>Call</th>
+<th>Contributes / if-fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /checkins</code> CREATE</td>
+<td>FSC</td>
+<td><code>POST /trigger/checkin/</code> <code>CREATE</code> (per target)</td>
+<td>creates trigger</td>
+</tr>
+<tr>
+<td></td>
+<td>Device Status</td>
+<td><code>device/status/fetch?msisdn</code></td>
+<td><code>deliveryHint</code>; unreachable → defer IVR, tell sender</td>
+</tr>
+<tr>
+<td><code>POST /checkins</code> RESPONSE/DISMISS/PAUSE/RESUME</td>
+<td>FSC</td>
+<td><code>POST /trigger/checkin/</code> same enum</td>
+<td>state transition</td>
+</tr>
+<tr>
+<td><code>GET /checkins</code> (list)</td>
+<td>FSC</td>
+<td><code>GET /trigger/checkin/status/check?familyId</code></td>
+<td><code>checkins[]</code>; 502 if it fails</td>
+</tr>
+<tr>
+<td></td>
+<td>UCM</td>
+<td>names batch</td>
+<td><code>targetDisplayName</code>; falls back to masked MSISDN</td>
+</tr>
+<tr>
+<td></td>
+<td>History</td>
+<td><code>history/fetch?eventType=CHECK_IN</code></td>
+<td><code>scope=recent</code> closed check-ins</td>
+</tr>
+<tr>
+<td><code>GET /checkins?checkinId</code></td>
+<td>FSC</td>
+<td><code>…status/check?triggerId</code></td>
+<td>single <code>CheckinInfo</code> incl. <code>responses[]</code></td>
+</tr>
+</tbody>
+</table>
+<h3>4.3 API flow — create &amp; respond</h3>
+<div class="mermaid" id="mmd_1">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE / Guardian
+    participant CBE as Channel BE
+    participant UCM
+    participant DS as Device Status
+    participant FSC as FSC (trigger/checkin)
+    App->>BEFE: POST /checkins { action:CREATE, targetMsisdns[], schedule }
+    BEFE->>CBE: checkinAction(CREATE, caller)
+    CBE->>UCM: verify caller ∈ circle (+ titles)
+    loop per target
+      CBE->>DS: device/status/fetch(msisdn)
+      CBE->>FSC: POST /trigger/checkin/ CREATE (familyId, initiator, target, schedule)
+      FSC-->>CBE: ResponseGenericPojo (triggerId)
+    end
+    CBE-->>BEFE: { checkinId, action:CREATE, status:Active, deliveryHint }
+    BEFE-->>App: 200 { data, status:SUCCESS }
+    Note over App,FSC: Later — target replies
+    App->>BEFE: POST /checkins { action:RESPONSE, checkinId, responseAction:OKAY|NEED_HELP }
+    BEFE->>CBE: checkinAction(RESPONSE)
+    CBE->>FSC: POST /trigger/checkin/ RESPONSE (triggerId, checkinResponse, checkinTime)
+    alt responseAction = NEED_HELP
+      FSC-->>CBE: flag escalation to responders
+    end
+    CBE-->>BEFE: { checkinId, action:RESPONSE, status }
+    BEFE-->>App: 200
+</div>
+<h3>4.4 Fan-out — GET /checkins</h3>
+<div class="mermaid" id="mmd_2">
+flowchart LR
+    G[GET /checkins familyId<br/>?checkinId ?scope] --> AGG[Aggregator]
+    AGG --> F[FSC status/check]
+    AGG --> U[UCM names]
+    AGG --> H[History recent]
+    F --> C[Compose CheckinInfo]
+    U --> C
+    H --> C
+    C --> R[CheckinListApiResponse]
+</div>
+<h3>4.5 LLD — contract</h3>
+<p><strong><code>CheckinInfo</code></strong> (list row &amp; detail): <code>checkinId</code>, <code>familyId</code>, <code>initiatorMsisdn</code>, <code>targetMsisdn</code>, <code>targetDisplayName</code>, <code>status</code>(Active/Dismissed/Paused), <code>message</code>, <code>scheduleType</code>(OneTime/Periodic), <code>scheduleTime</code>, <code>scheduleDays[]</code>, <code>startDate</code>, <code>endDate</code>, <code>latestResponse{responseText,responseStatus,respondedAt}</code>, <code>requestedAt</code>, <code>escalationStage</code>(AWAITING/REMINDED/IVR/RESPONDED/NEED_HELP/EXPIRED), <code>needsHelp</code>, <code>responses[]{responseText,responseStatus,expectedAt,respondedAt}</code> (detail view).</p>
+<p><strong><code>CheckinActionRequest</code>:</strong> <code>action</code>(req); <code>checkinId</code>(all but CREATE); <code>targetMsisdns[]</code>,<code>message</code>,<code>scheduleType</code>,<code>scheduleTime</code>,<code>scheduleDays[]</code>,<code>startDate</code>,<code>endDate</code> [CREATE]; <code>responseAction</code>(OKAY/NEED_HELP),<code>responseText</code>,<code>respondedAt</code> [RESPONSE].
+<strong><code>CheckinActionData</code></strong> (response): <code>{ checkinId, action, status, deliveryHint(DELIVERED/TARGET_UNREACHABLE/NA) }</code>.</p>
+<p>PRD rules: one open check-in per target; ≤3 received/day; IVR at 15 min; expire 24 h; unreachable-at-send → <code>deliveryHint=TARGET_UNREACHABLE</code>, defer IVR.</p>
+<hr>
+<h2>5. SOS (Figma 07, PRD US 15–17)</h2>
+<h3>5.1 Screens → data</h3>
+<p>First-time educate; countdown cancel/send; <strong>live takeover with map</strong>; responders &quot;I'm responding&quot; + multi-responder; mistake/dissolve; silent phone; no internet → 112; history + Live Activity. The live card shows <strong>location (map), <code>batteryPercent</code> 76%, signal bars, ringer bell, &quot;SOS from Dad · 1 min ago&quot;, responder &quot;Mom · Alerted&quot;, Get directions, Call Dad</strong>.</p>
+<h3>5.2 Downstream calls</h3>
+<table>
+<thead>
+<tr>
+<th>BEFE op</th>
+<th>System</th>
+<th>Call</th>
+<th>Contributes / rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /sos</code> CREATE</td>
+<td>FSC</td>
+<td><code>POST /trigger/sos/</code> <code>CREATE</code> (familyId, initiator, location)</td>
+<td>raises SOS; responders alerted first</td>
+</tr>
+<tr>
+<td><code>POST /sos</code> ACKNOWLEDGE</td>
+<td>FSC</td>
+<td><code>POST /trigger/sos/</code> <code>ACKNOWLEDGE</code></td>
+<td>responder &quot;I'm responding&quot;</td>
+</tr>
+<tr>
+<td><code>POST /sos</code> RESOLVE</td>
+<td>FSC</td>
+<td><code>POST /trigger/sos/</code> <code>RESOLVE</code></td>
+<td>close</td>
+</tr>
+<tr>
+<td><code>POST /sos</code> DISSOLVE</td>
+<td>FSC</td>
+<td><code>DELETE /trigger/sos/cancel</code> + <code>POST /alarm/sos/kill</code></td>
+<td><strong>initiator only</strong></td>
+</tr>
+<tr>
+<td><code>POST /sos</code> LOCATION</td>
+<td>FSC</td>
+<td><code>trigger/sos/</code> update <em>(GAP B38)</em></td>
+<td>live ping</td>
+</tr>
+<tr>
+<td><code>GET /sos</code> (active / <code>?sosId</code>)</td>
+<td>FSC</td>
+<td><code>GET /trigger/sos/status/check</code></td>
+<td><code>SosInfo[]</code>; 502 if it fails</td>
+</tr>
+<tr>
+<td></td>
+<td>Device Status</td>
+<td><code>device/status/fetch?msisdn=initiator</code></td>
+<td><code>batteryPercent</code>, <code>networkStrength</code>, <code>ringerMode</code> (live card)</td>
+</tr>
+<tr>
+<td></td>
+<td>UCM</td>
+<td>names</td>
+<td><code>initiatorDisplayName</code>, responder <code>displayName</code></td>
+</tr>
+</tbody>
+</table>
+<h3>5.3 API flow — raise, escalate, live view</h3>
+<div class="mermaid" id="mmd_3">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE
+    participant CBE as Channel BE
+    participant FSC as FSC (trigger/sos)
+    participant DS as Device Status
+    participant UCM
+    App->>App: client countdown (cancel window)
+    App->>BEFE: POST /sos { action:CREATE, location }
+    BEFE->>CBE: sosAction(CREATE, initiator)
+    CBE->>FSC: POST /trigger/sos/ CREATE (familyId, initiator, location)
+    FSC-->>CBE: triggerId ; responders alerted first
+    CBE-->>BEFE: { sosId, action:CREATE, alarmStatus:Active }
+    BEFE-->>App: 200
+    Note over FSC: 2-min responder window (Figma 03)
+    alt no responder acknowledges in 2 min
+      FSC->>FSC: escalatedToCircle = true (whole circle alerted)
+    end
+    Note over App,UCM: Live takeover poll
+    App->>BEFE: GET /sos?sosId=SOS901
+    BEFE->>CBE: getSos(sosId)
+    par enrich
+      CBE->>FSC: sos status/check(triggerId)
+      CBE->>DS: device/status/fetch(initiator)
+      CBE->>UCM: names(initiator, responders)
+    end
+    CBE-->>BEFE: SosInfo { location, batteryPercent, networkStrength, ringerMode, responders[], escalatedToCircle }
+    BEFE-->>App: 200
+</div>
+<h3>5.4 Sequence — responder acknowledge &amp; dissolve</h3>
+<div class="mermaid" id="mmd_4">
+sequenceDiagram
+    autonumber
+    participant App as Responder app
+    participant BEFE
+    participant FSC
+    App->>BEFE: POST /sos { action:ACKNOWLEDGE, sosId }
+    BEFE->>FSC: POST /trigger/sos/ ACKNOWLEDGE (triggerId, acknowledgedBy, ts)
+    FSC-->>BEFE: ok ; responder.status = Responding
+    BEFE-->>App: 200
+    Note over App,FSC: Sent by mistake — INITIATOR ONLY
+    App->>BEFE: POST /sos { action:DISSOLVE, sosId }
+    BEFE->>FSC: DELETE /trigger/sos/cancel (triggerId, initiator)
+    BEFE->>FSC: POST /alarm/sos/kill (sosAlarmId, Kill)
+    FSC-->>BEFE: alarmStatus = Inactive
+    BEFE-->>App: 200 (403 if caller ≠ initiator)
+</div>
+<h3>5.5 Fan-out — GET /sos live</h3>
+<div class="mermaid" id="mmd_5">
+flowchart LR
+    G[GET /sos familyId ?sosId] --> AGG[Aggregator  budget ~1.5s]
+    AGG --> F[FSC sos status/check]
+    AGG --> D[Device status/fetch]
+    AGG --> U[UCM names]
+    F --> C[Compose SosInfo]
+    D --> C
+    U --> C
+    C --> POL[Visibility: responder-only fields]
+    POL --> R[SosListApiResponse]
+</div>
+<h3>5.6 LLD — contract</h3>
+<p><strong><code>SosInfo</code>:</strong> <code>sosId</code>, <code>familyId</code>, <code>initiatorMsisdn</code>, <code>initiatorDisplayName</code>, <code>alarmStatus</code>(Active/Inactive), <code>acknowledgementStatus</code>(Acknowledged/UnAcknowledged), <code>resolutionStatus</code>(Resolved/UnResolved), <code>location</code>, <code>locationSource</code>(GPS/LBS/NONE), <code>batteryPercent</code>, <code>networkStrength</code>(STRONG/MODERATE/WEAK/NONE), <code>ringerMode</code>(NORMAL/VIBRATE/SILENT), <code>startedAt</code>, <code>escalatedToCircle</code>, <code>responders[]{msisdn,displayName,status(Alerted/Responding/Acknowledged),acknowledgedAt}</code>, <code>resolvedByMsisdn</code>, <code>resolvedAt</code>.</p>
+<p><strong><code>SosActionRequest</code>:</strong> <code>action</code>(req); <code>sosId</code>(all but CREATE); <code>location</code> [CREATE,LOCATION]; <code>capturedAt</code> [LOCATION]; <code>note</code> [CREATE,ACKNOWLEDGE,RESOLVE]. Actor MSISDN from token.
+<strong><code>SosActionData</code></strong> (response): <code>{ sosId, action, alarmStatus }</code>.</p>
+<p>Rules: countdown client-side; responders alerted first, whole circle after 2 min (<code>escalatedToCircle</code>); only initiator dissolves; auto-resolve 24 h.</p>
+<hr>
+<h2>6. Error handling (both journeys)</h2>
+<table>
+<thead>
+<tr>
+<th><code>code</code></th>
+<th><code>statusCode</code></th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SH-40001</code></td>
+<td>400</td>
+<td>missing/invalid param or <code>action</code> (bad enum, missing <code>checkinId</code>/<code>sosId</code> on non-CREATE, missing <code>location</code>)</td>
+</tr>
+<tr>
+<td><code>SH-40101</code></td>
+<td>401</td>
+<td>missing/invalid token</td>
+</tr>
+<tr>
+<td><code>SH-40301</code></td>
+<td>403</td>
+<td>not a member / not responder / <strong>not initiator (DISSOLVE)</strong></td>
+</tr>
+<tr>
+<td><code>SH-40401</code></td>
+<td>404</td>
+<td>circle / member / check-in / SOS not found</td>
+</tr>
+<tr>
+<td><code>SH-40901</code></td>
+<td>409</td>
+<td>stateful conflict — already responded, SOS already active, resolve-after-resolve</td>
+</tr>
+<tr>
+<td><code>SH-42901</code></td>
+<td>429</td>
+<td>per-MSISDN rate limit</td>
+</tr>
+<tr>
+<td><code>SH-50000</code></td>
+<td>500</td>
+<td>unexpected</td>
+</tr>
+<tr>
+<td><code>SH-50302</code></td>
+<td>502</td>
+<td>FSC state call failed (enrichment failures do <strong>not</strong> 502 — they null out)</td>
+</tr>
+<tr>
+<td><code>SH-50401</code></td>
+<td>504</td>
+<td>downstream timeout</td>
+</tr>
+</tbody>
+</table>
+<div class="mermaid" id="mmd_6">
+flowchart TD
+    R[Action / read] --> V{valid + authorized?}
+    V -- no --> E4[400 / 401 / 403]
+    V -- yes --> S{state allows action?}
+    S -- no --> E9[409 SH-40901]
+    S -- yes --> FSCc{FSC state call ok?}
+    FSCc -- timeout --> T[504]
+    FSCc -- fail --> B[502]
+    FSCc -- ok --> ENR{enrichment ok?}
+    ENR -- partial --> OKp[200 - null battery/signal/name]
+    ENR -- ok --> OK[200 SUCCESS]
+</div>
+<hr>
+<h2>7. Non-functional</h2>
+<ul>
+<li><strong>Countdown client-side</strong> — <code>POST /sos CREATE</code> only after cancel window lapses; BEFE never runs the timer.</li>
+<li><strong>Degrade, don't fail</strong> — Device Status/UCM are enrichment; on failure the screen renders with nulls, not a 5xx.</li>
+<li><strong>Latency budget</strong> — SOS live <code>GET /sos</code> fans out FSC + Device Status + UCM in parallel, ~1.5 s target; poll/refresh drives the live card.</li>
+<li><strong>Role scoping</strong> — <code>NEED_HELP</code> check-ins and SOS escalation respect the responder/role matrix; role re-derived from token.</li>
+<li><strong>Idempotency</strong> — RESPONSE/ACKNOWLEDGE/RESOLVE/DISSOLVE idempotent per actor+state; invalid transition → <code>409</code>.</li>
+<li><strong>Tracing</strong> — <code>X-Request-Id</code> propagated App → BEFE → Channel BE → FSC/Device/UCM; returned as <code>traceId</code>.</li>
+</ul>
+<hr>
+<h2>8. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Date</th>
+<th>Version</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>30 Nov 2026</td>
+<td>1.0</td>
+<td>Initial HLD &amp; LLD for Check-in &amp; SOS: flow, sequence, block diagrams; FSC v2.0 mapping; <strong>Device Status + UCM + History enrichment</strong> (battery/signal/ringer on SOS live, <code>deliveryHint</code>, names, recent tab); responder <code>Alerted</code> state; complete <code>{data,…}</code> contract (swagger v1.4)</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<p><em>Attachments: <code>befe-layer2-swagger.html</code> (Swagger UI), <code>befe-layer2-swagger.json</code> (Postman), <code>BEFE-Layer2-Confluence</code> (API contract). Pairs with BEFE Layer-1.</em></p>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
