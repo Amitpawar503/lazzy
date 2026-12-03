@@ -212,3 +212,86 @@ geeta-shorts/
 ```
 
 Everything here is free and runs locally. 🙏
+
+---
+
+# Character consistency (added after live testing)
+
+## The character bible — `content/characters.json`
+
+One file defines how every Mahabharata figure looks. A scene just names who is
+in it; the pipeline pastes that character's canonical description into the
+prompt **verbatim, every time**, so Krishna/Arjuna/Dhritarashtra look the same
+in every shloka and every video in the series.
+
+```json
+"scenes": [{
+  "id": 2,
+  "characters": ["dhritarashtra"],        ← who (looked up in the bible)
+  "shot": "dramatic close-up portrait",   ← framing
+  "action": "the blind king raises his face and speaks",
+  "setting": "shadowed palace hall, single shaft of golden light"
+}]
+```
+
+Characters resolve by id **or by Hindi/English alias** — `"सञ्जय"`, `"sanjaya"`
+and `"sanjay"` all find the same entry. An unknown name fails loudly rather than
+silently drawing a random person.
+
+The bible also holds the **global style block** (art style, palette, lighting,
+era) applied to every image, which is what keeps the whole series looking like
+one show. Add a new character once and every future video can use them.
+
+`seed_mode: character` makes scenes with the same cast share a seed, which helps
+faces stay stable.
+
+## ⚠️ The 77-token trap (a real bug this testing caught)
+
+SD1.5 and SDXL encode prompts with **CLIP, which hard-truncates at 77 tokens** and
+says nothing. Our composed prompts were 131–252 tokens, so the action, the
+setting **and the entire art style were being silently thrown away** — which is
+why early test images came out as photographs instead of devotional paintings.
+
+The pipeline now budgets tokens per engine:
+
+| Engine | Encoder | Window | What it gets |
+|---|---|---|---|
+| `flux-schnell` | T5 | ~512 | the **full** rich description |
+| `sdxl` / `sd15` | CLIP | **77** | a compact prompt built from `appearance_short` + `style.short`, trimmed to fit |
+
+Style is placed **first** so it always survives. Check any script with:
+
+```bash
+python steps/s4_images.py --prompts-only     # prints prompts + token counts
+```
+
+## What the live test actually showed
+
+I generated all 6 scenes of Gita 1.1 for real (SD1.5, CPU, 512×512, 25 steps,
+~2.4 min/image) and inspected the output. Honest results:
+
+**Working**
+- Pipeline runs end to end: 6 prompts → 6 images → 30s 1080×1920 Short.
+- Style lock works — all 6 share one coherent devotional-painting look.
+- Landscape/scenery scenes (Kurukshetra at dawn) came out genuinely usable.
+- Same-cast scenes sharing a seed produced visibly similar figures.
+
+**Not working on SD1.5** — these are model limits, not pipeline bugs:
+- **Two characters in one image fail.** "Dhritarashtra and Sanjaya" rendered as a
+  single merged person.
+- **Fine attributes ignored.** "milky white blind eyes" rendered as normal eyes —
+  Dhritarashtra never looked blind.
+- **Faces drift across different seeds.** The same character came out turbaned in
+  one scene and crowned in another.
+- **Crowd scenes failed.** The two armies became a decorative pattern.
+
+### Recommendation
+**Use `flux-schnell` on a GPU for real output.** It takes the full untruncated
+prompt, follows fine attributes far better, and handles multi-character scenes.
+SD1.5 is only a CPU smoke-test engine. Until then:
+
+- Prefer **one main character per scene**; cut a two-person moment into two shots.
+- Keep crowds as scenery ("vast army on the horizon"), not as named subjects.
+- For **true face-lock**, generate one good reference portrait per character and
+  reuse it with IP-Adapter or a small LoRA — prompt text alone cannot guarantee
+  an identical face across seeds in any model.

@@ -1,14 +1,21 @@
 """
-STEP 4 — Generate one image per scene.
+STEP 4 — Generate one image per scene, with CHARACTER CONSISTENCY.
 
-Engines (set images.engine in config.yaml):
-  • placeholder  — no download, draws a captioned gradient card. Use this to
-                   test the full video pipeline instantly.
-  • flux-schnell — FLUX.1-schnell (Apache-2.0, commercial use allowed). Best
-                   quality, 1–4 steps, needs PyTorch (GPU recommended).
-  • sdxl         — Stable Diffusion XL base (OpenRAIL++), a lighter fallback.
+Each scene names the characters in it; their canonical look is pulled from
+content/characters.json and injected into the prompt verbatim (see _prompt.py),
+so Krishna/Arjuna/Dhritarashtra look the SAME in every shloka and every video.
+Only setting / action / shot change between scenes.
 
-Output: scene_XX/image.png
+Engines (images.engine in config.yaml):
+  • placeholder  — no download, draws a captioned gradient card (pipeline test)
+  • flux-schnell — FLUX.1-schnell (Apache-2.0, commercial OK). Best quality. GPU.
+  • sdxl         — Stable Diffusion XL base (OpenRAIL++). Mid-weight.
+  • sd15         — Stable Diffusion 1.5 (OpenRAIL-M). Smallest, CPU-friendly.
+
+Flags:
+  --prompts-only   print the composed prompts and exit (no model, no download)
+
+Output: output/scene_XX/image.png
 """
 from __future__ import annotations
 import sys
@@ -16,41 +23,80 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _util import load_config, load_script, scene_dir, banner
+from _prompt import load_characters, compose, CLIP_BUDGET
 
-GEN_W, GEN_H = 1024, 1024  # base generation size; ffmpeg crops to each format
+
+def gen_size(cfg):
+    im = cfg.get("images", {})
+    return int(im.get("width", 1024)), int(im.get("height", 1024))
+
+
+def scene_seed(cfg, sc, composed):
+    """character mode -> same characters share a seed (faces stay consistent);
+    scene mode -> every scene gets its own seed (more variety, less consistency)."""
+    base = int(cfg["images"].get("seed", 42))
+    mode = cfg["images"].get("seed_mode", "character")
+    if mode == "character" and composed["seed_offset"]:
+        return base + composed["seed_offset"]
+    return base + int(sc.get("id", 0))
+
+
+def build_all(cfg, scenes, engine=None):
+    """FLUX uses a T5 encoder (~512 tokens) so it gets the full description.
+    SD1.5/SDXL use CLIP, which hard-truncates at 77 tokens, so they get a
+    compact prompt that actually fits instead of being silently chopped."""
+    bible = load_characters()
+    engine = engine or cfg["images"].get("engine", "placeholder")
+    budget = None if engine == "flux-schnell" else CLIP_BUDGET
+    out = []
+    for sc in scenes:
+        c = compose(sc, bible, cfg["images"].get("style_suffix", ""), budget=budget)
+        if c["missing"]:
+            sys.exit(f"Scene {sc.get('id')}: unknown character(s) {c['missing']}. "
+                     f"Add them to content/characters.json.")
+        c["seed"] = scene_seed(cfg, sc, c)
+        c["scene"] = sc
+        out.append(c)
+    return out
 
 
 # ─────────────────────────── placeholder (no models) ─────────────────────────
-def gen_placeholder(cfg, scenes):
+def gen_placeholder(cfg, composed):
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
+    W, H = gen_size(cfg)
     palettes = [((18, 24, 64), (120, 72, 20)), ((40, 10, 50), (200, 140, 30)),
                 ((10, 40, 40), (180, 120, 40)), ((30, 20, 60), (210, 90, 40))]
     try:
-        font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 46)
-        font_sm = ImageFont.truetype("DejaVuSans.ttf", 30)
+        f_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 40)
+        f_sm = ImageFont.truetype("DejaVuSans.ttf", 24)
     except Exception:
-        font_big = ImageFont.load_default()
-        font_sm = font_big
-    for i, sc in enumerate(scenes):
+        f_big = f_sm = ImageFont.load_default()
+    for i, c in enumerate(composed):
+        sc = c["scene"]
         top, bot = palettes[i % len(palettes)]
-        t = np.linspace(0.0, 1.0, GEN_H)[:, None]            # vertical gradient
-        top_a = np.array(top, dtype=float)
-        bot_a = np.array(bot, dtype=float)
-        row = top_a[None, :] + (bot_a - top_a)[None, :] * t  # (H,3)
-        arr = np.repeat(row[:, None, :], GEN_W, axis=1).astype("uint8")
+        t = np.linspace(0.0, 1.0, H)[:, None]
+        row = np.array(top, float)[None, :] + (np.array(bot, float) - np.array(top, float))[None, :] * t
+        arr = np.repeat(row[:, None, :], W, axis=1).astype("uint8")
         img = Image.fromarray(arr, "RGB")
         d = ImageDraw.Draw(img)
-        ref = sc.get("verse_ref", f"Scene {sc['id']}")
-        d.text((60, 80), f"॥ {ref} ॥", font=font_big, fill=(255, 230, 160))
-        prompt = (sc.get("image_prompt") or sc.get("translation") or "")[:120]
-        d.text((60, GEN_H - 160), prompt, font=font_sm, fill=(235, 235, 235))
+        d.text((50, 60), f"Scene {sc['id']} — {sc.get('verse_ref','')}", font=f_big,
+               fill=(255, 230, 160))
+        d.text((50, 120), "characters: " + (", ".join(c["characters"]) or "(scenery)"),
+               font=f_sm, fill=(255, 210, 140))
+        words, line, y = c["prompt"].split(), "", H - 420
+        for w in words[:70]:
+            if len(line) + len(w) > 58:
+                d.text((50, y), line, font=f_sm, fill=(230, 230, 230)); y += 30; line = ""
+            line += w + " "
+        if line:
+            d.text((50, y), line, font=f_sm, fill=(230, 230, 230))
         out = scene_dir(cfg, sc["id"]) / "image.png"
         img.save(out)
-        print(f"  scene {sc['id']}: placeholder → {out.name}")
+        print(f"  scene {sc['id']}: placeholder → {out}")
 
 
-# ─────────────────────────── diffusers (FLUX / SDXL) ─────────────────────────
+# ─────────────────────────── diffusers (FLUX / SDXL / SD1.5) ─────────────────
 def pick_device(cfg):
     dev = cfg["images"].get("device", "auto")
     if dev != "auto":
@@ -66,75 +112,85 @@ def pick_device(cfg):
     return "cpu"
 
 
-def build_prompt(cfg, sc):
-    base = sc.get("image_prompt") or sc.get("translation") or sc.get("verse_ref", "")
-    suffix = " ".join((cfg["images"].get("style_suffix") or "").split())
-    return f"{base}, {suffix}" if suffix else base
-
-
-def gen_diffusers(cfg, scenes, engine):
+def gen_diffusers(cfg, composed, engine):
     import torch
     device = pick_device(cfg)
     dtype = torch.float16 if device in ("cuda", "mps") else torch.float32
-    low_vram = bool(cfg["images"].get("low_vram", True))
     steps = int(cfg["images"]["steps"])
     guidance = float(cfg["images"]["guidance"])
-    seed = int(cfg["images"].get("seed", 42))
-    neg = " ".join((cfg["images"].get("negative_prompt") or "").split())
+    W, H = gen_size(cfg)
+    print(f"  engine={engine} device={device} dtype={dtype} size={W}x{H}")
 
-    print(f"  engine={engine} device={device} dtype={dtype} low_vram={low_vram}")
     if engine == "flux-schnell":
         from diffusers import FluxPipeline
-        pipe = FluxPipeline.from_pretrained(cfg["images"]["flux_model"],
-                                            torch_dtype=dtype)
-    else:  # sdxl
+        pipe = FluxPipeline.from_pretrained(cfg["images"]["flux_model"], torch_dtype=dtype)
+    elif engine == "sdxl":
         from diffusers import StableDiffusionXLPipeline
         pipe = StableDiffusionXLPipeline.from_pretrained(
-            cfg["images"]["sdxl_model"], torch_dtype=dtype,
-            use_safetensors=True)
+            cfg["images"]["sdxl_model"], torch_dtype=dtype, use_safetensors=True)
         if steps < 20:
-            steps, guidance = 28, 6.0  # SDXL needs more steps than schnell
+            steps, guidance = 28, 6.0
+    else:  # sd15
+        from diffusers import StableDiffusionPipeline
+        pipe = StableDiffusionPipeline.from_pretrained(
+            cfg["images"].get("sd15_model", "stable-diffusion-v1-5/stable-diffusion-v1-5"),
+            torch_dtype=dtype, safety_checker=None, requires_safety_checker=False)
+        if steps < 15:
+            steps, guidance = 25, 7.5
 
-    if low_vram and device == "cuda":
+    if cfg["images"].get("low_vram", True) and device == "cuda":
         pipe.enable_model_cpu_offload()
     else:
         pipe = pipe.to(device)
+    try:
+        pipe.set_progress_bar_config(disable=True)
+    except Exception:
+        pass
 
-    for sc in scenes:
-        prompt = build_prompt(cfg, sc)
-        gen = torch.Generator(device="cpu").manual_seed(seed + int(sc["id"]))
-        print(f"  scene {sc['id']}: generating…  \"{prompt[:70]}…\"")
-        kw = dict(prompt=prompt, width=GEN_W, height=GEN_H,
-                  num_inference_steps=steps, generator=gen)
-        if engine == "flux-schnell":
-            kw["guidance_scale"] = guidance
-        else:
-            kw["guidance_scale"] = guidance
-            kw["negative_prompt"] = neg
+    for c in composed:
+        sc = c["scene"]
+        gen = torch.Generator(device="cpu").manual_seed(int(c["seed"]))
+        print(f"  scene {sc['id']}: chars={c['characters'] or '(scenery)'} "
+              f"seed={c['seed']} tokens={c['tokens']}")
+        kw = dict(prompt=c["prompt"], width=W, height=H,
+                  num_inference_steps=steps, guidance_scale=guidance, generator=gen)
+        if engine != "flux-schnell":
+            kw["negative_prompt"] = c["negative"]
         image = pipe(**kw).images[0]
         out = scene_dir(cfg, sc["id"]) / "image.png"
         image.save(out)
-        print(f"    → {out.name}")
+        print(f"    → {out}")
 
 
 def main():
     cfg = load_config()
     scenes = load_script(cfg)["scenes"]
     engine = cfg["images"]["engine"]
+    composed = build_all(cfg, scenes, engine)
+
+    if "--prompts-only" in sys.argv:
+        for c in composed:
+            sc = c["scene"]
+            print(f"\n=== scene {sc['id']} [{sc.get('verse_ref','')}] "
+                  f"seed={c['seed']} tokens={c['tokens']}"
+                  f"{'/77' if c['compact'] else ' (full)'} "
+                  f"chars={c['characters'] or '(scenery)'}")
+            print(c["prompt"])
+        print(f"\n({len(composed)} prompts composed; no images generated)")
+        return
+
     if engine == "placeholder":
-        gen_placeholder(cfg, scenes)
-    elif engine in ("flux-schnell", "sdxl"):
+        gen_placeholder(cfg, composed)
+    elif engine in ("flux-schnell", "sdxl", "sd15"):
         try:
             import torch  # noqa
         except ImportError:
-            sys.exit("PyTorch not installed. Install it for your platform from "
-                     "https://pytorch.org/get-started/locally/ then "
-                     "`pip install -r requirements.txt`.\n"
-                     "Tip: set images.engine: placeholder to test without models.")
-        gen_diffusers(cfg, scenes, engine)
+            sys.exit("PyTorch not installed — see https://pytorch.org, or use "
+                     "images.engine: placeholder to test without models.")
+        gen_diffusers(cfg, composed, engine)
     else:
         sys.exit(f"Unknown images.engine: {engine}")
-    print(f"✓ images ready for {len(scenes)} scene(s)")
+    print(f"✓ images ready for {len(composed)} scene(s)")
 
 
 if __name__ == "__main__":

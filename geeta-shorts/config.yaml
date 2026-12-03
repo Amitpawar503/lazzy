@@ -6,7 +6,7 @@
 project:
   name: "geeta-shorts"
   # Input script describing each scene (verse, narration, image prompt, audio).
-  script: "content/script.json"
+  script: "content/script_gita_1_1.json"
   # Where all generated files go.
   work_dir: "output"
 
@@ -72,23 +72,27 @@ transcribe:
 
 # ── Image generation ──────────────────────────────────────────────────────────
 images:
-  # "flux-schnell" (Apache-2.0, commercial OK)  |  "sdxl"  |  "placeholder"
-  # Use "placeholder" first to test the whole video pipeline WITHOUT downloading
-  # multi-GB models — it draws a captioned gradient card per scene.
+  # "flux-schnell" (Apache-2.0, commercial OK) | "sdxl" | "sd15" | "placeholder"
+  # Use "placeholder" to test the pipeline WITHOUT downloading multi-GB models.
+  # "sd15" is the smallest/most CPU-friendly real model.
   engine: "placeholder"
   flux_model: "black-forest-labs/FLUX.1-schnell"
   sdxl_model: "stabilityai/stable-diffusion-xl-base-1.0"
+  sd15_model: "stable-diffusion-v1-5/stable-diffusion-v1-5"
   device: "auto"            # auto / cpu / cuda / mps (Apple Silicon)
-  low_vram: true            # enable model CPU offload (for <16GB VRAM)
-  steps: 4                  # FLUX-schnell needs only 1–4; SDXL use ~25–30
-  guidance: 0.0             # FLUX-schnell uses 0.0; SDXL use ~5–7
+  low_vram: true            # CPU offload for GPUs under ~16GB VRAM
+  width: 1024
+  height: 1024
+  steps: 4                  # FLUX-schnell 1-4; SDXL ~28; SD1.5 ~25 (auto-raised)
+  guidance: 0.0             # FLUX-schnell 0.0; SDXL ~6; SD1.5 ~7.5 (auto-raised)
   seed: 42
-  # A global style appended to every scene prompt for a consistent look.
-  style_suffix: >-
-    cinematic spiritual digital painting, divine golden light, ancient India,
-    highly detailed, 8k, dramatic lighting, devotional art
-  negative_prompt: >-
-    text, watermark, logo, signature, blurry, low quality, deformed, extra limbs
+  # CHARACTER CONSISTENCY: "character" = scenes with the same cast share a seed,
+  # so faces stay stable across shlokas. "scene" =every scene gets its own seed.
+  seed_mode: "character"
+  # Leave empty to use the style block in content/characters.json (recommended,
+  # so every video in the series shares one look). Set to override it.
+  style_suffix: ""
+
 
 # ── Local LLM (optional, for story/scene expansion only — NOT the verses) ─────
 llm:

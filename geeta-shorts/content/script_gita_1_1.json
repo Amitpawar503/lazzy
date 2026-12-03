@@ -1,0 +1,71 @@
+{
+  "title": "श्रीमद्भगवद्गीता — अध्याय 1, श्लोक 1",
+  "description": "Dhritarashtra asks Sanjaya what happened at Kurukshetra.",
+  "language": "hi",
+  "scenes": [
+    {
+      "id": 1,
+      "verse_ref": "अध्याय 1, श्लोक 1",
+      "narration": "अध्याय 1, श्लोक 1। इस श्लोक में धृतराष्ट्र सञ्जय से कुरुक्षेत्र के युद्ध के बारे में पूछते हैं।",
+      "characters": ["dhritarashtra", "sanjaya"],
+      "shot": "cinematic medium two-shot",
+      "action": "the blind old king sits on his throne leaning forward in anxious anticipation while his narrator stands respectfully beside him",
+      "setting": "dim torchlit royal palace chamber of Hastinapura, massive carved stone pillars, hanging oil lamps, heavy drapes",
+      "audio": ""
+    },
+    {
+      "id": 2,
+      "verse_ref": "1.1a",
+      "sanskrit": "धृतराष्ट्र उवाच |",
+      "narration": "धृतराष्ट्र उवाच।",
+      "characters": ["dhritarashtra"],
+      "shot": "dramatic close-up portrait",
+      "action": "the blind king raises his face and speaks, lips parted in a question, hand tightening on his staff",
+      "setting": "shadowed palace hall, single shaft of golden light falling across his face",
+      "audio": ""
+    },
+    {
+      "id": 3,
+      "verse_ref": "1.1b",
+      "sanskrit": "धर्मक्षेत्रे कुरुक्षेत्रे",
+      "narration": "धर्मक्षेत्रे कुरुक्षेत्रे",
+      "characters": [],
+      "shot": "epic sweeping wide landscape shot",
+      "action": "dawn breaks over the vast sacred battlefield, mist rising from the open plain",
+      "setting": "the holy field of Kurukshetra at sunrise, endless flat plain, distant hills, sacred banners, golden light piercing low clouds",
+      "audio": ""
+    },
+    {
+      "id": 4,
+      "verse_ref": "1.1c",
+      "sanskrit": "समवेता युयुत्सवः |",
+      "narration": "समवेता युयुत्सवः।",
+      "characters": ["kaurava_army", "pandava_army"],
+      "shot": "epic ultra-wide aerial shot",
+      "action": "two colossal armies stand assembled facing each other across the plain, eager for battle, conches raised",
+      "setting": "Kurukshetra battlefield at dawn, dust rising, war elephants and chariots in vast ranks, banners filling the horizon",
+      "audio": ""
+    },
+    {
+      "id": 5,
+      "verse_ref": "1.1d",
+      "sanskrit": "मामकाः पाण्डवाश्चैव किमकुर्वत सञ्जय ||1||",
+      "narration": "मामकाः पाण्डवाश्चैव किमकुर्वत सञ्जय।",
+      "characters": ["sanjaya"],
+      "shot": "mystical medium shot",
+      "action": "the narrator closes his eyes, receiving divine vision of the distant battlefield, faint glowing imagery swirling around him",
+      "setting": "palace chamber dissolving into visions of the battlefield, ethereal golden light, swirling mist",
+      "audio": ""
+    },
+    {
+      "id": 6,
+      "verse_ref": "अर्थ एवं सारांश",
+      "narration": "इसका अर्थ है—धृतराष्ट्र ने सञ्जय से पूछा कि कुरुक्षेत्र में धर्म के क्षेत्र में जब मामके और पांडव एकत्र हुए थे तो उन्होंने क्या किया? सारांश यह है कि यह प्रश्न युद्ध के पहले की स्थिति के बारे में है।",
+      "characters": ["dhritarashtra", "sanjaya"],
+      "shot": "intimate medium shot",
+      "action": "the narrator begins to speak and recount the events while the blind king listens intently, head tilted",
+      "setting": "royal palace chamber, warm lamplight, deep shadows, sense of looming fate",
+      "audio": ""
+    }
+  ]
+}

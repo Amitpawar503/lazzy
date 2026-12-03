@@ -1,0 +1,181 @@
+{
+  "_comment": "CHARACTER BIBLE — the single source of truth for how every Mahabharata figure looks. These descriptions are injected verbatim into every image prompt the character appears in, so the SAME character looks the SAME across every shloka and every video. Edit once here; all videos follow.",
+  "style": {
+    "art_style": "cinematic Indian classical devotional painting, semi-realistic digital art, rich oil-painting texture",
+    "palette": "deep saffron, turmeric gold, indigo blue, crimson, bronze",
+    "lighting": "warm divine golden rim light, volumetric god rays, dramatic chiaroscuro",
+    "era": "ancient Bharat, Dvapara Yuga, Vedic period, authentic Indian attire and architecture",
+    "quality": "highly detailed, intricate ornamentation, 8k, masterpiece, sharp focus",
+    "negative": "text, letters, watermark, signature, logo, modern clothing, wristwatch, glasses, blurry, lowres, deformed hands, extra fingers, extra limbs, duplicate faces, mutated, ugly, cartoon, anime, 3d render, photorealistic photograph",
+    "short": "Indian classical devotional painting, oil painting texture, saffron gold indigo palette, divine golden light, ancient India, highly detailed",
+    "negative_short": "text, watermark, photo, modern clothing, blurry, deformed hands, extra fingers, ugly, cartoon"
+  },
+  "characters": {
+    "dhritarashtra": {
+      "name_en": "Dhritarashtra",
+      "name_hi": "धृतराष्ट्र",
+      "aliases": [
+        "धृतराष्ट्र",
+        "dhritarashtra",
+        "dhrtarastra",
+        "blind king"
+      ],
+      "seed_offset": 101,
+      "appearance": "Dhritarashtra, elderly blind king of Hastinapura, pale clouded sightless eyes, long flowing white beard and white hair, heavy golden crown with rubies, deep maroon and gold royal robes, broad aged shoulders, lined weary face, seated posture, gripping an ornate staff",
+      "appearance_short": "elderly blind king, milky white blind eyes, long white beard, heavy gold crown, maroon royal robes"
+    },
+    "sanjaya": {
+      "name_en": "Sanjaya",
+      "name_hi": "सञ्जय",
+      "aliases": [
+        "सञ्जय",
+        "संजय",
+        "sanjaya",
+        "sanjay"
+      ],
+      "seed_offset": 102,
+      "appearance": "Sanjaya, middle-aged royal charioteer and narrator, calm wise face, neat short black beard, simple cream and saffron cotton robes, single gold armband, sacred thread across chest, serene knowing eyes with faint divine glow",
+      "appearance_short": "middle-aged narrator sage, short black beard, cream and saffron robes, sacred thread, calm eyes"
+    },
+    "krishna": {
+      "name_en": "Krishna",
+      "name_hi": "श्रीकृष्ण",
+      "aliases": [
+        "कृष्ण",
+        "श्रीकृष्ण",
+        "krishna",
+        "keshava",
+        "madhava",
+        "govinda"
+      ],
+      "seed_offset": 103,
+      "appearance": "Lord Krishna, divine youthful figure with luminous deep blue skin, gentle serene smile, large lotus eyes, peacock feather in golden crown, bright yellow silk dhoti, vaijayanti flower garland, gold ornaments, holding chariot reins, radiant halo",
+      "appearance_short": "blue-skinned divine youth, peacock feather crown, yellow silk dhoti, flower garland, serene smile"
+    },
+    "arjuna": {
+      "name_en": "Arjuna",
+      "name_hi": "अर्जुन",
+      "aliases": [
+        "अर्जुन",
+        "arjuna",
+        "partha",
+        "dhananjaya"
+      ],
+      "seed_offset": 104,
+      "appearance": "Arjuna, noble young warrior prince, athletic build, fair bronze skin, clean-shaven determined face, long black hair tied in a warrior knot, silver and gold armor over white dhoti, quiver of arrows, the great bow Gandiva, expressive troubled eyes",
+      "appearance_short": "young warrior prince, bronze skin, hair in warrior knot, silver gold armor, great bow and quiver"
+    },
+    "duryodhana": {
+      "name_en": "Duryodhana",
+      "name_hi": "दुर्योधन",
+      "aliases": [
+        "दुर्योधन",
+        "duryodhana"
+      ],
+      "seed_offset": 105,
+      "appearance": "Duryodhana, powerfully built Kaurava prince, proud arrogant expression, thick black moustache, dark crimson and black armor with gold trim, heavy ornate mace, broad chest, intense commanding glare",
+      "appearance_short": "muscular proud prince, thick black moustache, dark crimson and black armor, heavy mace"
+    },
+    "bhishma": {
+      "name_en": "Bhishma",
+      "name_hi": "भीष्म",
+      "aliases": [
+        "भीष्म",
+        "bhishma",
+        "pitamah",
+        "grandsire"
+      ],
+      "seed_offset": 106,
+      "appearance": "Bhishma Pitamaha, aged majestic grandsire warrior, long silver-white hair and flowing white beard, tall upright noble bearing, polished silver armor with gold filigree, white silk garments, bow in hand, calm resolute face",
+      "appearance_short": "aged grandsire warrior, long white hair and beard, silver armor, white silk, bow"
+    },
+    "drona": {
+      "name_en": "Dronacharya",
+      "name_hi": "द्रोणाचार्य",
+      "aliases": [
+        "द्रोण",
+        "द्रोणाचार्य",
+        "drona",
+        "dronacharya"
+      ],
+      "seed_offset": 107,
+      "appearance": "Dronacharya, elderly brahmin warrior-preceptor, grey hair tied in a topknot, long grey beard, sacred thread, saffron robes beneath light armor, bow in hand, stern scholarly face",
+      "appearance_short": "elderly brahmin warrior, grey topknot and beard, sacred thread, saffron robes, bow"
+    },
+    "karna": {
+      "name_en": "Karna",
+      "name_hi": "कर्ण",
+      "aliases": [
+        "कर्ण",
+        "karna",
+        "radheya"
+      ],
+      "seed_offset": 108,
+      "appearance": "Karna, majestic warrior with golden glowing skin, natural golden armor fused to his chest, golden earrings, noble sorrowful handsome face, short black beard, crimson garments, great bow, radiant sun-like aura",
+      "appearance_short": "golden-skinned warrior, golden chest armor, gold earrings, crimson garments, radiant sun aura"
+    },
+    "yudhishthira": {
+      "name_en": "Yudhishthira",
+      "name_hi": "युधिष्ठिर",
+      "aliases": [
+        "युधिष्ठिर",
+        "yudhishthira",
+        "dharmaraja"
+      ],
+      "seed_offset": 109,
+      "appearance": "Yudhishthira, eldest Pandava, calm righteous face, trimmed black beard, serene dignified eyes, white and gold garments, simple golden crown, spear in hand, aura of quiet moral authority",
+      "appearance_short": "eldest Pandava, trimmed black beard, white and gold garments, simple gold crown, calm face"
+    },
+    "bhima": {
+      "name_en": "Bhima",
+      "name_hi": "भीम",
+      "aliases": [
+        "भीम",
+        "bhima",
+        "bheem",
+        "vrikodara"
+      ],
+      "seed_offset": 110,
+      "appearance": "Bhima, enormous powerfully muscular Pandava warrior, towering build, thick black beard and long hair, dark blue and gold garments, massive iron mace over shoulder, fierce fearless expression",
+      "appearance_short": "giant muscular warrior, thick black beard, dark blue and gold garments, massive iron mace"
+    },
+    "gandhari": {
+      "name_en": "Gandhari",
+      "name_hi": "गान्धारी",
+      "aliases": [
+        "गांधारी",
+        "गान्धारी",
+        "gandhari"
+      ],
+      "seed_offset": 111,
+      "appearance": "Queen Gandhari, dignified royal woman with a silk cloth bound over her eyes as a vow, elegant deep green and gold sari, gold jewellery, long dark braided hair, composed sorrowful bearing",
+      "appearance_short": "queen with silk cloth bound over her eyes, green and gold sari, gold jewellery, braided hair"
+    },
+    "kaurava_army": {
+      "name_en": "Kaurava army",
+      "name_hi": "कौरव सेना",
+      "aliases": [
+        "कौरव",
+        "मामकाः",
+        "kaurava",
+        "kauravas"
+      ],
+      "seed_offset": 120,
+      "appearance": "the vast Kaurava army, countless soldiers in dark crimson and black banners, war elephants in heavy armor, chariots and cavalry in disciplined ranks, forest of raised spears, dust clouds",
+      "appearance_short": "vast army, dark crimson and black banners, armored war elephants, chariots, forest of spears"
+    },
+    "pandava_army": {
+      "name_en": "Pandava army",
+      "name_hi": "पाण्डव सेना",
+      "aliases": [
+        "पाण्डव",
+        "पांडव",
+        "pandava",
+        "pandavas"
+      ],
+      "seed_offset": 121,
+      "appearance": "the Pandava army, soldiers under white and blue banners, armored war elephants, ranks of chariots and cavalry, raised bows and conch shells, battle standards fluttering",
+      "appearance_short": "army under white and blue banners, war elephants, chariots, raised bows, conch shells"
+    }
+  }
+}
