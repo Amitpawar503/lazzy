@@ -110,13 +110,26 @@ images:
 ```
 | provider | cost | get a key |
 |---|---|---|
+| `cloudflare` ⭐ | **free daily allowance**, FLUX-1-schnell, **~2s per image** — the best free option, verified working | dash.cloudflare.com → AI → Workers AI (needs `CF_API_TOKEN` + `CF_ACCOUNT_ID`) |
 | `together` | **FLUX.1-schnell-Free** endpoint, genuinely free, rate-limited | api.together.ai |
 | `nvidia` | free credits, hosts FLUX.1 | build.nvidia.com |
 | `hf` | free monthly allowance | huggingface.co/settings/tokens — **tick "Make calls to Inference Providers"** or you get 403 |
 | `pollinations` | free, **no key at all** | nothing to do |
 
-⚠️ Remote providers can't use IP-Adapter, so lean on Layers 1–2, or generate
-portraits remotely and do final scenes locally.
+**Measured:** all 6 scenes of Gita 1.1 generated through Cloudflare in **15 s**
+total, at 1024x1024 FLUX quality. The same 6 took **864 s** on a local CPU with
+SD1.5 and looked far worse. Cloudflare is the recommended starting point.
+
+⚠️ Two limits on remote providers:
+- They can't use IP-Adapter, so the hard face lock is local-only.
+- Cloudflare's FLUX endpoint accepts **only `prompt` and `steps`** — `width`,
+  `height` and `seed` are rejected (HTTP 400) and output is a fixed 1024x1024,
+  which step 5 crops to 9:16 anyway. With no seed, consistency there rests on
+  the bible text alone.
+
+**Best of both:** generate with Cloudflare while writing and reviewing scripts
+(seconds per iteration), then re-run the hero shots locally with
+`provider: local`, `engine: flux-schnell`, `ip_adapter: true` for a locked face.
 
 ### Route C — free cloud GPU (best of both) ⭐
 Google Colab or Kaggle give free GPU hours. You get FLUX **and** IP-Adapter.

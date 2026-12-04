@@ -78,8 +78,9 @@ images:
   # WHERE to generate: local | nvidia | together | hf | pollinations
   # Remote providers need a key in .env (see .env.example). "local" is free
   # forever and is the only one that supports IP-Adapter character lock.
-  provider: "local"
+  provider: "cloudflare"
   engine: "placeholder"
+  cf_model: "@cf/black-forest-labs/flux-1-schnell"
   nvidia_model: "black-forest-labs/flux.1-schnell"
   together_model: "black-forest-labs/FLUX.1-schnell-Free"
   hf_model: "black-forest-labs/FLUX.1-schnell"

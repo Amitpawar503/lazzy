@@ -44,13 +44,22 @@ def scene_seed(cfg, sc, composed):
     return base + int(sc.get("id", 0))
 
 
+# Remote providers that serve FLUX (T5 encoder, ~512-token window).
+FLUX_PROVIDERS = {"cloudflare", "together", "hf", "nvidia", "pollinations"}
+
+
 def build_all(cfg, scenes, engine=None):
     """FLUX uses a T5 encoder (~512 tokens) so it gets the full description.
     SD1.5/SDXL use CLIP, which hard-truncates at 77 tokens, so they get a
-    compact prompt that actually fits instead of being silently chopped."""
+    compact prompt that actually fits instead of being silently chopped.
+    The budget follows the PROVIDER too: a remote FLUX endpoint takes the full
+    text even when images.engine still names a local SD model."""
     bible = load_characters()
     engine = engine or cfg["images"].get("engine", "placeholder")
-    budget = None if engine == "flux-schnell" else CLIP_BUDGET
+    provider = cfg["images"].get("provider", "local")
+    is_flux = engine == "flux-schnell" or (
+        provider != "local" and provider in FLUX_PROVIDERS)
+    budget = None if is_flux else CLIP_BUDGET
     out = []
     for sc in scenes:
         c = compose(sc, bible, cfg["images"].get("style_suffix", ""), budget=budget)

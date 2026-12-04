@@ -12,6 +12,9 @@ Set `images.provider` in config.yaml:
   hf            Hugging Face Inference Providers — free monthly allowance.
                 The token MUST have the "Make calls to Inference Providers"
                 permission or you get 403.
+  cloudflare    Cloudflare Workers AI — FREE daily allowance, hosts
+                FLUX-1-schnell, ~2s per 1024x1024 image. Best free option.
+                Needs CF_API_TOKEN and CF_ACCOUNT_ID in .env.
   pollinations  Keyless, free, no signup. Lowest quality bar but zero setup.
 
 Keys are read from the gitignored .env (never hard-code them).
@@ -129,6 +132,33 @@ def gen_hf(cfg, prompt, negative, W, H, seed, out: Path, ref=None):
     return _png(r.content, out)
 
 
+def gen_cloudflare(cfg, prompt, negative, W, H, seed, out: Path, ref=None):
+    """Cloudflare Workers AI. Free daily allowance, FLUX-1-schnell, very fast.
+    Note: this endpoint takes no reference image, so character consistency
+    rests on the bible text + seed (FLUX follows text far better than SD)."""
+    token = _need("CF_API_TOKEN")
+    acct = _need("CF_ACCOUNT_ID")
+    model = cfg["images"].get("cf_model", "@cf/black-forest-labs/flux-1-schnell")
+    # This endpoint accepts ONLY prompt + steps. width/height/seed are
+    # rejected with HTTP 400, and output is a fixed 1024x1024 (step 5 crops
+    # it to 9:16 or 16:9 anyway). No seed means consistency here comes purely
+    # from the character bible text -- FLUX follows text well, but for a hard
+    # face lock use provider "local" with ip_adapter.
+    payload = {"prompt": prompt,
+               "steps": min(int(cfg["images"].get("steps", 4)), 8)}
+    r = _post(
+        f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{model}",
+        payload, {"Authorization": f"Bearer {token}"},
+        timeout=int(cfg["images"].get("timeout", 300)))
+    d = r.json()
+    if not d.get("success"):
+        raise RuntimeError(f"cloudflare: {str(d.get('errors'))[:300]}")
+    b64 = (d.get("result") or {}).get("image")
+    if not b64:
+        raise RuntimeError(f"cloudflare: no image in result {list(d.get('result') or {})}")
+    return _png(base64.b64decode(b64), out)
+
+
 def gen_pollinations(cfg, prompt, negative, W, H, seed, out: Path, ref=None):
     """Keyless and free — good for a quick look, no signup at all."""
     import requests
@@ -144,6 +174,7 @@ def gen_pollinations(cfg, prompt, negative, W, H, seed, out: Path, ref=None):
 
 
 REMOTE = {
+    "cloudflare": gen_cloudflare,
     "nvidia": gen_nvidia,
     "together": gen_together,
     "hf": gen_hf,
