@@ -1,7 +1,7 @@
 # Family Safety — BEFE Layer-1 API Specification
 
-> **Space:** Family Safety · **Status:** Draft for review · **Owner:** Channel / BEFE · **Last updated:** 26 Nov 2026
-> **Related:** FSC v2.0 swagger (`/fsc`) · Whalebone API-flow HLD · End-to-End API-flow HLD · Device-Info Requirements
+> **Space:** Family Safety · **Status:** Draft for review · **Owner:** Channel / BEFE · **Last updated:** 4 Dec 2026 · **Swagger:** BEFE Layer-1 v1.3
+> **Related:** FSC v2.0 swagger (`/fsc`) · BEFE Check-in / SOS contracts (Layer-2) · **BEFE Device Safety & Parental Control contract (Layer-3)** · Whalebone API-flow HLD · End-to-End API-flow HLD · Device-Info Requirements
 
 ## 1. Overview
 
@@ -94,15 +94,21 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
 
 | Field | Type | Notes |
 |---|---|---|
-| `member` | Member | the same shared `Member` object as on `/home` (identity + `deviceStatus` inside) |
+| `member` | Member | the same shared `Member` object as on `/home` (identity + `deviceStatus` inside + `protectionSummary`) |
 | `services[]` | ServiceStatus | per-service availability/health — **source pending** |
 | `latestCheckIn` | CheckInEntry | FSC check-in — **source pending** |
-| `deviceSafety` | object | `{ status, protections[] }` (if advanced; Whalebone) — **source pending** |
-| `parentalControl` | object | `{ activated, screenTimeDailyMinutes }` (if advanced) — **source pending** |
+| `protection` | MemberProtection | **v1.3** — full Whalebone protection detail: `statusSource`, `statusAsOf`, `deviceProvisioned`, `billable`, `services[]` → `features[]` |
 
-> **Removed from this response:** `checkInHistory`, `deviceDetail`/`MemberInfo` split, `safetyReportUrl`, `activeAlert` at top level (alert now rides inside `Member.activeAlert`). `deviceStatus` is **inside** `member`, not a separate object.
+**`MemberProtection.services[]`** (`ProtectionService`): `service` (`DEVICE_SAFETY` \| `PARENTAL_CONTROL` \| `AD_BLOCKING`), `status` (`ENABLED` \| `DISABLED`, from the device's Whalebone tags), `features[]`.
+**`features[]`** (`ProtectionFeature`): `feature` (`DANGEROUS_DOMAINS` \| `SCAM_LINKS` \| `CONTENT_FILTER` \| `APPLICATION_BLOCKING` \| `AD_BLOCKING`), `status` (`ACTIVE` \| `BLOCKED` \| `NOT_CONFIGURED` \| `DISABLED` \| `UNKNOWN`), `inactivityReason`.
+
+> **Removed from this response:** `checkInHistory`, `deviceDetail`/`MemberInfo` split, `safetyReportUrl`, `activeAlert` at top level (alert now rides inside `Member.activeAlert`). `deviceStatus` is **inside** `member`, not a separate object. **v1.3 also removes** the placeholder `deviceSafety {status, protections[]}` and `parentalControl {activated, screenTimeDailyMinutes}` — both are superseded by `protection`.
 >
-> **Source note:** `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` have **no confirmed downstream reference yet** — kept in the contract as placeholders pending FSC / Whalebone mapping.
+> **Source note:** `services` and `latestCheckIn` remain **source-pending**. `protection` is now **bound** — source is the Whalebone Summary API `GET /management/subscriptions/{familyId}/devices/protection-status`. While that API is in development, Channel BE derives on/off from device tags and returns `statusSource: DERIVED_FROM_TAGS` with every feature `status: UNKNOWN`.
+>
+> ⚠️ **The app must render `UNKNOWN` as "status unavailable", never as "off"** — showing it as off would tell a parent their child is unprotected when they may well be protected.
+>
+> **Layer-1 stays read-only.** Every protection *write* (service toggles, content filter, app blocking, schedule, allow/deny list) lives in **BEFE Layer-3** `/protection/*`. See the *Device Safety & Parental Control API Contract* page.
 
 ---
 
@@ -131,7 +137,9 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
     "deviceStatus":{"batteryStatus":"82","ringerStatus":"SILENT","networkStrength":"STRONG",
       "lastSeenOnNetworkTime":"2026-11-26T09:41:00Z","unreachability":null,
       "permissions":"ENABLED","location":"Available","networkLastLocation":"Available"},
-    "latestCheckInSummary":"Replied 'I'm fine' at 9:04 am","activeAlert":null,"featuresBrokenHint":null },
+    "latestCheckInSummary":"Replied 'I'm fine' at 9:04 am","activeAlert":null,"featuresBrokenHint":null,
+    "protectionSummary":{"deviceSafety":"ENABLED","parentalControl":"DISABLED","adBlocking":"ENABLED",
+      "attentionNeeded":false,"statusSource":"SUMMARY_API"} },
   "members":[
     {"memberId":"M003","msisdn":"9810000003","relationship":"Father","airtelCustomer":0,
      "role":"MEMBER","isResponder":false,"membershipStatus":"Active",
@@ -141,7 +149,9 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
      "latestCheckInSummary":"Paused until phone is back on",
      "activeAlert":{"alertId":"AL77","alertType":"BACK_ONLINE","status":"OPEN",
        "createdOn":"2026-11-25T18:40:00Z","summary":"Notify when phone is back online"},
-     "featuresBrokenHint":"Location is unavailable"}],
+     "featuresBrokenHint":"Location is unavailable",
+     "protectionSummary":{"deviceSafety":"ENABLED","parentalControl":"ENABLED","adBlocking":"DISABLED",
+       "attentionNeeded":true,"statusSource":"SUMMARY_API"}}],
   "activeAlertsCount":1,
   "responseCode":"0","responseMessage":"SUCCESS","traceId":"b70f89b1" }
 ```
@@ -163,11 +173,22 @@ Channel BE is **stateless, consume-only** (no DP persist); it holds the membersh
     {"service":"CHECKIN","available":true,"working":true,"status":"WORKING","missingPermission":null},
     {"service":"SOS","available":true,"working":false,"status":"NOT_WORKING","missingPermission":"LOCATION"}],
   "latestCheckIn":{"id":"CK55","status":"Responded","response":"I'm fine","scheduleType":"Periodic","lastUpdatedOn":"2026-11-25T09:04:00Z"},
-  "deviceSafety":{"status":"ON","protections":["Dangerous websites","Scam links","Ads"]},
-  "parentalControl":{"activated":false,"screenTimeDailyMinutes":null},
+  "protection":{
+    "statusSource":"SUMMARY_API","statusAsOf":"2026-12-04T09:12:00Z",
+    "deviceProvisioned":true,"billable":true,
+    "services":[
+      {"service":"DEVICE_SAFETY","status":"ENABLED","features":[
+        {"feature":"DANGEROUS_DOMAINS","status":"ACTIVE","inactivityReason":null},
+        {"feature":"SCAM_LINKS","status":"BLOCKED","inactivityReason":"INSUFFICIENT_PERMISSIONS"}]},
+      {"service":"PARENTAL_CONTROL","status":"ENABLED","features":[
+        {"feature":"CONTENT_FILTER","status":"NOT_CONFIGURED","inactivityReason":"CONTENT_FILTER_NOT_CONFIGURED"},
+        {"feature":"APPLICATION_BLOCKING","status":"NOT_CONFIGURED","inactivityReason":"APP_FILTER_NOT_CONFIGURED"}]},
+      {"service":"AD_BLOCKING","status":"DISABLED","features":[
+        {"feature":"AD_BLOCKING","status":"DISABLED","inactivityReason":"SERVICE_DISABLED"}]}]},
   "responseCode":"0","responseMessage":"SUCCESS","traceId":"b70f89b1" }
 ```
-> `services`, `latestCheckIn`, `deviceSafety`, `parentalControl` shown for shape only — downstream source **pending**. `checkInHistory` was **removed** in v1.2.
+> `services` and `latestCheckIn` shown for shape only — downstream source **pending**. `checkInHistory` was **removed** in v1.2.
+> `protection` is **bound** (Whalebone Summary API) as of v1.3 and replaces the old `deviceSafety` / `parentalControl` placeholders. Writes are in BEFE Layer-3 `/protection/*`.
 
 ### 6.3 `GET /history`
 ```json
@@ -230,11 +251,13 @@ Error response shape (FLAT — v1.2):
 
 ## 10. Downstream mapping (quick reference)
 
-| BEFE API | FSC | UCM | Network/Whalebone |
+| BEFE API | FSC | UCM | Whalebone |
 |---|---|---|---|
-| `/home` | family/get, member/get, device/status/fetch, history/fetch | titles | active-services; Whalebone DS status |
-| `/members/{id}` | member/get, device/status/fetch, trigger/checkin/status/check | title | Whalebone DS/parental (if advanced) |
+| `/home` | family/get, member/get, device/status/fetch, history/fetch | titles | `subscriptions/{familyId}/devices/protection-status` → `Member.protectionSummary` (fallback: `…/devices` tags) |
+| `/members/{id}` | member/get, device/status/fetch, trigger/checkin/status/check | title | `subscriptions/{familyId}/devices/protection-status` → `protection` (fallback: tags + `/filter`, `/applications`, `/scheduled-filter`) |
 | `/history` | history/fetch | titles | — |
+
+> Layer-1 reads protection status only. All protection **writes** are BEFE **Layer-3** `/protection/*` → Whalebone Device Management. Blocked-activity history (threats, scam links, content, ads) is Layer-3 `GET /protection/activity` → Whalebone Events / URL events / Content APIs — it is **not** part of `/history`, which stays FSC-sourced.
 
 ## 11. Change log
 
@@ -243,6 +266,7 @@ Error response shape (FLAT — v1.2):
 | 26 Nov 2026 | 1.0 | Initial Layer-1 spec: `/home`, `/members/{id}`, `/history` with aggregate DTOs + examples |
 | 29 Nov 2026 | 1.1 | Naming sync with swagger: `me`→`currentMember`; shared `Member` with `deviceStatus` **inside** (unified `DeviceStatus`: `batteryStatus`, `ringerStatus`, `networkStrength`, `lastSeenOnNetworkTime`, `unreachability`, `permissions`, `location`, `networkLastLocation`); removed `responders[]`, `Signals`/`DeviceDetail`/`MemberInfo` split, `checkInHistory`, `safetyReportUrl`; `/members` → `member` + `services` + `latestCheckIn` + `deviceSafety` + `parentalControl` (last four marked **source-pending**) |
 | 29 Nov 2026 | 1.2 | **Envelope flattened** to `responseCode`/`responseMessage`/`traceId` (removed `data` wrapper + `status`/`message`/`statusCode` on success); `checkInHistory` removed from member |
+| 4 Dec 2026 | 1.3 | **Whalebone protection status bound.** Added `Member.protectionSummary` (compact `deviceSafety`/`parentalControl`/`adBlocking` + `attentionNeeded` roll-up for the Home list / family view page) and `MemberDetailResponse.protection` (`MemberProtection` → `ProtectionService[]` → `ProtectionFeature[]`). **Removed** the placeholder `deviceSafety {status, protections[]}` and `parentalControl {activated, screenTimeDailyMinutes}`. Source: Whalebone Summary API, with a tag-derived fallback that reports feature status as `UNKNOWN` (`statusSource`). Envelope unchanged. Writes live in new **Layer-3** `/protection/*`. |
 
 ## 12. Field-name change map
 
@@ -269,6 +293,10 @@ The swagger (`info.x-field-changes`) records the same list. Field renames applie
 | `safetyReportUrl` | *(removed)* | `/members` |
 | `checkInHistory` | *(removed, v1.2)* | `/members` |
 | `responders[]` (top-level) | *(removed → `Member.isResponder`)* | `/home` |
+| `deviceSafety { status, protections[] }` | `protection.services[]` where `service=DEVICE_SAFETY` (v1.3) | `/members` |
+| `parentalControl { activated, screenTimeDailyMinutes }` | `protection.services[]` where `service=PARENTAL_CONTROL` (v1.3) | `/members` |
+| — (new) | `Member.protectionSummary` (v1.3) | `/home`, `/members` |
+| — (new) | `protection.statusSource`, `.statusAsOf`, `.deviceProvisioned`, `.billable` (v1.3) | `/members` |
 
 ---
 

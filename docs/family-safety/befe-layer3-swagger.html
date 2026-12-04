@@ -1,0 +1,4754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Family Safety - BEFE Layer-3 (Device Safety & Parental Control) - Swagger UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css" />
+  <style>
+    html { box-sizing: border-box; overflow-y: scroll; }
+    *, *:before, *:after { box-sizing: inherit; }
+    body { margin: 0; background: #fafafa; }
+  </style>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script>
+  <script>
+    window.onload = function() {
+      const spec = {
+  "swagger": "2.0",
+  "info": {
+    "title": "Family Safety - BEFE Layer-3 (Device Safety & Parental Control)",
+    "version": "1.0",
+    "description": "App-facing BEFE APIs for the Device Safety / Parental Control / Ad Blocking journeys.\nApp -> BEFE (Guardian) -> Channel BE -> WHALEBONE Device Management + Events/Content APIs.\n\nWHAT BEFE ABSORBS (the app never deals with these):\n 1. LAZY PROVISIONING - Whalebone creates nothing at pack purchase. The first ENABLE does ensure-subscription (GET sub -> 404 -> POST sub) then ensure-device (GET device -> 404 -> POST device with tags).\n 2. FULL-REPLACEMENT PUTs - every Whalebone PUT (device tags, /filter, /applications, /scheduled-filter) replaces the WHOLE object, so anything omitted is silently cleared. BEFE always does read-modify-write, so the app sends only the delta and can never wipe a sibling setting.\n 3. UCM AUTHORISATION - for a member target, BEFE verifies in Airtel UCM that the caller may manage that member BEFORE any Whalebone call.\n 4. ENUM NORMALISATION - Whalebone uses kebab-case ('device-safety', 'not-configured'); BEFE exposes UPPER_SNAKE ('DEVICE_SAFETY', 'NOT_CONFIGURED') and accepts unknown downstream values as UNKNOWN.\n\nENVELOPE: every response is wrapped in { data, traceId, status, message, errors, statusCode } (same as Layer-1 / Layer-2). Success: data=payload, status='SUCCESS', errors=null, statusCode=200. Error: data=null, status='FAILURE', errors=[{code,message,field}].\n\nBILLING NOTE: a Whalebone device becomes billable the moment it is created, with or without tags. Disabling every service leaves tags=[] and the device STAYS billable - only removing the member (DELETE device) stops billing. 'Disable all services' and 'remove member' are different operations."
+  },
+  "host": "guardian.airtel.com",
+  "basePath": "/befe/fsc/v1",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "tags": [
+    {
+      "name": "Protection Status",
+      "description": "GET /protection - family view page & per-member service/feature status"
+    },
+    {
+      "name": "Services",
+      "description": "POST /protection/services - unified ENABLE/DISABLE toggle for one or more services"
+    },
+    {
+      "name": "Content Filter",
+      "description": "GET/POST /protection/filter - threat types & content types"
+    },
+    {
+      "name": "App Blocking",
+      "description": "GET/POST /protection/apps - blocked application catalogue"
+    },
+    {
+      "name": "Schedule",
+      "description": "GET/POST /protection/schedule - content-filter blocking schedule"
+    },
+    {
+      "name": "Allow/Deny List",
+      "description": "GET/POST /protection/lists - family-level allow & deny lists (admin only)"
+    },
+    {
+      "name": "Activity",
+      "description": "GET /protection/activity - blocked threats / scam links / content / ads + counts"
+    },
+    {
+      "name": "Pairing",
+      "description": "POST /protection/pairing - issue or revoke the app pairing token"
+    }
+  ],
+  "paths": {
+    "/protection": {
+      "get": {
+        "tags": [
+          "Protection Status"
+        ],
+        "summary": "Family view page / per-member protection status (services -> features -> status)",
+        "description": "ONE call for the family view page. Omit `membershipId` for every member; pass it for one member's detail.\n\nDOWNSTREAM (preferred): Whalebone Summary API `GET /management/subscriptions/{familyId}/devices/protection-status` -> services, features and per-feature protection status in one call.\n\nDOWNSTREAM (fallback while the Summary API is in development): `GET /management/subscriptions/{familyId}/devices` (tags -> which services are ON) composed with, per member, `/filter`, `/applications` and `/scheduled-filter` (-> feature settings). In that mode feature `status` cannot be determined (no on-device protection signal), so it is returned as `UNKNOWN` and `statusSource`=`DERIVED_FROM_TAGS`. The app must render `UNKNOWN` as 'status unavailable', not as 'off'.\n\n`include` fetches only part of the payload; omit it to fetch everything.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Target member. Omit for the whole family (view page). Caller must be allowed to manage this member."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "collectionFormat": "multi",
+            "items": {
+              "type": "string",
+              "enum": [
+                "SERVICES",
+                "FILTER",
+                "APPS",
+                "SCHEDULE"
+              ]
+            },
+            "description": "Subset of the payload to fetch. Omit = fetch all."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Protection status",
+            "schema": {
+              "$ref": "#/definitions/ProtectionStatusApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "familyId": "FAM1024",
+                  "statusSource": "SUMMARY_API",
+                  "statusAsOf": "2026-12-04T09:12:00Z",
+                  "members": [
+                    {
+                      "membershipId": "MEM002",
+                      "memberMsisdn": "919812300002",
+                      "memberDisplayName": "Mom",
+                      "role": "MEMBER",
+                      "deviceProvisioned": true,
+                      "billable": true,
+                      "services": [
+                        {
+                          "service": "DEVICE_SAFETY",
+                          "status": "ENABLED",
+                          "features": [
+                            {
+                              "feature": "DANGEROUS_DOMAINS",
+                              "status": "ACTIVE",
+                              "inactivityReason": null
+                            },
+                            {
+                              "feature": "SCAM_LINKS",
+                              "status": "BLOCKED",
+                              "inactivityReason": "INSUFFICIENT_PERMISSIONS"
+                            }
+                          ]
+                        },
+                        {
+                          "service": "PARENTAL_CONTROL",
+                          "status": "ENABLED",
+                          "features": [
+                            {
+                              "feature": "CONTENT_FILTER",
+                              "status": "NOT_CONFIGURED",
+                              "inactivityReason": "CONTENT_FILTER_NOT_CONFIGURED"
+                            },
+                            {
+                              "feature": "APPLICATION_BLOCKING",
+                              "status": "NOT_CONFIGURED",
+                              "inactivityReason": "APP_FILTER_NOT_CONFIGURED"
+                            }
+                          ]
+                        },
+                        {
+                          "service": "AD_BLOCKING",
+                          "status": "DISABLED",
+                          "features": [
+                            {
+                              "feature": "AD_BLOCKING",
+                              "status": "DISABLED",
+                              "inactivityReason": "SERVICE_DISABLED"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Protection status fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle / member not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle / member not found",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle / member not found",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/services": {
+      "post": {
+        "tags": [
+          "Services"
+        ],
+        "summary": "Unified service toggle - ENABLE / DISABLE one or more services for the admin or a member",
+        "description": "Covers all four toggle flows: device-safety, parental-control, ad-blocking, and device+parental together (pass both in `services`). Works for the admin's own device and for a member's device - the admin IS a device like every other member.\n\nDOWNSTREAM SEQUENCE (BEFE does all of it):\n 1. UCM - caller may manage `membershipId`? (skipped when toggling own device) -> else 403.\n 2. `GET /management/subscriptions/{familyId}` -> 404 -> `POST /management/subscriptions {subscription_id}`.\n 3. `GET /management/devices/{msisdn}` -> 404 AND action=ENABLE -> `POST /management/devices {device_id, subscription_id, tags:[...]}` and STOP (device created with the tag).\n 4. Device exists -> read its current `tags`, `name`, `friendly_name`, add/remove the service tags, `PUT /management/devices/{msisdn}` with ALL of them. The PUT is a full replacement, so BEFE always resends name and friendly_name - omitting them would clear them.\n\nDISABLE on a device that does not exist is a no-op success (nothing to turn off), not a 404.\nDisabling every service leaves `tags: []`; the device remains provisioned and BILLABLE. Use the member-removal flow to stop billing.\n\nWHAT WHALEBONE SWITCHES OFF (and does NOT restore on re-enable - surfaced in `warnings`): device-safety removed -> threat types not blocked; parental-control removed -> schedule deleted and content types other than advertisement not blocked, apps not blocked; ad-blocking removed -> advertisement not blocked.",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ServiceToggleRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Toggle applied",
+            "schema": {
+              "$ref": "#/definitions/ServiceToggleApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "action": "DISABLE",
+                  "deviceProvisioned": true,
+                  "billable": true,
+                  "results": [
+                    {
+                      "service": "DEVICE_SAFETY",
+                      "status": "DISABLED",
+                      "changed": true
+                    },
+                    {
+                      "service": "PARENTAL_CONTROL",
+                      "status": "DISABLED",
+                      "changed": true
+                    }
+                  ],
+                  "activeServices": [
+                    "AD_BLOCKING"
+                  ],
+                  "warnings": [
+                    "Parental control schedules were deleted by Whalebone and are not restored on re-enable."
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Services updated successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle / member not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle / member not found",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle / member not found",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Family device limit reached at Whalebone (TOO_MANY_RECORDS)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Family device limit reached at Whalebone (TOO_MANY_RECORDS)",
+                "errors": [
+                  {
+                    "code": "SH-40902",
+                    "message": "Family device limit reached at Whalebone (TOO_MANY_RECORDS)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/filter": {
+      "get": {
+        "tags": [
+          "Content Filter"
+        ],
+        "summary": "Read blocked threat types (Device safety) and content types (Content filtering / Ad blocking)",
+        "description": "Downstream: `GET /management/devices/{msisdn}/filter`. Returns the COMPLETE catalogue with each entry's blocked flag, so the app can render every switch.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Target member whose settings are read. Caller must be allowed to manage this member."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filter settings",
+            "schema": {
+              "$ref": "#/definitions/FilterApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "threats": [
+                    {
+                      "threatType": "MALWARE",
+                      "blocked": true
+                    },
+                    {
+                      "threatType": "PHISHING",
+                      "blocked": true
+                    },
+                    {
+                      "threatType": "CRYPTOMINING",
+                      "blocked": false
+                    }
+                  ],
+                  "contents": [
+                    {
+                      "contentType": "PORN",
+                      "blocked": true
+                    },
+                    {
+                      "contentType": "GAMBLING",
+                      "blocked": true
+                    },
+                    {
+                      "contentType": "GAMES",
+                      "blocked": false
+                    },
+                    {
+                      "contentType": "ADVERTISEMENT",
+                      "blocked": true
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Filter settings fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - no service has ever been enabled",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Content Filter"
+        ],
+        "summary": "Change blocked threat types / content types (send only the delta)",
+        "description": "Downstream: `GET /management/devices/{msisdn}/filter` then `PUT .../filter` with the COMPLETE threats and contents lists.\n\nThe Whalebone PUT is a full replacement - any threat or content type left out becomes NOT blocked. BEFE therefore reads the current lists, applies only the entries in this request, and writes the whole merged catalogue back. The app sends just what the user toggled; it cannot accidentally switch off device-safety threat types or advertisement (ad blocking).",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/FilterUpdateRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filter updated",
+            "schema": {
+              "$ref": "#/definitions/FilterApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "threats": [
+                    {
+                      "threatType": "MALWARE",
+                      "blocked": true
+                    },
+                    {
+                      "threatType": "PHISHING",
+                      "blocked": true
+                    },
+                    {
+                      "threatType": "CRYPTOMINING",
+                      "blocked": false
+                    }
+                  ],
+                  "contents": [
+                    {
+                      "contentType": "PORN",
+                      "blocked": true
+                    },
+                    {
+                      "contentType": "GAMBLING",
+                      "blocked": true
+                    },
+                    {
+                      "contentType": "GAMES",
+                      "blocked": false
+                    },
+                    {
+                      "contentType": "ADVERTISEMENT",
+                      "blocked": true
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Filter settings updated successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - enable the service first",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - enable the service first",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - enable the service first",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/apps": {
+      "get": {
+        "tags": [
+          "App Blocking"
+        ],
+        "summary": "Read the app catalogue with each app's blocked status",
+        "description": "Downstream: `GET /management/devices/{msisdn}/applications`. Returns the whole catalogue so the app can render the full list with switches.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Target member whose settings are read. Caller must be allowed to manage this member."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "App blocking settings",
+            "schema": {
+              "$ref": "#/definitions/AppsApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "applications": [
+                    {
+                      "appId": "tiktok",
+                      "appDisplayName": "TikTok",
+                      "blocked": true
+                    },
+                    {
+                      "appId": "instagram",
+                      "appDisplayName": "Instagram",
+                      "blocked": false
+                    },
+                    {
+                      "appId": "whatsapp",
+                      "appDisplayName": "WhatsApp",
+                      "blocked": false
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Blocked applications fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - no service has ever been enabled",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "App Blocking"
+        ],
+        "summary": "Change blocked apps (send only the delta)",
+        "description": "Downstream: `GET /management/devices/{msisdn}/applications` then `PUT .../applications` with `{applications:[ ...every app that should be blocked... ]}`.\n\nApps not present in the Whalebone PUT become unblocked, so BEFE reads the current blocked set, applies the delta in this request, and sends the full resulting blocked list. `appId` must exist in the catalogue - unknown ids are rejected with 400 and named in the error `field`.",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AppsUpdateRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "App blocking updated",
+            "schema": {
+              "$ref": "#/definitions/AppsApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "applications": [
+                    {
+                      "appId": "tiktok",
+                      "appDisplayName": "TikTok",
+                      "blocked": true
+                    },
+                    {
+                      "appId": "instagram",
+                      "appDisplayName": "Instagram",
+                      "blocked": false
+                    },
+                    {
+                      "appId": "whatsapp",
+                      "appDisplayName": "WhatsApp",
+                      "blocked": false
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Blocked applications updated successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - enable the service first",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - enable the service first",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - enable the service first",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/schedule": {
+      "get": {
+        "tags": [
+          "Schedule"
+        ],
+        "summary": "Read the content-filter blocking schedule",
+        "description": "Downstream: `GET /management/devices/{msisdn}/scheduled-filter`. Current schedules per content type.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Target member whose settings are read. Caller must be allowed to manage this member."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedules",
+            "schema": {
+              "$ref": "#/definitions/ScheduleApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "schedules": [
+                    {
+                      "contentType": "GAMES",
+                      "blockingSchedule": [
+                        {
+                          "day": "MON",
+                          "slots": [
+                            {
+                              "startTime": "20:00",
+                              "endTime": "23:00"
+                            }
+                          ]
+                        },
+                        {
+                          "day": "TUE",
+                          "slots": [
+                            {
+                              "startTime": "20:00",
+                              "endTime": "23:00"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Schedule fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - no service has ever been enabled",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - no service has ever been enabled",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Schedule"
+        ],
+        "summary": "Save the content-filter blocking schedule",
+        "description": "Downstream: `PUT /management/devices/{msisdn}/scheduled-filter` with `{contents:[{content_type, blocking_schedule:{mon:[{start,end}]}}]}`.\n\nRULES: whole hours only (`startTime`/`endTime` must be `HH:00`) - BEFE rejects anything else with 400. A schedule only takes effect for a content type that is switched ON in `/protection/filter`; BEFE returns the offending content types in `warnings` rather than failing. Turning Parental control OFF deletes the schedules at Whalebone and they are NOT restored on re-enable.",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ScheduleUpdateRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedule saved",
+            "schema": {
+              "$ref": "#/definitions/ScheduleApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "memberMsisdn": "919812300002",
+                  "schedules": [
+                    {
+                      "contentType": "GAMES",
+                      "blockingSchedule": [
+                        {
+                          "day": "MON",
+                          "slots": [
+                            {
+                              "startTime": "20:00",
+                              "endTime": "23:00"
+                            }
+                          ]
+                        },
+                        {
+                          "day": "TUE",
+                          "slots": [
+                            {
+                              "startTime": "20:00",
+                              "endTime": "23:00"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Schedule saved successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - enable the service first",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - enable the service first",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - enable the service first",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/lists": {
+      "get": {
+        "tags": [
+          "Allow/Deny List"
+        ],
+        "summary": "Read the family allow list and deny list",
+        "description": "FAMILY (subscription) LEVEL ONLY - there is no per-device allow/deny list at Whalebone. Both lists apply to every device in the family. Admin only.\n\nDownstream: `GET /management/subscriptions/{familyId}/whitelist` (allow) and `GET /management/subscriptions/{familyId}/blacklist` (deny), merged into one response.\n\nPassing `membershipId` to this endpoint is rejected with 400 `SH-40002` - it would imply a per-device list that does not exist.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Allow & deny lists",
+            "schema": {
+              "$ref": "#/definitions/ListsApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "familyId": "FAM1024",
+                  "allowList": [
+                    {
+                      "domain": "school.edu",
+                      "addedAt": "2026-11-20T10:00:00Z"
+                    }
+                  ],
+                  "denyList": [
+                    {
+                      "domain": "casino.example",
+                      "addedAt": "2026-11-22T18:30:00Z"
+                    }
+                  ]
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Allow and deny lists fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "membershipId is not supported - allow/deny lists are family-level only",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "membershipId is not supported - allow/deny lists are family-level only",
+                "errors": [
+                  {
+                    "code": "SH-40002",
+                    "message": "membershipId is not supported - allow/deny lists are family-level only",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle / member not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle / member not found",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle / member not found",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Allow/Deny List"
+        ],
+        "summary": "Unified allow/deny list action - ADD / REMOVE / REPLACE domains",
+        "description": "Admin only, family level. Downstream: `PUT /management/subscriptions/{familyId}/whitelist|blacklist`.\n\nADD and REMOVE are read-modify-write on the current list, so the app sends only the domains that change. REPLACE overwrites the whole list and is the only destructive option. Domains already present on ADD (or absent on REMOVE) come back in `skippedDomains` rather than failing the call.",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ListsUpdateRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List updated",
+            "schema": {
+              "$ref": "#/definitions/ListsActionApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "familyId": "FAM1024",
+                  "listType": "DENY",
+                  "action": "ADD",
+                  "appliedDomains": [
+                    "casino.example",
+                    "bet.example"
+                  ],
+                  "skippedDomains": [],
+                  "listSize": 3,
+                  "appliesTo": "ALL_FAMILY_DEVICES"
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Deny list updated successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "membershipId is not supported - allow/deny lists are family-level only",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "membershipId is not supported - allow/deny lists are family-level only",
+                "errors": [
+                  {
+                    "code": "SH-40002",
+                    "message": "membershipId is not supported - allow/deny lists are family-level only",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle / member not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle / member not found",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle / member not found",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/activity": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "summary": "Blocked activity + counts - threats, scam links, content, ads (feature detail screens)",
+        "description": "ONE endpoint behind every 'view details' screen. `category` picks the downstream:\n\n * `THREATS` (Device safety - dangerous websites blocked) -> Events API `GET /events/search?device_id={msisdn}&days=N` (or `subscription_id={familyId}` for the whole family). Paging via `scroll=true`.\n * `SCAM_LINKS` (Device safety - scam links blocked) -> URL events API `GET /urlevents/search?device_id={msisdn}&days=N`. Up to 90 days back; `device_id` repeats for up to 50 members.\n * `CONTENT` (Content filtering) -> Content API `GET /content/search` + `GET /content/stats`.\n * `ADS` (Ad blocking) -> the same Content API calls with `content_types=advertisement`.\n\n`counts` comes from `/content/stats` for CONTENT/ADS and is computed by BEFE for THREATS/SCAM_LINKS. A record is counted once in `total` and once under EACH of its content types and apps, so the per-type counts can add up to more than `total`.\n\nAVAILABILITY: the Content API (CONTENT and ADS) is available from Fri 18 Dec 2026. Until then BEFE returns 200 with `available:false` and `unavailableReason:CONTENT_API_NOT_RELEASED` so the screen can show 'coming soon' instead of an error. Records are retained 90 days downstream.\n\nUnknown content types from downstream are passed through as `UNKNOWN` - new values may be added at any time.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Target member. Omit for the whole family (view page). Caller must be allowed to manage this member."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "enum": [
+              "THREATS",
+              "SCAM_LINKS",
+              "CONTENT",
+              "ADS"
+            ],
+            "description": "Which feature's blocked activity to fetch"
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "description": "Start of the period (yyyy-MM-dd). Default: 30 days ago. Max 90 days back."
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "description": "End of the period (yyyy-MM-dd). Default: today."
+          },
+          {
+            "name": "contentTypes",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "collectionFormat": "multi",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PORN",
+                "GAMBLING",
+                "AUDIO_VIDEO",
+                "ADVERTISEMENT",
+                "TRACKING",
+                "GAMES",
+                "DRUGS",
+                "WEAPONS",
+                "SOCIAL_NETWORKS",
+                "RACISM",
+                "FAKENEWS",
+                "VIOLENCE",
+                "CHAT",
+                "TERRORISM",
+                "COINMINER",
+                "P2P",
+                "DOH",
+                "CHILD_ABUSE",
+                "VPN_PROXIES",
+                "FREEMAIL"
+              ]
+            },
+            "description": "[CONTENT] Only records matching at least one of these content types"
+          },
+          {
+            "name": "apps",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "collectionFormat": "multi",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only records belonging to at least one of these apps"
+          },
+          {
+            "name": "countsOnly",
+            "in": "query",
+            "required": false,
+            "type": "boolean",
+            "description": "true -> return `counts` only and omit `events` (dashboard tiles)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32",
+            "description": "Records per page, 1-500. Default 50."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Opaque next-page cursor from `nextCursor` (maps to the downstream scroll_token, valid ~60s)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blocked activity",
+            "schema": {
+              "$ref": "#/definitions/ActivityApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "familyId": "FAM1024",
+                  "membershipId": "MEM002",
+                  "category": "CONTENT",
+                  "available": true,
+                  "fromDate": "2026-11-04",
+                  "toDate": "2026-12-04",
+                  "counts": {
+                    "total": 42,
+                    "byContentType": [
+                      {
+                        "contentType": "ADVERTISEMENT",
+                        "count": 30
+                      },
+                      {
+                        "contentType": "GAMBLING",
+                        "count": 12
+                      }
+                    ],
+                    "byApp": [
+                      {
+                        "appId": "tiktok",
+                        "count": 5
+                      }
+                    ]
+                  },
+                  "events": [
+                    {
+                      "occurredAt": "2026-12-01T12:00:00Z",
+                      "memberMsisdn": "919812300002",
+                      "domain": "casino.example",
+                      "contentTypes": [
+                        "GAMBLING"
+                      ],
+                      "apps": [],
+                      "action": "BLOCK",
+                      "blockedBy": [
+                        "CONTENT_TYPE"
+                      ],
+                      "threat": false
+                    },
+                    {
+                      "occurredAt": "2026-12-01T12:05:00Z",
+                      "memberMsisdn": "919812300002",
+                      "domain": "ads.example",
+                      "contentTypes": [
+                        "ADVERTISEMENT"
+                      ],
+                      "apps": [],
+                      "action": "BLOCK",
+                      "blockedBy": [
+                        "CONTENT_TYPE"
+                      ],
+                      "threat": false
+                    }
+                  ],
+                  "nextCursor": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9"
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Blocked activity fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle / member not found",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle / member not found",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle / member not found",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protection/pairing": {
+      "post": {
+        "tags": [
+          "Pairing"
+        ],
+        "summary": "Issue (PAIR) or revoke (UNPAIR) the Whalebone app pairing token",
+        "description": "Downstream: `POST /management/devices/{msisdn}/pair-app` -> `pairing_response.token`, or `POST /management/devices/{msisdn}/unpair-app`.\n\nSECURITY: the Whalebone API key stays in the Airtel backend and NEVER reaches the handset. BEFE calls Whalebone server-side and returns only the single-use pairing token to the app. Tokens are single use - a second PAIR issues a new token and the previous one stops working.",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "request",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PairingRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pairing token issued / revoked",
+            "schema": {
+              "$ref": "#/definitions/PairingApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "membershipId": "MEM002",
+                  "action": "PAIR",
+                  "pairingToken": "wb_pair_9f2c...single-use",
+                  "expiresAt": "2026-12-04T09:27:00Z",
+                  "singleUse": true
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Pairing token issued successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing/invalid parameter or action field",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing/invalid parameter or action field",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing/invalid parameter or action field",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not allowed to manage this member (UCM check failed / not an admin)",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Device not provisioned at Whalebone - enable a service first",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Device not provisioned at Whalebone - enable a service first",
+                "errors": [
+                  {
+                    "code": "SH-40402",
+                    "message": "Device not provisioned at Whalebone - enable a service first",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict - service already in the requested state",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Conflict - service already in the requested state",
+                "errors": [
+                  {
+                    "code": "SH-40901",
+                    "message": "Conflict - service already in the requested state",
+                    "field": null
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Whalebone call failed",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Whalebone call failed",
+                "errors": [
+                  {
+                    "code": "SH-50303",
+                    "message": "Whalebone call failed",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "ApiError": {
+      "type": "object",
+      "title": "ApiError",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "App error code, e.g. SH-40001"
+        },
+        "message": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "description": "Offending field/param, when applicable"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "title": "ErrorResponse",
+      "description": "Error envelope",
+      "properties": {
+        "data": {
+          "type": "object",
+          "description": "null on error"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          }
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "status",
+        "errors",
+        "statusCode"
+      ]
+    },
+    "FeatureStatus": {
+      "type": "object",
+      "title": "FeatureStatus",
+      "properties": {
+        "feature": {
+          "type": "string",
+          "enum": [
+            "DANGEROUS_DOMAINS",
+            "SCAM_LINKS",
+            "CONTENT_FILTER",
+            "APPLICATION_BLOCKING",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "BLOCKED",
+            "NOT_CONFIGURED",
+            "DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "ACTIVE = up and running, the device is protected. BLOCKED = enabled but the device is not properly set (permissions not granted, accessibility service not running, VPN not allowed). NOT_CONFIGURED = enabled and the device is set up, but no filtration criteria / schedules / apps are configured so nothing can be blocked. DISABLED = the whole service this feature belongs to is disabled. UNKNOWN = Summary API unavailable (statusSource=DERIVED_FROM_TAGS) - render as 'status unavailable', NOT as off."
+        },
+        "inactivityReason": {
+          "type": "string",
+          "enum": [
+            "INSUFFICIENT_PERMISSIONS",
+            "CONTENT_FILTER_NOT_CONFIGURED",
+            "APP_FILTER_NOT_CONFIGURED",
+            "DNS_NOT_RUNNING",
+            "VPN_NOT_ALLOWED",
+            "ACCESSIBILITY_NOT_RUNNING",
+            "SERVICE_DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "null (or omitted) when status=ACTIVE"
+        }
+      },
+      "required": [
+        "feature",
+        "status"
+      ]
+    },
+    "ServiceStatus": {
+      "type": "object",
+      "title": "ServiceStatus",
+      "properties": {
+        "service": {
+          "type": "string",
+          "enum": [
+            "DEVICE_SAFETY",
+            "PARENTAL_CONTROL",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ],
+          "description": "Derived from the device's Whalebone tags"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FeatureStatus"
+          }
+        }
+      },
+      "required": [
+        "service",
+        "status"
+      ]
+    },
+    "MemberProtectionStatus": {
+      "type": "object",
+      "title": "MemberProtectionStatus",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "memberDisplayName": {
+          "type": "string",
+          "description": "From UCM; masked MSISDN if UCM degrades"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "ADMIN",
+            "SUB_ADMIN",
+            "SPONSER",
+            "MEMBER"
+          ]
+        },
+        "deviceProvisioned": {
+          "type": "boolean",
+          "description": "false = no Whalebone device yet (no service ever enabled)"
+        },
+        "billable": {
+          "type": "boolean",
+          "description": "Whalebone device `billable` flag; true from device creation, independent of tags"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatus"
+          }
+        }
+      },
+      "required": [
+        "membershipId",
+        "memberMsisdn",
+        "deviceProvisioned"
+      ]
+    },
+    "ProtectionStatusData": {
+      "type": "object",
+      "title": "ProtectionStatusData",
+      "properties": {
+        "familyId": {
+          "type": "string"
+        },
+        "statusSource": {
+          "type": "string",
+          "enum": [
+            "SUMMARY_API",
+            "DERIVED_FROM_TAGS"
+          ],
+          "description": "SUMMARY_API = real protection status. DERIVED_FROM_TAGS = Summary API unavailable, feature status is UNKNOWN and only on/off is known."
+        },
+        "statusAsOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemberProtectionStatus"
+          },
+          "description": "Every member of the family, or exactly one when membershipId is passed"
+        }
+      },
+      "required": [
+        "familyId",
+        "statusSource"
+      ]
+    },
+    "ServiceToggleRequest": {
+      "type": "object",
+      "title": "ServiceToggleRequest",
+      "description": "Unified toggle. Pass several services to switch device-safety and parental-control in one tap.",
+      "properties": {
+        "membershipId": {
+          "type": "string",
+          "description": "Target member. Omit to toggle the caller's own device."
+        },
+        "services": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "DEVICE_SAFETY",
+              "PARENTAL_CONTROL",
+              "AD_BLOCKING"
+            ]
+          },
+          "description": "One or more services to switch"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ENABLE",
+            "DISABLE"
+          ]
+        }
+      },
+      "required": [
+        "services",
+        "action"
+      ],
+      "example": {
+        "membershipId": "MEM002",
+        "services": [
+          "DEVICE_SAFETY",
+          "PARENTAL_CONTROL"
+        ],
+        "action": "DISABLE"
+      }
+    },
+    "ServiceToggleResult": {
+      "type": "object",
+      "title": "ServiceToggleResult",
+      "properties": {
+        "service": {
+          "type": "string",
+          "enum": [
+            "DEVICE_SAFETY",
+            "PARENTAL_CONTROL",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ],
+          "description": "State after the call"
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "false = already in this state, no downstream write was needed"
+        }
+      },
+      "required": [
+        "service",
+        "status"
+      ]
+    },
+    "ServiceToggleData": {
+      "type": "object",
+      "title": "ServiceToggleData",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ENABLE",
+            "DISABLE"
+          ]
+        },
+        "deviceProvisioned": {
+          "type": "boolean",
+          "description": "true after an ENABLE created the device"
+        },
+        "billable": {
+          "type": "boolean",
+          "description": "Still true after disabling every service - see the billing note"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceToggleResult"
+          }
+        },
+        "activeServices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "DEVICE_SAFETY",
+              "PARENTAL_CONTROL",
+              "AD_BLOCKING"
+            ]
+          },
+          "description": "Services still ON after the call (= the device's remaining tags)"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Non-fatal notes, e.g. settings Whalebone deleted and will not restore on re-enable"
+        }
+      },
+      "required": [
+        "action",
+        "results"
+      ]
+    },
+    "ThreatSetting": {
+      "type": "object",
+      "title": "ThreatSetting",
+      "properties": {
+        "threatType": {
+          "type": "string",
+          "description": "Whalebone threat type, e.g. MALWARE / PHISHING / CRYPTOMINING. Open list - accept unknown values."
+        },
+        "blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "threatType",
+        "blocked"
+      ]
+    },
+    "ContentSetting": {
+      "type": "object",
+      "title": "ContentSetting",
+      "properties": {
+        "contentType": {
+          "type": "string",
+          "enum": [
+            "PORN",
+            "GAMBLING",
+            "AUDIO_VIDEO",
+            "ADVERTISEMENT",
+            "TRACKING",
+            "GAMES",
+            "DRUGS",
+            "WEAPONS",
+            "SOCIAL_NETWORKS",
+            "RACISM",
+            "FAKENEWS",
+            "VIOLENCE",
+            "CHAT",
+            "TERRORISM",
+            "COINMINER",
+            "P2P",
+            "DOH",
+            "CHILD_ABUSE",
+            "VPN_PROXIES",
+            "FREEMAIL",
+            "UNKNOWN"
+          ],
+          "description": "ADVERTISEMENT is Ad blocking; the others are Content filtering. New values may be added downstream and arrive as UNKNOWN."
+        },
+        "blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "contentType",
+        "blocked"
+      ]
+    },
+    "FilterData": {
+      "type": "object",
+      "title": "FilterData",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "threats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreatSetting"
+          },
+          "description": "Complete threat-type list (Device safety)"
+        },
+        "contents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentSetting"
+          },
+          "description": "Complete content-type list (Content filtering + ADVERTISEMENT for Ad blocking)"
+        }
+      }
+    },
+    "FilterUpdateRequest": {
+      "type": "object",
+      "title": "FilterUpdateRequest",
+      "description": "Send ONLY the entries that change. BEFE merges them into the full catalogue before the full-replacement PUT, so omitted entries keep their current value.",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "threats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreatSetting"
+          }
+        },
+        "contents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentSetting"
+          }
+        }
+      },
+      "required": [
+        "membershipId"
+      ],
+      "example": {
+        "membershipId": "MEM002",
+        "threats": [
+          {
+            "threatType": "CRYPTOMINING",
+            "blocked": true
+          }
+        ],
+        "contents": [
+          {
+            "contentType": "GAMES",
+            "blocked": true
+          }
+        ]
+      }
+    },
+    "AppSetting": {
+      "type": "object",
+      "title": "AppSetting",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "description": "Whalebone catalogue app id, e.g. tiktok"
+        },
+        "appDisplayName": {
+          "type": "string",
+          "description": "Response only"
+        },
+        "blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "appId"
+      ]
+    },
+    "AppsData": {
+      "type": "object",
+      "title": "AppsData",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AppSetting"
+          },
+          "description": "Whole catalogue with each app's blocked status"
+        }
+      }
+    },
+    "AppsUpdateRequest": {
+      "type": "object",
+      "title": "AppsUpdateRequest",
+      "description": "Send ONLY the apps that change. BEFE merges with the current blocked set and sends the full blocked list downstream.",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "applications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AppSetting"
+          }
+        }
+      },
+      "required": [
+        "membershipId",
+        "applications"
+      ],
+      "example": {
+        "membershipId": "MEM002",
+        "applications": [
+          {
+            "appId": "instagram",
+            "blocked": true
+          }
+        ]
+      }
+    },
+    "ScheduleSlot": {
+      "type": "object",
+      "title": "ScheduleSlot",
+      "properties": {
+        "startTime": {
+          "type": "string",
+          "description": "Whole hour, HH:00 (24h)",
+          "pattern": "^([01][0-9]|2[0-3]):00$"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Whole hour, HH:00 (24h)",
+          "pattern": "^([01][0-9]|2[0-3]):00$"
+        }
+      },
+      "required": [
+        "startTime",
+        "endTime"
+      ]
+    },
+    "DaySchedule": {
+      "type": "object",
+      "title": "DaySchedule",
+      "properties": {
+        "day": {
+          "type": "string",
+          "enum": [
+            "MON",
+            "TUE",
+            "WED",
+            "THU",
+            "FRI",
+            "SAT",
+            "SUN"
+          ]
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ScheduleSlot"
+          }
+        }
+      },
+      "required": [
+        "day",
+        "slots"
+      ]
+    },
+    "ContentSchedule": {
+      "type": "object",
+      "title": "ContentSchedule",
+      "properties": {
+        "contentType": {
+          "type": "string",
+          "enum": [
+            "PORN",
+            "GAMBLING",
+            "AUDIO_VIDEO",
+            "ADVERTISEMENT",
+            "TRACKING",
+            "GAMES",
+            "DRUGS",
+            "WEAPONS",
+            "SOCIAL_NETWORKS",
+            "RACISM",
+            "FAKENEWS",
+            "VIOLENCE",
+            "CHAT",
+            "TERRORISM",
+            "COINMINER",
+            "P2P",
+            "DOH",
+            "CHILD_ABUSE",
+            "VPN_PROXIES",
+            "FREEMAIL",
+            "UNKNOWN"
+          ]
+        },
+        "blockingSchedule": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DaySchedule"
+          }
+        }
+      },
+      "required": [
+        "contentType",
+        "blockingSchedule"
+      ]
+    },
+    "ScheduleData": {
+      "type": "object",
+      "title": "ScheduleData",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentSchedule"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "e.g. a scheduled content type that is not switched on in /protection/filter"
+        }
+      }
+    },
+    "ScheduleUpdateRequest": {
+      "type": "object",
+      "title": "ScheduleUpdateRequest",
+      "description": "Whole hours only. A schedule applies only to content types switched ON in /protection/filter.",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentSchedule"
+          }
+        }
+      },
+      "required": [
+        "membershipId",
+        "schedules"
+      ],
+      "example": {
+        "membershipId": "MEM002",
+        "schedules": [
+          {
+            "contentType": "GAMES",
+            "blockingSchedule": [
+              {
+                "day": "MON",
+                "slots": [
+                  {
+                    "startTime": "20:00",
+                    "endTime": "23:00"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "ListEntry": {
+      "type": "object",
+      "title": "ListEntry",
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "domain"
+      ]
+    },
+    "ListsData": {
+      "type": "object",
+      "title": "ListsData",
+      "description": "Family-level lists; they apply to every device in the family.",
+      "properties": {
+        "familyId": {
+          "type": "string"
+        },
+        "allowList": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ListEntry"
+          }
+        },
+        "denyList": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ListEntry"
+          }
+        }
+      }
+    },
+    "ListsUpdateRequest": {
+      "type": "object",
+      "title": "ListsUpdateRequest",
+      "description": "Family level, admin only. ADD/REMOVE send only the changing domains; REPLACE overwrites the list.",
+      "properties": {
+        "listType": {
+          "type": "string",
+          "enum": [
+            "ALLOW",
+            "DENY"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ADD",
+            "REMOVE",
+            "REPLACE"
+          ]
+        },
+        "domains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "listType",
+        "action",
+        "domains"
+      ],
+      "example": {
+        "listType": "DENY",
+        "action": "ADD",
+        "domains": [
+          "casino.example",
+          "bet.example"
+        ]
+      }
+    },
+    "ListsActionData": {
+      "type": "object",
+      "title": "ListsActionData",
+      "properties": {
+        "familyId": {
+          "type": "string"
+        },
+        "listType": {
+          "type": "string",
+          "enum": [
+            "ALLOW",
+            "DENY"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ADD",
+            "REMOVE",
+            "REPLACE"
+          ]
+        },
+        "appliedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skippedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Already present on ADD, or absent on REMOVE - not an error"
+        },
+        "listSize": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Size of the list after the change"
+        },
+        "appliesTo": {
+          "type": "string",
+          "enum": [
+            "ALL_FAMILY_DEVICES"
+          ],
+          "description": "Always ALL_FAMILY_DEVICES - per-device lists do not exist"
+        }
+      },
+      "required": [
+        "listType",
+        "action"
+      ]
+    },
+    "ActivityEvent": {
+      "type": "object",
+      "title": "ActivityEvent",
+      "properties": {
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the request was made (UTC)"
+        },
+        "memberMsisdn": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string",
+          "description": "The requested domain"
+        },
+        "contentTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "PORN",
+              "GAMBLING",
+              "AUDIO_VIDEO",
+              "ADVERTISEMENT",
+              "TRACKING",
+              "GAMES",
+              "DRUGS",
+              "WEAPONS",
+              "SOCIAL_NETWORKS",
+              "RACISM",
+              "FAKENEWS",
+              "VIOLENCE",
+              "CHAT",
+              "TERRORISM",
+              "COINMINER",
+              "P2P",
+              "DOH",
+              "CHILD_ABUSE",
+              "VPN_PROXIES",
+              "FREEMAIL",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Apps the domain belongs to, e.g. tiktok"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "BLOCK",
+            "ALLOW"
+          ],
+          "description": "BLOCK = the request was blocked. ALLOW = a blocked domain was let through (block bypassed)."
+        },
+        "blockedBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CONTENT_TYPE",
+              "APP",
+              "DENY_LIST"
+            ]
+          },
+          "description": "What the domain matched"
+        },
+        "threat": {
+          "type": "boolean",
+          "description": "true = also blocked as a security threat"
+        }
+      },
+      "required": [
+        "occurredAt",
+        "domain"
+      ]
+    },
+    "ActivityCounts": {
+      "type": "object",
+      "title": "ActivityCounts",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Number of records counted"
+        },
+        "byContentType": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contentType": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          "description": "Highest first. A record counts once per content type, so these can exceed `total`."
+        },
+        "byApp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "appId": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          "description": "Highest first"
+        }
+      }
+    },
+    "ActivityData": {
+      "type": "object",
+      "title": "ActivityData",
+      "properties": {
+        "familyId": {
+          "type": "string"
+        },
+        "membershipId": {
+          "type": "string",
+          "description": "null = whole family"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "THREATS",
+            "SCAM_LINKS",
+            "CONTENT",
+            "ADS"
+          ]
+        },
+        "available": {
+          "type": "boolean",
+          "description": "false = this category is not live yet; see unavailableReason"
+        },
+        "unavailableReason": {
+          "type": "string",
+          "enum": [
+            "CONTENT_API_NOT_RELEASED",
+            "RETENTION_EXCEEDED",
+            "NONE"
+          ],
+          "description": "Only when available=false"
+        },
+        "fromDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "toDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "counts": {
+          "$ref": "#/definitions/ActivityCounts"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActivityEvent"
+          },
+          "description": "Omitted when countsOnly=true"
+        },
+        "nextCursor": {
+          "type": "string",
+          "description": "Pass back as `cursor` for the next page; empty/null = last page"
+        }
+      },
+      "required": [
+        "category",
+        "available"
+      ]
+    },
+    "PairingRequest": {
+      "type": "object",
+      "title": "PairingRequest",
+      "properties": {
+        "membershipId": {
+          "type": "string",
+          "description": "Omit to pair the caller's own device"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "PAIR",
+            "UNPAIR"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "example": {
+        "membershipId": "MEM002",
+        "action": "PAIR"
+      }
+    },
+    "PairingData": {
+      "type": "object",
+      "title": "PairingData",
+      "properties": {
+        "membershipId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "PAIR",
+            "UNPAIR"
+          ]
+        },
+        "pairingToken": {
+          "type": "string",
+          "description": "[PAIR] single-use token for the handset. null on UNPAIR."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "[PAIR] token validity"
+        },
+        "singleUse": {
+          "type": "boolean",
+          "description": "Always true - a new PAIR invalidates the previous token"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "ProtectionStatusApiResponse": {
+      "type": "object",
+      "title": "ProtectionStatusApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ProtectionStatusData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "ServiceToggleApiResponse": {
+      "type": "object",
+      "title": "ServiceToggleApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ServiceToggleData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "FilterApiResponse": {
+      "type": "object",
+      "title": "FilterApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/FilterData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "AppsApiResponse": {
+      "type": "object",
+      "title": "AppsApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/AppsData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "ScheduleApiResponse": {
+      "type": "object",
+      "title": "ScheduleApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ScheduleData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "ListsApiResponse": {
+      "type": "object",
+      "title": "ListsApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ListsData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "ListsActionApiResponse": {
+      "type": "object",
+      "title": "ListsActionApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ListsActionData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "ActivityApiResponse": {
+      "type": "object",
+      "title": "ActivityApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/ActivityData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "PairingApiResponse": {
+      "type": "object",
+      "title": "PairingApiResponse",
+      "description": "Standard response envelope",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/PairingData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-Id)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success"
+        },
+        "statusCode": {
+          "type": "integer",
+          "format": "int32",
+          "description": "HTTP status code, e.g. 200"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    }
+  }
+};
+      window.ui = SwaggerUIBundle({
+        spec: spec, dom_id: '#swagger-ui', deepLinking: true,
+        presets: [ SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset ],
+        plugins: [ SwaggerUIBundle.plugins.DownloadUrl ],
+        layout: "StandaloneLayout", docExpansion: "list", filter: true, tryItOutEnabled: true
+      });
+    };
+  </script>
+</body>
+</html>

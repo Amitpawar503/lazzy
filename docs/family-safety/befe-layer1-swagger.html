@@ -1,13 +1,32 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>BEFE Layer-1 — Swagger UI</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css"/><style>html{box-sizing:border-box;overflow-y:scroll}*,*:before,*:after{box-sizing:inherit}body{margin:0;background:#fafafa}</style></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script><script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script><script>window.onload=function(){const spec={
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Family Safety - BEFE Layer-1 - Swagger UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css" />
+  <style>
+    html { box-sizing: border-box; overflow-y: scroll; }
+    *, *:before, *:after { box-sizing: inherit; }
+    body { margin: 0; background: #fafafa; }
+  </style>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js" crossorigin></script>
+  <script>
+    window.onload = function() {
+      const spec = {
   "swagger": "2.0",
   "info": {
-    "title": "Family Safety — BEFE Layer-1 (App → Channel BE)",
-    "version": "1.2",
-    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT — business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.",
+    "title": "Family Safety \u2014 BEFE Layer-1 (App \u2192 Channel BE)",
+    "version": "1.3",
+    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT \u2014 business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.\n\nv1.3 (4 Dec 2026) - WHALEBONE PROTECTION STATUS BOUND:\n * Member.protectionSummary (NEW) - compact deviceSafety/parentalControl/adBlocking roll-up + attentionNeeded, for the Home members list / family view page.\n * MemberDetailResponse.protection (NEW, MemberProtection) - full services -> features -> status detail.\n * REMOVED the PENDING placeholders MemberDetailResponse.deviceSafety {status, protections[]} and MemberDetailResponse.parentalControl {activated, screenTimeDailyMinutes} - superseded by `protection`.\n * Source: Whalebone Summary API GET /management/subscriptions/{familyId}/devices/protection-status; falls back to device tags with feature status UNKNOWN (statusSource=DERIVED_FROM_TAGS).\n * All WRITES (toggles, filter, apps, schedule, allow/deny) live in BEFE Layer-3 /protection/* - Layer-1 stays read-only.\n * Response envelope UNCHANGED (flat responseCode/responseMessage/traceId).",
     "x-field-changes": {
       "v1.2": [
         "ENVELOPE: reverted to FLAT `responseCode` + `responseMessage` + `traceId` at top level; removed the `data` wrapper and the `status`/`message`/`errors`/`statusCode` success fields.",
-        "REMOVED `checkInHistory` from the member response (per product decision — Member shows only `latestCheckIn`)."
+        "REMOVED `checkInHistory` from the member response (per product decision \u2014 Member shows only `latestCheckIn`)."
       ],
       "v1.1": [
         "`me` -> `currentMember` (Home).",
@@ -228,20 +247,20 @@
             }
           },
           "429": {
-            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -495,20 +514,20 @@
             }
           },
           "429": {
-            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -683,7 +702,7 @@
                     "memberMsisdn": "919812300003",
                     "displayName": "Dad",
                     "status": "Active",
-                    "message": "Dad's phone was off — off for 4 hours, back on at 10:40 pm"
+                    "message": "Dad's phone was off \u2014 off for 4 hours, back on at 10:40 pm"
                   },
                   {
                     "eventId": "H099",
@@ -692,7 +711,7 @@
                     "memberMsisdn": "919812300002",
                     "displayName": "Mom",
                     "status": "Warned",
-                    "message": "Mom got a spam call — you sent her a warning"
+                    "message": "Mom got a spam call \u2014 you sent her a warning"
                   },
                   {
                     "eventId": "H098",
@@ -701,7 +720,7 @@
                     "memberMsisdn": "919812300003",
                     "displayName": "Dad",
                     "status": "On",
-                    "message": "Device Safety is on for Dad — all protections on"
+                    "message": "Device Safety is on for Dad \u2014 all protections on"
                   }
                 ],
                 "responseCode": "0",
@@ -792,20 +811,20 @@
             }
           },
           "429": {
-            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -1006,7 +1025,7 @@
     "HomeResponse": {
       "type": "object",
       "title": "HomeResponse",
-      "description": "Family/Home aggregate (flat envelope — v1.2)",
+      "description": "Family/Home aggregate (flat envelope \u2014 v1.2)",
       "properties": {
         "familyId": {
           "type": "string"
@@ -1038,11 +1057,11 @@
         },
         "responseCode": {
           "type": "string",
-          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
@@ -1085,7 +1104,7 @@
     "MemberDetailResponse": {
       "type": "object",
       "title": "MemberDetailResponse",
-      "description": "Member detail aggregate (flat envelope — v1.2). `checkInHistory` REMOVED in v1.2. `services`/`latestCheckIn`/`deviceSafety`/`parentalControl` are source-pending.",
+      "description": "Member detail aggregate (flat envelope - v1.2 envelope retained). `checkInHistory` REMOVED in v1.2. v1.3: the PENDING `deviceSafety` and `parentalControl` placeholders are REPLACED by `protection` (MemberProtection), now sourced from Whalebone. `services`/`latestCheckIn` remain source-pending.",
       "properties": {
         "member": {
           "$ref": "#/definitions/Member"
@@ -1099,50 +1118,20 @@
         "latestCheckIn": {
           "$ref": "#/definitions/CheckInEntry"
         },
-        "deviceSafety": {
-          "type": "object",
-          "description": "[PENDING — Whalebone] protection status",
-          "properties": {
-            "status": {
-              "type": "string",
-              "enum": [
-                "ON",
-                "OFF",
-                "PENDING"
-              ]
-            },
-            "protections": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "parentalControl": {
-          "type": "object",
-          "description": "[PENDING] activation + screen-time",
-          "properties": {
-            "activated": {
-              "type": "boolean"
-            },
-            "screenTimeDailyMinutes": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        },
         "responseCode": {
           "type": "string",
-          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
           "description": "End-to-end trace id (X-Request-ID). Replaces the original FSC `transactionId`."
+        },
+        "protection": {
+          "$ref": "#/definitions/MemberProtection"
         }
       },
       "required": [
@@ -1155,7 +1144,7 @@
     "HistoryResponse": {
       "type": "object",
       "title": "HistoryResponse",
-      "description": "Alerts & activity history (flat envelope — v1.2), role-scoped",
+      "description": "Alerts & activity history (flat envelope \u2014 v1.2), role-scoped",
       "properties": {
         "historyInfos": {
           "type": "array",
@@ -1165,11 +1154,11 @@
         },
         "responseCode": {
           "type": "string",
-          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
@@ -1189,7 +1178,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message — for client handling, logs and support correlation. e.g. SH-40001"
+          "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message \u2014 for client handling, logs and support correlation. e.g. SH-40001"
         },
         "message": {
           "type": "string",
@@ -1307,7 +1296,7 @@
     "Member": {
       "type": "object",
       "title": "Member",
-      "description": "Circle member — identity + deviceStatus + latest check-in/alert",
+      "description": "Circle member - identity + deviceStatus + latest check-in/alert + protection roll-up (deviceSafety / parentalControl / adBlocking)",
       "properties": {
         "memberId": {
           "type": "string",
@@ -1359,12 +1348,179 @@
         "featuresBrokenHint": {
           "type": "string",
           "description": "e.g. 'Location is unavailable'"
+        },
+        "protectionSummary": {
+          "$ref": "#/definitions/ProtectionSummary"
         }
       },
       "required": [
         "memberId",
         "msisdn"
       ]
+    },
+    "ProtectionFeature": {
+      "type": "object",
+      "title": "ProtectionFeature",
+      "description": "One feature under a protection service (source: Whalebone Summary API)",
+      "properties": {
+        "feature": {
+          "type": "string",
+          "enum": [
+            "DANGEROUS_DOMAINS",
+            "SCAM_LINKS",
+            "CONTENT_FILTER",
+            "APPLICATION_BLOCKING",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "BLOCKED",
+            "NOT_CONFIGURED",
+            "DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "ACTIVE = protected. BLOCKED = enabled but device not set up (permissions/VPN/accessibility). NOT_CONFIGURED = enabled and set up but nothing configured to block. DISABLED = parent service off. UNKNOWN = Summary API unavailable - render as 'status unavailable', NOT as off."
+        },
+        "inactivityReason": {
+          "type": "string",
+          "enum": [
+            "INSUFFICIENT_PERMISSIONS",
+            "CONTENT_FILTER_NOT_CONFIGURED",
+            "APP_FILTER_NOT_CONFIGURED",
+            "DNS_NOT_RUNNING",
+            "VPN_NOT_ALLOWED",
+            "ACCESSIBILITY_NOT_RUNNING",
+            "SERVICE_DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "null when status=ACTIVE"
+        }
+      },
+      "required": [
+        "feature",
+        "status"
+      ]
+    },
+    "ProtectionService": {
+      "type": "object",
+      "title": "ProtectionService",
+      "description": "One protection service and its features (source: Whalebone)",
+      "properties": {
+        "service": {
+          "type": "string",
+          "enum": [
+            "DEVICE_SAFETY",
+            "PARENTAL_CONTROL",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ],
+          "description": "Derived from the device's Whalebone tags"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProtectionFeature"
+          }
+        }
+      },
+      "required": [
+        "service",
+        "status"
+      ]
+    },
+    "MemberProtection": {
+      "type": "object",
+      "title": "MemberProtection",
+      "description": "Full protection detail for one member. Source: Whalebone Summary API (GET /management/subscriptions/{familyId}/devices/protection-status); falls back to device tags. Full write surface is BEFE Layer-3 (/protection/*).",
+      "properties": {
+        "statusSource": {
+          "type": "string",
+          "enum": [
+            "SUMMARY_API",
+            "DERIVED_FROM_TAGS"
+          ],
+          "description": "DERIVED_FROM_TAGS = Summary API unavailable; feature status is UNKNOWN (on/off still valid)"
+        },
+        "statusAsOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deviceProvisioned": {
+          "type": "boolean",
+          "description": "false = no Whalebone device yet (no service ever enabled)"
+        },
+        "billable": {
+          "type": "boolean",
+          "description": "Whalebone `billable`; true from device creation, independent of tags"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProtectionService"
+          }
+        }
+      }
+    },
+    "ProtectionSummary": {
+      "type": "object",
+      "title": "ProtectionSummary",
+      "description": "Compact per-member protection roll-up for the Home members list. Full detail is on GET /members/{membershipId} (`protection`) or BEFE Layer-3 GET /protection.",
+      "properties": {
+        "deviceSafety": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "parentalControl": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "adBlocking": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "attentionNeeded": {
+          "type": "boolean",
+          "description": "true when any ENABLED service has a feature that is BLOCKED or NOT_CONFIGURED - drives the warning badge on the family view page"
+        },
+        "statusSource": {
+          "type": "string",
+          "enum": [
+            "SUMMARY_API",
+            "DERIVED_FROM_TAGS"
+          ]
+        }
+      }
     }
   }
-};window.ui=SwaggerUIBundle({spec:spec,dom_id:"#swagger-ui",deepLinking:true,presets:[SwaggerUIBundle.presets.apis,SwaggerUIStandalonePreset],plugins:[SwaggerUIBundle.plugins.DownloadUrl],layout:"StandaloneLayout",docExpansion:"list",filter:true,tryItOutEnabled:true});};</script></body></html>
+};
+      window.ui = SwaggerUIBundle({
+        spec: spec, dom_id: '#swagger-ui', deepLinking: true,
+        presets: [ SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset ],
+        plugins: [ SwaggerUIBundle.plugins.DownloadUrl ],
+        layout: "StandaloneLayout", docExpansion: "list", filter: true, tryItOutEnabled: true
+      });
+    };
+  </script>
+</body>
+</html>

@@ -2,8 +2,8 @@
   "swagger": "2.0",
   "info": {
     "title": "Family Safety — BEFE Layer-1 (App → Channel BE)",
-    "version": "1.2",
-    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT — business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.",
+    "version": "1.3",
+    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT — business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.\n\nv1.3 (4 Dec 2026) - WHALEBONE PROTECTION STATUS BOUND:\n * Member.protectionSummary (NEW) - compact deviceSafety/parentalControl/adBlocking roll-up + attentionNeeded, for the Home members list / family view page.\n * MemberDetailResponse.protection (NEW, MemberProtection) - full services -> features -> status detail.\n * REMOVED the PENDING placeholders MemberDetailResponse.deviceSafety {status, protections[]} and MemberDetailResponse.parentalControl {activated, screenTimeDailyMinutes} - superseded by `protection`.\n * Source: Whalebone Summary API GET /management/subscriptions/{familyId}/devices/protection-status; falls back to device tags with feature status UNKNOWN (statusSource=DERIVED_FROM_TAGS).\n * All WRITES (toggles, filter, apps, schedule, allow/deny) live in BEFE Layer-3 /protection/* - Layer-1 stays read-only.\n * Response envelope UNCHANGED (flat responseCode/responseMessage/traceId).",
     "x-field-changes": {
       "v1.2": [
         "ENVELOPE: reverted to FLAT `responseCode` + `responseMessage` + `traceId` at top level; removed the `data` wrapper and the `status`/`message`/`errors`/`statusCode` success fields.",
@@ -1085,7 +1085,7 @@
     "MemberDetailResponse": {
       "type": "object",
       "title": "MemberDetailResponse",
-      "description": "Member detail aggregate (flat envelope — v1.2). `checkInHistory` REMOVED in v1.2. `services`/`latestCheckIn`/`deviceSafety`/`parentalControl` are source-pending.",
+      "description": "Member detail aggregate (flat envelope - v1.2 envelope retained). `checkInHistory` REMOVED in v1.2. v1.3: the PENDING `deviceSafety` and `parentalControl` placeholders are REPLACED by `protection` (MemberProtection), now sourced from Whalebone. `services`/`latestCheckIn` remain source-pending.",
       "properties": {
         "member": {
           "$ref": "#/definitions/Member"
@@ -1099,39 +1099,6 @@
         "latestCheckIn": {
           "$ref": "#/definitions/CheckInEntry"
         },
-        "deviceSafety": {
-          "type": "object",
-          "description": "[PENDING — Whalebone] protection status",
-          "properties": {
-            "status": {
-              "type": "string",
-              "enum": [
-                "ON",
-                "OFF",
-                "PENDING"
-              ]
-            },
-            "protections": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "parentalControl": {
-          "type": "object",
-          "description": "[PENDING] activation + screen-time",
-          "properties": {
-            "activated": {
-              "type": "boolean"
-            },
-            "screenTimeDailyMinutes": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        },
         "responseCode": {
           "type": "string",
           "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
@@ -1143,6 +1110,9 @@
         "traceId": {
           "type": "string",
           "description": "End-to-end trace id (X-Request-ID). Replaces the original FSC `transactionId`."
+        },
+        "protection": {
+          "$ref": "#/definitions/MemberProtection"
         }
       },
       "required": [
@@ -1307,7 +1277,7 @@
     "Member": {
       "type": "object",
       "title": "Member",
-      "description": "Circle member — identity + deviceStatus + latest check-in/alert",
+      "description": "Circle member - identity + deviceStatus + latest check-in/alert + protection roll-up (deviceSafety / parentalControl / adBlocking)",
       "properties": {
         "memberId": {
           "type": "string",
@@ -1359,12 +1329,169 @@
         "featuresBrokenHint": {
           "type": "string",
           "description": "e.g. 'Location is unavailable'"
+        },
+        "protectionSummary": {
+          "$ref": "#/definitions/ProtectionSummary"
         }
       },
       "required": [
         "memberId",
         "msisdn"
       ]
+    },
+    "ProtectionFeature": {
+      "type": "object",
+      "title": "ProtectionFeature",
+      "description": "One feature under a protection service (source: Whalebone Summary API)",
+      "properties": {
+        "feature": {
+          "type": "string",
+          "enum": [
+            "DANGEROUS_DOMAINS",
+            "SCAM_LINKS",
+            "CONTENT_FILTER",
+            "APPLICATION_BLOCKING",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "BLOCKED",
+            "NOT_CONFIGURED",
+            "DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "ACTIVE = protected. BLOCKED = enabled but device not set up (permissions/VPN/accessibility). NOT_CONFIGURED = enabled and set up but nothing configured to block. DISABLED = parent service off. UNKNOWN = Summary API unavailable - render as 'status unavailable', NOT as off."
+        },
+        "inactivityReason": {
+          "type": "string",
+          "enum": [
+            "INSUFFICIENT_PERMISSIONS",
+            "CONTENT_FILTER_NOT_CONFIGURED",
+            "APP_FILTER_NOT_CONFIGURED",
+            "DNS_NOT_RUNNING",
+            "VPN_NOT_ALLOWED",
+            "ACCESSIBILITY_NOT_RUNNING",
+            "SERVICE_DISABLED",
+            "UNKNOWN"
+          ],
+          "description": "null when status=ACTIVE"
+        }
+      },
+      "required": [
+        "feature",
+        "status"
+      ]
+    },
+    "ProtectionService": {
+      "type": "object",
+      "title": "ProtectionService",
+      "description": "One protection service and its features (source: Whalebone)",
+      "properties": {
+        "service": {
+          "type": "string",
+          "enum": [
+            "DEVICE_SAFETY",
+            "PARENTAL_CONTROL",
+            "AD_BLOCKING"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED"
+          ],
+          "description": "Derived from the device's Whalebone tags"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProtectionFeature"
+          }
+        }
+      },
+      "required": [
+        "service",
+        "status"
+      ]
+    },
+    "MemberProtection": {
+      "type": "object",
+      "title": "MemberProtection",
+      "description": "Full protection detail for one member. Source: Whalebone Summary API (GET /management/subscriptions/{familyId}/devices/protection-status); falls back to device tags. Full write surface is BEFE Layer-3 (/protection/*).",
+      "properties": {
+        "statusSource": {
+          "type": "string",
+          "enum": [
+            "SUMMARY_API",
+            "DERIVED_FROM_TAGS"
+          ],
+          "description": "DERIVED_FROM_TAGS = Summary API unavailable; feature status is UNKNOWN (on/off still valid)"
+        },
+        "statusAsOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deviceProvisioned": {
+          "type": "boolean",
+          "description": "false = no Whalebone device yet (no service ever enabled)"
+        },
+        "billable": {
+          "type": "boolean",
+          "description": "Whalebone `billable`; true from device creation, independent of tags"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProtectionService"
+          }
+        }
+      }
+    },
+    "ProtectionSummary": {
+      "type": "object",
+      "title": "ProtectionSummary",
+      "description": "Compact per-member protection roll-up for the Home members list. Full detail is on GET /members/{membershipId} (`protection`) or BEFE Layer-3 GET /protection.",
+      "properties": {
+        "deviceSafety": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "parentalControl": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "adBlocking": {
+          "type": "string",
+          "enum": [
+            "ENABLED",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "attentionNeeded": {
+          "type": "boolean",
+          "description": "true when any ENABLED service has a feature that is BLOCKED or NOT_CONFIGURED - drives the warning badge on the family view page"
+        },
+        "statusSource": {
+          "type": "string",
+          "enum": [
+            "SUMMARY_API",
+            "DERIVED_FROM_TAGS"
+          ]
+        }
+      }
     }
   }
 }

@@ -1,0 +1,920 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Family Safety — Device Safety &amp; Parental Control: HLD &amp; LLD (BEFE ↔ Whalebone)</h1>
+<p>Diagrams on this page are Mermaid. Paste each block into a Mermaid Diagram macro (or type <code>/mermaid</code>) when you create the page.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Scope</strong></td>
+<td>BEFE Layer-3 — Device Safety, Parental Control, Ad Blocking</td>
+</tr>
+<tr>
+<td><strong>Swagger</strong></td>
+<td>Family Safety — BEFE Layer-3, v1.0 (<code>befe-layer3-swagger.json</code>)</td>
+</tr>
+<tr>
+<td><strong>Contract page</strong></td>
+<td>BEFE Device Safety &amp; Parental Control API Contract</td>
+</tr>
+<tr>
+<td><strong>Owner</strong></td>
+<td>Amit Pawar, Channel BE / Family Safety Orchestrator</td>
+</tr>
+<tr>
+<td><strong>Page version</strong></td>
+<td>1.0 · <strong>Last updated</strong> 4 Dec 2026</td>
+</tr>
+<tr>
+<td><strong>Downstream</strong></td>
+<td>Whalebone Device Management (<code>retail.apac-01.whalebone.io/3</code>) · Whalebone Events / URL events / Content (<code>api.apac-01.whalebone.io/whalebone/2</code>) · Airtel UCM</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h1>Part A — HLD</h1>
+<h2>A1. System context (block diagram)</h2>
+<div class="mermaid" id="mmd_0">
+flowchart TB
+    subgraph CLIENT[Client tier]
+      APP[Thanks App / PageSpace<br/>protection screens]
+    end
+    subgraph GATEWAY[BEFE / Guardian — Layer-3 gateway]
+      L3[/befe/fsc/v1/protection*/]
+    end
+    subgraph ORCH[Channel BE — Family Safety orchestrator]
+      AUTH[AuthZ: token to caller + role]
+      UCMC[UCM may-manage check]
+      ENS[Provisioning: ensure subscription + device]
+      RMW[Read-modify-write engine]
+      NORM[Enum normaliser + degrade handler]
+    end
+    subgraph WB[Whalebone]
+      WBM[(Device Management<br/>subscriptions · devices · tags<br/>filter · applications<br/>scheduled-filter · whitelist · blacklist<br/>pair-app · unpair-app)]
+      WBS[(Summary API — in dev<br/>devices/protection-status)]
+      WBE[(Events · URL events · Content<br/>events/search · urlevents/search<br/>content/search · content/stats)]
+    end
+    UCM[(Airtel UCM<br/>names · relationship · may-manage)]
+    FSC[(FSC / Network /fsc<br/>circle · check-in · SOS<br/>NOT used here)]
+    APP -->|HTTPS Bearer| L3
+    L3 --> AUTH --> UCMC --> ENS --> RMW --> NORM
+    UCMC --> UCM
+    ENS --> WBM
+    RMW --> WBM
+    NORM --> WBS
+    NORM --> WBE
+    ORCH -. not called .- FSC
+</div>
+<p><strong>Boundary rule:</strong> FSC owns circle membership, check-in and SOS. Whalebone owns device-safety, parental-control and ad-blocking. Layer-3 never calls FSC; Layer-2 never calls Whalebone. The only shared dependency is <strong>UCM</strong>, used by both for names and authorisation.</p>
+<h2>A2. Layer map</h2>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Resources</th>
+<th>System of record</th>
+<th>Shape</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Layer-1</td>
+<td><code>/home</code>, <code>/members/{membershipId}</code>, <code>/history</code></td>
+<td>FSC + UCM (+ <strong>Whalebone protection status</strong>, new)</td>
+<td>aggregate reads</td>
+</tr>
+<tr>
+<td>Layer-2</td>
+<td><code>/checkins</code>, <code>/sos</code></td>
+<td>FSC trigger APIs</td>
+<td>merged GET + unified action POST</td>
+</tr>
+<tr>
+<td><strong>Layer-3</strong></td>
+<td><code>/protection</code>, <code>/protection/services</code>, <code>/filter</code>, <code>/apps</code>, <code>/schedule</code>, <code>/lists</code>, <code>/activity</code>, <code>/pairing</code></td>
+<td><strong>Whalebone</strong></td>
+<td>status read + unified toggle + per-feature GET/POST</td>
+</tr>
+</tbody>
+</table>
+<h2>A3. Data sources &amp; degrade policy</h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Source</th>
+<th>On failure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Service on/off (tags)</td>
+<td>Whalebone Device Mgmt</td>
+<td><strong>502 <code>SH-50303</code></strong> — system of record, not degradable</td>
+</tr>
+<tr>
+<td>Feature protection status</td>
+<td>Whalebone Summary API</td>
+<td>degrade to <code>statusSource:DERIVED_FROM_TAGS</code> + status <code>UNKNOWN</code> (<strong>no 5xx</strong>)</td>
+</tr>
+<tr>
+<td>Filter / apps / schedule settings</td>
+<td>Whalebone Device Mgmt</td>
+<td><strong>502 <code>SH-50303</code></strong> on the dedicated endpoints; omitted from <code>/protection</code> if only <code>include=SERVICES</code> was asked</td>
+</tr>
+<tr>
+<td>Member names, relationship</td>
+<td>UCM</td>
+<td>degrade to masked MSISDN (<strong>no 5xx</strong>)</td>
+</tr>
+<tr>
+<td>May-manage authorisation</td>
+<td>UCM</td>
+<td><strong>fail closed → 403 <code>SH-40301</code></strong> (never assume allowed)</td>
+</tr>
+<tr>
+<td>Blocked activity + counts</td>
+<td>Whalebone Events / URL events / Content</td>
+<td><code>200</code> with <code>available:false</code> when not yet released; <code>502</code> on a real failure</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>One asymmetry worth stating explicitly: <strong>name enrichment fails open</strong> (show a masked number), <strong>authorisation fails closed</strong> (deny). A UCM outage must never widen who can disable someone else's protection.</p>
+</blockquote>
+<h2>A4. The four behaviours BEFE hides from the app</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Whalebone behaviour</th>
+<th>BEFE mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Nothing exists at pack purchase — no family, no devices</td>
+<td>Lazy provisioning inside the first <code>ENABLE</code> (A5)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Every <code>PUT</code> is a <strong>full replacement</strong>; omitted fields are cleared</td>
+<td>Read-modify-write on every write (B2)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>No actor authorisation — any device in the subscription can be changed</td>
+<td>UCM may-manage check before any Whalebone call</td>
+</tr>
+<tr>
+<td>4</td>
+<td>kebab-case, open-ended enums</td>
+<td>Normalise to <code>UPPER_SNAKE</code>; unknown → <code>UNKNOWN</code></td>
+</tr>
+</tbody>
+</table>
+<h2>A5. Device lifecycle (state diagram)</h2>
+<div class="mermaid" id="mmd_1">
+stateDiagram-v2
+    [*] --> NoFamily: pack not bought
+    NoFamily --> FamilyOnly: POST /management/subscriptions<br/>(purchase hook OR first ENABLE)
+    note right of FamilyOnly
+        Family exists, NO devices, NO tags.
+        Family itself is NOT billed.
+    end note
+    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST /management/devices {tags:[service]}
+    DeviceTagged --> DeviceTagged: ENABLE/DISABLE a service<br/>GET + PUT device (tags +/- )
+    DeviceTagged --> DeviceNoTags: DISABLE every service<br/>PUT device {tags: []}
+    note right of DeviceNoTags
+        STILL PROVISIONED and STILL BILLABLE.
+        Settings cleared by Whalebone, not restored on re-enable.
+    end note
+    DeviceNoTags --> DeviceTagged: ENABLE again<br/>(settings start from scratch)
+    DeviceTagged --> Removed: member removed / left Airtel<br/>DELETE /management/devices
+    DeviceNoTags --> Removed: member removed<br/>DELETE /management/devices
+    note right of Removed
+        Billing for this device STOPS.
+    end note
+    FamilyOnly --> Wiped: family unsubscribes<br/>DELETE /management/subscriptions
+    DeviceTagged --> Wiped
+    DeviceNoTags --> Wiped
+    note right of Wiped
+        IRREVERSIBLE: every device, setting,
+        allow/deny list and history deleted.
+        Re-subscribe starts from scratch.
+    end note
+    Removed --> [*]
+    Wiped --> [*]
+</div>
+<p><strong>Billing consequence:</strong> <code>DeviceNoTags</code> is billable. &quot;Disable all services&quot; and &quot;remove member&quot; are different operations with different billing outcomes — the UI must not conflate them.</p>
+<hr>
+<h1>Part B — LLD</h1>
+<h2>B1. Flow 1 &amp; 2 — toggle disable (device safety / parental / both), admin or member</h2>
+<div class="mermaid" id="mmd_2">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE Layer-3
+    participant CBE as Channel BE
+    participant UCM
+    participant WBM as Whalebone Device Mgmt
+    App->>BEFE: POST /protection/services<br/>{ membershipId?, services:[DEVICE_SAFETY,PARENTAL_CONTROL], action:DISABLE }
+    BEFE->>CBE: forward + caller MSISDN/role from token
+    alt target is another member (flow 2)
+        CBE->>UCM: may caller manage membershipId?
+        UCM-->>CBE: allowed / denied
+        Note over CBE: denied or UCM down -> 403 SH-40301 (fail closed)
+    else target is own device (flow 1)
+        Note over CBE: no may-manage check needed
+    end
+    CBE->>CBE: membershipId -> memberMsisdn
+    CBE->>WBM: GET /management/subscriptions/{familyId}
+    alt 404
+        CBE->>WBM: POST /management/subscriptions {subscription_id}
+    end
+    CBE->>WBM: GET /management/devices/{msisdn}
+    alt 404 and action=DISABLE
+        CBE-->>BEFE: no-op success (changed:false)
+    else 404 and action=ENABLE
+        CBE->>WBM: POST /management/devices {device_id, subscription_id, tags:[services]}
+    else device exists
+        WBM-->>CBE: { tags, name, friendly_name, billable }
+        CBE->>CBE: newTags = tags MINUS services (DISABLE) / PLUS services (ENABLE)
+        CBE->>WBM: PUT /management/devices/{msisdn}<br/>{ tags:newTags, name, friendly_name }  <-- ALL fields resent
+        WBM-->>CBE: updated
+    end
+    CBE->>CBE: warnings[] (schedule deleted, settings not restored)<br/>activeServices = remaining tags
+    CBE-->>BEFE: ServiceToggleData
+    BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+</div>
+<p><strong>Why the PUT resends <code>name</code> and <code>friendly_name</code>:</strong> the Whalebone PUT replaces the whole device object. Sending only <code>tags</code> would clear the device's name and friendly name. This is the most common way to corrupt a device record, so the read in step 10 is <strong>mandatory</strong>, not an optimisation.</p>
+<p><strong>Disabling device safety cascades to its features.</strong> After the toggle, <code>GET /protection</code> reports <code>DANGEROUS_DOMAINS</code> and <code>SCAM_LINKS</code> as <code>DISABLED</code> with <code>inactivityReason: SERVICE_DISABLED</code> — the features are not separately togglable.</p>
+<h2>B2. Read-modify-write engine (the full-replacement guard)</h2>
+<p>Every Layer-3 write goes through one code path. This is the core of the LLD.</p>
+<div class="mermaid" id="mmd_3">
+flowchart TB
+    A[POST write request<br/>delta only] --> B[Resolve target: membershipId -> msisdn]
+    B --> C[AuthZ: own device? else UCM may-manage]
+    C -- denied --> E403[403 SH-40301]
+    C -- ok --> D[GET current object from Whalebone]
+    D -- 404 --> D4{action}
+    D4 -- DISABLE / REMOVE --> NOOP[200 no-op, changed:false]
+    D4 -- ENABLE --> PROV[provision: POST device with tags]
+    D -- 200 --> E[Merge: apply ONLY the delta keys<br/>onto the full current object]
+    E --> F[Validate merged object<br/>whole hours · appId in catalogue · enum known]
+    F -- invalid --> E400[400 SH-40001 with field]
+    F -- valid --> G[PUT the COMPLETE object back]
+    G -- TOO_MANY_RECORDS --> E409[409 SH-40902]
+    G -- 5xx / timeout --> E502[502 SH-50303 / 504 SH-50401]
+    G -- 200 --> H[Normalise enums · build warnings]
+    H --> I[200 data + status:SUCCESS]
+</div>
+<table>
+<thead>
+<tr>
+<th>Write endpoint</th>
+<th>Object read first</th>
+<th>Merge key</th>
+<th>Consequence if skipped</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /protection/services</code></td>
+<td>device (<code>tags</code>,<code>name</code>,<code>friendly_name</code>)</td>
+<td>tag set</td>
+<td>name/friendly_name cleared; other services switched off</td>
+</tr>
+<tr>
+<td><code>POST /protection/filter</code></td>
+<td><code>/filter</code> (<code>threats</code>,<code>contents</code>)</td>
+<td>threatType / contentType</td>
+<td>every unlisted threat &amp; content type unblocked — <strong>incl. ad blocking</strong></td>
+</tr>
+<tr>
+<td><code>POST /protection/apps</code></td>
+<td><code>/applications</code></td>
+<td>appId</td>
+<td>every unlisted app unblocked</td>
+</tr>
+<tr>
+<td><code>POST /protection/lists</code></td>
+<td><code>/whitelist</code> or <code>/blacklist</code></td>
+<td>domain</td>
+<td>whole list replaced</td>
+</tr>
+<tr>
+<td><code>POST /protection/schedule</code></td>
+<td>— (full set always supplied by the screen)</td>
+<td>contentType</td>
+<td>n/a — the screen owns the whole schedule</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><code>POST /protection/schedule</code> is the one write that does not need a pre-read, because the schedule screen always holds and submits the complete schedule for the member. If that UI assumption changes, it must move to read-modify-write too.</p>
+</blockquote>
+<h2>B3. Flow 3 — family view page (with Summary API fallback)</h2>
+<div class="mermaid" id="mmd_4">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE Layer-3
+    participant CBE as Channel BE
+    participant WBS as Whalebone Summary API
+    participant WBM as Whalebone Device Mgmt
+    participant UCM
+    App->>BEFE: GET /protection  (no membershipId = whole family)
+    BEFE->>CBE: forward
+    CBE->>UCM: resolve familyId + member names (parallel)
+    CBE->>WBS: GET /management/subscriptions/{familyId}/devices/protection-status
+    alt Summary API available
+        WBS-->>CBE: devices[] -> services[] -> features[] + status + inactivity_reason
+        CBE->>CBE: statusSource = SUMMARY_API
+    else Summary API in development / fails
+        CBE->>WBM: GET /management/subscriptions/{familyId}/devices
+        WBM-->>CBE: devices + tags (= which services are ON)
+        loop per member shown
+            CBE->>WBM: GET /management/devices/{msisdn}/filter
+            CBE->>WBM: GET /management/devices/{msisdn}/applications
+            CBE->>WBM: GET /management/devices/{msisdn}/scheduled-filter
+        end
+        CBE->>CBE: statusSource = DERIVED_FROM_TAGS<br/>feature status = UNKNOWN (no on-device signal)
+    end
+    UCM-->>CBE: display names (degrade -> masked MSISDN)
+    CBE->>CBE: normalise kebab -> UPPER_SNAKE
+    CBE-->>BEFE: ProtectionStatusData
+    BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+</div>
+<p><strong>Fan-out cost.</strong> The fallback is <code>1 + 3n</code> calls for an <em>n</em>-member family. Mitigations until the Summary API ships:</p>
+<ul>
+<li><code>include=SERVICES</code> returns on/off only → <strong>1 call</strong> (used by the view page's status refresh).</li>
+<li>Per-member feature reads are issued <strong>in parallel</strong>, capped by a bulkhead (B6).</li>
+<li>A short-TTL cache (B5) serves repeat page opens.</li>
+<li>The same status is folded into Layer-1 <code>/home</code>, so the view page does not pay this twice.</li>
+</ul>
+<p><strong>App contract:</strong> when <code>statusSource</code> is <code>DERIVED_FROM_TAGS</code>, feature <code>status</code> is <code>UNKNOWN</code> and <strong>must render as &quot;status unavailable&quot;, never as &quot;off&quot;</strong>. Showing <code>UNKNOWN</code> as off would tell a parent their child is unprotected when they may be protected.</p>
+<h2>B4. Flow 4 — feature detail screens (fan-out)</h2>
+<div class="mermaid" id="mmd_5">
+flowchart TB
+    subgraph SCREEN[Feature detail screen]
+      S1[Content filtering]
+      S2[App blocking]
+      S3[Device safety]
+      S4[Ad blocking]
+    end
+    S1 --> F1[GET /protection/filter] --> W1[(/management/devices/MSISDN/filter)]
+    S1 --> F2[GET /protection/activity?category=CONTENT] --> W2[(/content/search + /content/stats)]
+    S2 --> F3[GET /protection/apps] --> W3[(/management/devices/MSISDN/applications)]
+    S3 --> F4[GET /protection/activity?category=THREATS] --> W4[(/events/search)]
+    S3 --> F5[GET /protection/activity?category=SCAM_LINKS] --> W5[(/urlevents/search)]
+    S3 --> F1
+    S4 --> F6[GET /protection/activity?category=ADS] --> W2
+    S4 --> F1
+</div>
+<table>
+<thead>
+<tr>
+<th>Screen element</th>
+<th>BEFE call</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Content filter switches</td>
+<td><code>GET /protection/filter</code></td>
+<td>complete content-type catalogue</td>
+</tr>
+<tr>
+<td>&quot;N items blocked&quot; tile</td>
+<td><code>GET /protection/activity?category=CONTENT&amp;countsOnly=true</code></td>
+<td>counts only, no event list</td>
+</tr>
+<tr>
+<td>Blocked content history</td>
+<td><code>GET /protection/activity?category=CONTENT</code></td>
+<td>paged via <code>cursor</code></td>
+</tr>
+<tr>
+<td>Apps blocked list</td>
+<td><code>GET /protection/apps</code></td>
+<td>whole catalogue + blocked flag</td>
+</tr>
+<tr>
+<td>Threats blocked</td>
+<td><code>GET /protection/activity?category=THREATS</code></td>
+<td>Events API, <code>scroll=true</code> paging</td>
+</tr>
+<tr>
+<td>Scam links blocked</td>
+<td><code>GET /protection/activity?category=SCAM_LINKS</code></td>
+<td>URL events API, ≤90 days, <code>device_id</code> repeats up to 50 members</td>
+</tr>
+<tr>
+<td>Ads blocked count</td>
+<td><code>GET /protection/activity?category=ADS&amp;countsOnly=true</code></td>
+<td>Content API with <code>content_types=advertisement</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Counting rule to carry into the UI:</strong> a record counts once in <code>total</code> and once under <strong>each</strong> of its content types and apps, so per-type counts can sum to more than <code>total</code>. Do not compute &quot;other&quot; as <code>total − Σ(types)</code>.</p>
+<p><strong>Availability:</strong> <code>CONTENT</code> and <code>ADS</code> return <code>200</code> with <code>available:false</code> / <code>unavailableReason: CONTENT_API_NOT_RELEASED</code> until <strong>18 Dec 2026</strong>. <code>THREATS</code> and <code>SCAM_LINKS</code> work now. Retention is 90 days everywhere; a wider <code>fromDate</code> is clamped and reported via <code>RETENTION_EXCEEDED</code>.</p>
+<h2>B5. Flow 5 — content filter schedule</h2>
+<div class="mermaid" id="mmd_6">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE Layer-3
+    participant CBE as Channel BE
+    participant WBM as Whalebone Device Mgmt
+    App->>BEFE: GET /protection/schedule?membershipId=MEM002
+    BEFE->>CBE: forward
+    CBE->>WBM: GET /management/devices/{msisdn}/scheduled-filter
+    WBM-->>CBE: contents[] { content_type, blocking_schedule{mon:[{start,end}]} }
+    CBE->>CBE: map to schedules[] { contentType, blockingSchedule[{day,slots}] }
+    CBE-->>BEFE: ScheduleData
+    BEFE-->>App: 200 schedule
+    App->>BEFE: POST /protection/schedule { membershipId, schedules[] }
+    BEFE->>CBE: forward
+    CBE->>CBE: validate WHOLE HOURS (HH:00) -> else 400 SH-40001
+    CBE->>WBM: GET /management/devices/{msisdn}/filter
+    WBM-->>CBE: current content types
+    CBE->>CBE: any scheduled contentType NOT blocked in /filter -> warnings[] (not an error)
+    CBE->>WBM: PUT /management/devices/{msisdn}/scheduled-filter<br/>{contents:[{content_type, blocking_schedule{mon:[...]}}]}
+    WBM-->>CBE: saved
+    CBE-->>BEFE: ScheduleData + warnings
+    BEFE-->>App: 200 { data, status:SUCCESS }
+</div>
+<table>
+<thead>
+<tr>
+<th>LLD rule</th>
+<th>Implementation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Whole hours only</td>
+<td>regex <code>^([01][0-9]|2[0-3]):00$</code> on <code>startTime</code>/<code>endTime</code>; reject <code>400 SH-40001</code> with <code>field</code></td>
+</tr>
+<tr>
+<td>Schedule needs the content type ON</td>
+<td>pre-read <code>/filter</code>; mismatch → <code>warnings[]</code>, save still proceeds (the parent may switch the type on next)</td>
+</tr>
+<tr>
+<td>Day mapping</td>
+<td><code>blockingSchedule[{day:MON, slots:[…]}]</code> ⇄ <code>blocking_schedule.mon</code> (array ⇄ keyed object, <code>start</code>/<code>end</code>)</td>
+</tr>
+<tr>
+<td>Parental control off deletes schedules</td>
+<td>surfaced as a <code>warnings[]</code> entry on the <strong>toggle</strong> response, before the data is lost</td>
+</tr>
+</tbody>
+</table>
+<h2>B6. Flow 6 — allow / deny list (family level, admin only)</h2>
+<div class="mermaid" id="mmd_7">
+sequenceDiagram
+    autonumber
+    participant App
+    participant BEFE as BEFE Layer-3
+    participant CBE as Channel BE
+    participant WBM as Whalebone Device Mgmt
+    App->>BEFE: GET /protection/lists
+    BEFE->>CBE: forward
+    CBE->>CBE: caller is ADMIN? else 403 SH-40301
+    Note over CBE: membershipId present -> 400 SH-40002<br/>(per-device lists do not exist at Whalebone)
+    par merged read
+        CBE->>WBM: GET /management/subscriptions/{familyId}/whitelist
+    and
+        CBE->>WBM: GET /management/subscriptions/{familyId}/blacklist
+    end
+    WBM-->>CBE: allow + deny domains
+    CBE-->>BEFE: ListsData { allowList[], denyList[] }
+    BEFE-->>App: 200
+    App->>BEFE: POST /protection/lists { listType:DENY, action:ADD, domains[] }
+    BEFE->>CBE: forward
+    CBE->>WBM: GET .../blacklist  (read-modify-write)
+    WBM-->>CBE: current list
+    CBE->>CBE: ADD -> union (already present -> skippedDomains)<br/>REMOVE -> difference<br/>REPLACE -> overwrite
+    CBE->>WBM: PUT .../blacklist  (complete list)
+    WBM-->>CBE: saved
+    CBE-->>BEFE: ListsActionData { appliedDomains, skippedDomains, listSize, appliesTo:ALL_FAMILY_DEVICES }
+    BEFE-->>App: 200
+</div>
+<p><strong>Design answer to the &quot;separate API for subscriptionId&quot; ask:</strong> <code>/protection/lists</code> takes <strong>no <code>membershipId</code></strong> at all. It is family-scoped by construction, admin-gated, and returns <code>appliesTo: ALL_FAMILY_DEVICES</code> so the UI can state plainly that the list covers every device. A <code>membershipId</code> is a <code>400 SH-40002</code> rather than being silently ignored — an ignored parameter would let the UI imply per-device lists that do not exist.</p>
+<h2>B7. Cross-cutting LLD</h2>
+<h3>Caching</h3>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>TTL</th>
+<th>Key</th>
+<th>Invalidate on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Protection status (<code>/protection</code>)</td>
+<td>30 s</td>
+<td><code>familyId</code> (+<code>membershipId</code>)</td>
+<td>any <code>POST /protection/*</code> for that family</td>
+</tr>
+<tr>
+<td>Filter / apps catalogue</td>
+<td>60 s</td>
+<td><code>msisdn</code> + resource</td>
+<td>the matching <code>POST</code></td>
+</tr>
+<tr>
+<td>App + threat catalogues (static lists)</td>
+<td>15 min</td>
+<td>global</td>
+<td>deploy / manual flush</td>
+</tr>
+<tr>
+<td>UCM names</td>
+<td>5 min</td>
+<td><code>familyId</code></td>
+<td>membership change</td>
+</tr>
+<tr>
+<td>Activity pages</td>
+<td><strong>not cached</strong></td>
+<td>—</td>
+<td>cursor is ~60 s downstream</td>
+</tr>
+<tr>
+<td>Allow/deny lists</td>
+<td>60 s</td>
+<td><code>familyId</code></td>
+<td><code>POST /protection/lists</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every write <strong>evicts</strong> the affected read keys before returning, so the screen that triggered the write re-reads fresh state.</p>
+<h3>Idempotency &amp; concurrency</h3>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Handling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeat toggle (double tap)</td>
+<td>Target state is absolute (<code>ENABLE</code>/<code>DISABLE</code>, not &quot;flip&quot;), so a repeat is a no-op returning <code>changed:false</code></td>
+</tr>
+<tr>
+<td>Two admins editing the same device</td>
+<td>Whalebone has no ETag/If-Match, so last-write-wins. BEFE narrows the window by reading immediately before the PUT and serialising writes <strong>per <code>msisdn</code></strong> (short lock / single-flight)</td>
+</tr>
+<tr>
+<td>Retry after a timeout</td>
+<td>Writes are naturally idempotent (absolute target state), so a retry is safe — <code>PUT</code> of the same merged object yields the same result</td>
+</tr>
+<tr>
+<td>Partial multi-service toggle</td>
+<td><code>results[]</code> reports each service separately; a failure after the first PUT returns <code>502</code> with the services already applied listed in <code>results[]</code></td>
+</tr>
+</tbody>
+</table>
+<h3>Resilience (same pattern as the FSC adapter)</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Value</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Circuit breaker</td>
+<td>per Whalebone host (Device Mgmt vs Events/Content separately)</td>
+<td>an Events outage must not block toggles</td>
+</tr>
+<tr>
+<td><code>@Retry</code></td>
+<td>2 attempts, exponential backoff, <strong>GET only</strong></td>
+<td>writes are retried only on connect/timeout, never on a 4xx</td>
+</tr>
+<tr>
+<td>Timeout</td>
+<td>3 s connect / 5 s read</td>
+<td><code>504 SH-50401</code> on breach</td>
+</tr>
+<tr>
+<td>Bulkhead</td>
+<td>caps parallel per-member fan-out in <code>/protection</code> fallback</td>
+<td>protects against a large family stampeding Whalebone</td>
+</tr>
+<tr>
+<td><code>CallNotPermittedException</code></td>
+<td>→ <code>502 SH-50303</code> with <code>CIRCUIT_IN_OPEN_STATE</code> in the log, not a 500</td>
+<td>matches the Layer-1/2 handler</td>
+</tr>
+</tbody>
+</table>
+<h3>Observability</h3>
+<table>
+<thead>
+<tr>
+<th>Signal</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>traceId</code> on every downstream call</td>
+<td>one id App → BEFE → Channel BE → Whalebone</td>
+</tr>
+<tr>
+<td><code>protection_status_source{source=SUMMARY_API|DERIVED_FROM_TAGS}</code></td>
+<td>tells us when the Summary API is actually live, and how often the page shows <code>UNKNOWN</code></td>
+</tr>
+<tr>
+<td><code>protection_degrade_total{dependency=ucm_name|summary_api}</code></td>
+<td>the silent soft-fail counter — a degrade must never be invisible</td>
+</tr>
+<tr>
+<td><code>protection_provision_total{step=subscription|device}</code></td>
+<td>how often lazy provisioning fires = how often the purchase hook was missed</td>
+</tr>
+<tr>
+<td><code>protection_rmw_conflict_total</code></td>
+<td>per-msisdn write serialisation contention</td>
+</tr>
+<tr>
+<td><code>whalebone_call_duration{endpoint,outcome}</code></td>
+<td>per-endpoint latency/errors</td>
+</tr>
+</tbody>
+</table>
+<h3>Security</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Implementation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Whalebone API key never reaches the handset</td>
+<td>all Whalebone calls are server-side; <code>/protection/pairing</code> returns only a single-use token</td>
+</tr>
+<tr>
+<td>Pairing tokens are single use</td>
+<td>a second <code>PAIR</code> issues a new token and invalidates the previous one</td>
+</tr>
+<tr>
+<td><code>familyId</code> is never app-supplied</td>
+<td>resolved from the token via UCM; prevents cross-family access by parameter tampering</td>
+</tr>
+<tr>
+<td>AuthZ fails closed</td>
+<td>UCM unavailable → <code>403</code>, never &quot;assume allowed&quot;</td>
+</tr>
+<tr>
+<td>Destructive calls are not exposed</td>
+<td><code>DELETE subscription</code> / <code>DELETE device</code> are not Layer-3 endpoints; they sit behind membership/billing flows with explicit confirmation</td>
+</tr>
+</tbody>
+</table>
+<h2>B8. Error mapping (Whalebone → BEFE)</h2>
+<table>
+<thead>
+<tr>
+<th>Whalebone</th>
+<th>BEFE</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>404</code> on subscription</td>
+<td>auto-create, then continue</td>
+<td>not surfaced to the app</td>
+</tr>
+<tr>
+<td><code>404</code> on device, <code>ENABLE</code></td>
+<td>auto-create with tags, then continue</td>
+<td>not surfaced</td>
+</tr>
+<tr>
+<td><code>404</code> on device, <code>DISABLE</code></td>
+<td><code>200</code> no-op, <code>changed:false</code></td>
+<td>nothing to turn off is not an error</td>
+</tr>
+<tr>
+<td><code>404</code> on device, feature GET/POST</td>
+<td><code>404 SH-40402</code> &quot;device not provisioned — enable the service first&quot;</td>
+<td>distinct from member-not-found</td>
+</tr>
+<tr>
+<td><code>TOO_MANY_RECORDS</code></td>
+<td><code>409 SH-40902</code></td>
+<td>family device limit; exact limit is an open item</td>
+</tr>
+<tr>
+<td><code>401</code>/<code>403</code> from Whalebone</td>
+<td><code>502 SH-50303</code></td>
+<td>our credential problem, <strong>not</strong> the caller's — never pass through as 401/403</td>
+</tr>
+<tr>
+<td>unknown enum value</td>
+<td>pass through as <code>UNKNOWN</code></td>
+<td>never a parse failure</td>
+</tr>
+<tr>
+<td><code>5xx</code> / connection error</td>
+<td><code>502 SH-50303</code></td>
+<td></td>
+</tr>
+<tr>
+<td>timeout</td>
+<td><code>504 SH-50401</code></td>
+<td></td>
+</tr>
+<tr>
+<td>Content API not released</td>
+<td><code>200</code> + <code>available:false</code></td>
+<td>not an error state</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>Mapping Whalebone's <code>401</code>/<code>403</code> to <code>502</code> rather than passing them through matters: those mean <em>our</em> integration credentials are wrong. Returning <code>401</code> to the app would make the user re-login, which cannot fix it.</p>
+</blockquote>
+<h2>B9. Build order</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Step</th>
+<th>Depends on</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Whalebone adapter: client, auth, circuit breaker, enum normaliser</td>
+<td>—</td>
+<td>two hosts, two credential sets</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Provisioning (ensure subscription / device) + <code>POST /protection/services</code></td>
+<td>1</td>
+<td>unblocks every toggle screen (flows 1 &amp; 2)</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>GET /protection</code> in <code>DERIVED_FROM_TAGS</code> mode</td>
+<td>1,2</td>
+<td>view page works before the Summary API ships (flow 3)</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>GET·POST /protection/filter</code> and <code>/apps</code></td>
+<td>1, read-modify-write engine</td>
+<td>feature detail + settings (flow 4)</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>GET·POST /protection/schedule</code></td>
+<td>4 (needs <code>/filter</code> pre-read)</td>
+<td>flow 5</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>GET·POST /protection/lists</code></td>
+<td>1</td>
+<td>flow 6 — gate on the open product decision</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>GET /protection/activity</code> — <code>THREATS</code>, <code>SCAM_LINKS</code></td>
+<td>1</td>
+<td>available now</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>GET /protection/activity</code> — <code>CONTENT</code>, <code>ADS</code></td>
+<td>7</td>
+<td>ship behind <code>available:false</code> until 18 Dec 2026</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Switch <code>GET /protection</code> to <code>SUMMARY_API</code></td>
+<td>3 + Whalebone delivery</td>
+<td>one-line source swap; the contract does not change</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Fold protection status into Layer-1 <code>/home</code> + <code>/members/{id}</code></td>
+<td>3 or 9</td>
+<td>keeps the view page on one call</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>POST /protection/pairing</code></td>
+<td>1</td>
+<td>needed before on-device DNS protection can report status</td>
+</tr>
+</tbody>
+</table>
+<h2>B10. Open items</h2>
+<p>Carried from the contract page §17 — the ones that change the LLD:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>LLD effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Summary API in development</td>
+<td>steps 3 → 9; <code>UNKNOWN</code> status on the view page until it ships</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Tag-driven feature switching in development</td>
+<td>removing a tag may not yet stop the blocking; do not promise it in UI copy</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Content API from 18 Dec 2026</td>
+<td><code>available:false</code> path must be built, not stubbed</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Allow/deny list usage undecided</td>
+<td>step 6 is gated</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Family device limit unknown</td>
+<td><code>409 SH-40902</code> message copy</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Threat type catalogue not supplied</td>
+<td><code>threatType</code> stays an open string</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Pack-purchase hook reliability</td>
+<td>lazy provisioning already covers it; affects the <code>protection_provision_total</code> reading only</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>4 Dec 2026</td>
+<td>First version. HLD (context, layer map, degrade policy, device lifecycle) + LLD (per-flow sequences for all six flows, read-modify-write engine, caching, idempotency, resilience, observability, security, error mapping, build order).</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>

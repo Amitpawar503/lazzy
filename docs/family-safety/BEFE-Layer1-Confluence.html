@@ -17,8 +17,8 @@
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 </head><body><h1>Family Safety — BEFE Layer-1 API Specification</h1>
 <blockquote>
-<p><strong>Space:</strong> Family Safety · <strong>Status:</strong> Draft for review · <strong>Owner:</strong> Channel / BEFE · <strong>Last updated:</strong> 26 Nov 2026
-<strong>Related:</strong> FSC v2.0 swagger (<code>/fsc</code>) · Whalebone API-flow HLD · End-to-End API-flow HLD · Device-Info Requirements</p>
+<p><strong>Space:</strong> Family Safety · <strong>Status:</strong> Draft for review · <strong>Owner:</strong> Channel / BEFE · <strong>Last updated:</strong> 4 Dec 2026 · <strong>Swagger:</strong> BEFE Layer-1 v1.3
+<strong>Related:</strong> FSC v2.0 swagger (<code>/fsc</code>) · BEFE Check-in / SOS contracts (Layer-2) · <strong>BEFE Device Safety &amp; Parental Control contract (Layer-3)</strong> · Whalebone API-flow HLD · End-to-End API-flow HLD · Device-Info Requirements</p>
 </blockquote>
 <h2>1. Overview</h2>
 <p>The <strong>BEFE (Guardian) Layer-1</strong> is the app-facing contract. The app makes <strong>one aggregate call per screen</strong>; BEFE lands the call on <strong>Channel BE</strong>, which fans out to the downstream reads (<strong>FSC <code>family/get</code>, <code>member/get</code>, <code>device/status/fetch</code>, <code>history/fetch</code></strong> + UCM titles + Network active-services) and returns one merged response.</p>
@@ -241,7 +241,7 @@
 <tr>
 <td><code>member</code></td>
 <td>Member</td>
-<td>the same shared <code>Member</code> object as on <code>/home</code> (identity + <code>deviceStatus</code> inside)</td>
+<td>the same shared <code>Member</code> object as on <code>/home</code> (identity + <code>deviceStatus</code> inside + <code>protectionSummary</code>)</td>
 </tr>
 <tr>
 <td><code>services[]</code></td>
@@ -254,20 +254,19 @@
 <td>FSC check-in — <strong>source pending</strong></td>
 </tr>
 <tr>
-<td><code>deviceSafety</code></td>
-<td>object</td>
-<td><code>{ status, protections[] }</code> (if advanced; Whalebone) — <strong>source pending</strong></td>
-</tr>
-<tr>
-<td><code>parentalControl</code></td>
-<td>object</td>
-<td><code>{ activated, screenTimeDailyMinutes }</code> (if advanced) — <strong>source pending</strong></td>
+<td><code>protection</code></td>
+<td>MemberProtection</td>
+<td><strong>v1.3</strong> — full Whalebone protection detail: <code>statusSource</code>, <code>statusAsOf</code>, <code>deviceProvisioned</code>, <code>billable</code>, <code>services[]</code> → <code>features[]</code></td>
 </tr>
 </tbody>
 </table>
+<p><strong><code>MemberProtection.services[]</code></strong> (<code>ProtectionService</code>): <code>service</code> (<code>DEVICE_SAFETY</code> | <code>PARENTAL_CONTROL</code> | <code>AD_BLOCKING</code>), <code>status</code> (<code>ENABLED</code> | <code>DISABLED</code>, from the device's Whalebone tags), <code>features[]</code>.
+<strong><code>features[]</code></strong> (<code>ProtectionFeature</code>): <code>feature</code> (<code>DANGEROUS_DOMAINS</code> | <code>SCAM_LINKS</code> | <code>CONTENT_FILTER</code> | <code>APPLICATION_BLOCKING</code> | <code>AD_BLOCKING</code>), <code>status</code> (<code>ACTIVE</code> | <code>BLOCKED</code> | <code>NOT_CONFIGURED</code> | <code>DISABLED</code> | <code>UNKNOWN</code>), <code>inactivityReason</code>.</p>
 <blockquote>
-<p><strong>Removed from this response:</strong> <code>checkInHistory</code>, <code>deviceDetail</code>/<code>MemberInfo</code> split, <code>safetyReportUrl</code>, <code>activeAlert</code> at top level (alert now rides inside <code>Member.activeAlert</code>). <code>deviceStatus</code> is <strong>inside</strong> <code>member</code>, not a separate object.</p>
-<p><strong>Source note:</strong> <code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> have <strong>no confirmed downstream reference yet</strong> — kept in the contract as placeholders pending FSC / Whalebone mapping.</p>
+<p><strong>Removed from this response:</strong> <code>checkInHistory</code>, <code>deviceDetail</code>/<code>MemberInfo</code> split, <code>safetyReportUrl</code>, <code>activeAlert</code> at top level (alert now rides inside <code>Member.activeAlert</code>). <code>deviceStatus</code> is <strong>inside</strong> <code>member</code>, not a separate object. <strong>v1.3 also removes</strong> the placeholder <code>deviceSafety {status, protections[]}</code> and <code>parentalControl {activated, screenTimeDailyMinutes}</code> — both are superseded by <code>protection</code>.</p>
+<p><strong>Source note:</strong> <code>services</code> and <code>latestCheckIn</code> remain <strong>source-pending</strong>. <code>protection</code> is now <strong>bound</strong> — source is the Whalebone Summary API <code>GET /management/subscriptions/{familyId}/devices/protection-status</code>. While that API is in development, Channel BE derives on/off from device tags and returns <code>statusSource: DERIVED_FROM_TAGS</code> with every feature <code>status: UNKNOWN</code>.</p>
+<p>⚠️ <strong>The app must render <code>UNKNOWN</code> as &quot;status unavailable&quot;, never as &quot;off&quot;</strong> — showing it as off would tell a parent their child is unprotected when they may well be protected.</p>
+<p><strong>Layer-1 stays read-only.</strong> Every protection <em>write</em> (service toggles, content filter, app blocking, schedule, allow/deny list) lives in <strong>BEFE Layer-3</strong> <code>/protection/*</code>. See the <em>Device Safety &amp; Parental Control API Contract</em> page.</p>
 </blockquote>
 <hr>
 <h2>5. API 3 — <code>GET /history</code></h2>
@@ -289,7 +288,9 @@
     &quot;deviceStatus&quot;:{&quot;batteryStatus&quot;:&quot;82&quot;,&quot;ringerStatus&quot;:&quot;SILENT&quot;,&quot;networkStrength&quot;:&quot;STRONG&quot;,
       &quot;lastSeenOnNetworkTime&quot;:&quot;2026-11-26T09:41:00Z&quot;,&quot;unreachability&quot;:null,
       &quot;permissions&quot;:&quot;ENABLED&quot;,&quot;location&quot;:&quot;Available&quot;,&quot;networkLastLocation&quot;:&quot;Available&quot;},
-    &quot;latestCheckInSummary&quot;:&quot;Replied 'I'm fine' at 9:04 am&quot;,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null },
+    &quot;latestCheckInSummary&quot;:&quot;Replied 'I'm fine' at 9:04 am&quot;,&quot;activeAlert&quot;:null,&quot;featuresBrokenHint&quot;:null,
+    &quot;protectionSummary&quot;:{&quot;deviceSafety&quot;:&quot;ENABLED&quot;,&quot;parentalControl&quot;:&quot;DISABLED&quot;,&quot;adBlocking&quot;:&quot;ENABLED&quot;,
+      &quot;attentionNeeded&quot;:false,&quot;statusSource&quot;:&quot;SUMMARY_API&quot;} },
   &quot;members&quot;:[
     {&quot;memberId&quot;:&quot;M003&quot;,&quot;msisdn&quot;:&quot;9810000003&quot;,&quot;relationship&quot;:&quot;Father&quot;,&quot;airtelCustomer&quot;:0,
      &quot;role&quot;:&quot;MEMBER&quot;,&quot;isResponder&quot;:false,&quot;membershipStatus&quot;:&quot;Active&quot;,
@@ -299,7 +300,9 @@
      &quot;latestCheckInSummary&quot;:&quot;Paused until phone is back on&quot;,
      &quot;activeAlert&quot;:{&quot;alertId&quot;:&quot;AL77&quot;,&quot;alertType&quot;:&quot;BACK_ONLINE&quot;,&quot;status&quot;:&quot;OPEN&quot;,
        &quot;createdOn&quot;:&quot;2026-11-25T18:40:00Z&quot;,&quot;summary&quot;:&quot;Notify when phone is back online&quot;},
-     &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;}],
+     &quot;featuresBrokenHint&quot;:&quot;Location is unavailable&quot;,
+     &quot;protectionSummary&quot;:{&quot;deviceSafety&quot;:&quot;ENABLED&quot;,&quot;parentalControl&quot;:&quot;ENABLED&quot;,&quot;adBlocking&quot;:&quot;DISABLED&quot;,
+       &quot;attentionNeeded&quot;:true,&quot;statusSource&quot;:&quot;SUMMARY_API&quot;}}],
   &quot;activeAlertsCount&quot;:1,
   &quot;responseCode&quot;:&quot;0&quot;,&quot;responseMessage&quot;:&quot;SUCCESS&quot;,&quot;traceId&quot;:&quot;b70f89b1&quot; }
 </code></pre>
@@ -319,12 +322,23 @@
     {&quot;service&quot;:&quot;CHECKIN&quot;,&quot;available&quot;:true,&quot;working&quot;:true,&quot;status&quot;:&quot;WORKING&quot;,&quot;missingPermission&quot;:null},
     {&quot;service&quot;:&quot;SOS&quot;,&quot;available&quot;:true,&quot;working&quot;:false,&quot;status&quot;:&quot;NOT_WORKING&quot;,&quot;missingPermission&quot;:&quot;LOCATION&quot;}],
   &quot;latestCheckIn&quot;:{&quot;id&quot;:&quot;CK55&quot;,&quot;status&quot;:&quot;Responded&quot;,&quot;response&quot;:&quot;I'm fine&quot;,&quot;scheduleType&quot;:&quot;Periodic&quot;,&quot;lastUpdatedOn&quot;:&quot;2026-11-25T09:04:00Z&quot;},
-  &quot;deviceSafety&quot;:{&quot;status&quot;:&quot;ON&quot;,&quot;protections&quot;:[&quot;Dangerous websites&quot;,&quot;Scam links&quot;,&quot;Ads&quot;]},
-  &quot;parentalControl&quot;:{&quot;activated&quot;:false,&quot;screenTimeDailyMinutes&quot;:null},
+  &quot;protection&quot;:{
+    &quot;statusSource&quot;:&quot;SUMMARY_API&quot;,&quot;statusAsOf&quot;:&quot;2026-12-04T09:12:00Z&quot;,
+    &quot;deviceProvisioned&quot;:true,&quot;billable&quot;:true,
+    &quot;services&quot;:[
+      {&quot;service&quot;:&quot;DEVICE_SAFETY&quot;,&quot;status&quot;:&quot;ENABLED&quot;,&quot;features&quot;:[
+        {&quot;feature&quot;:&quot;DANGEROUS_DOMAINS&quot;,&quot;status&quot;:&quot;ACTIVE&quot;,&quot;inactivityReason&quot;:null},
+        {&quot;feature&quot;:&quot;SCAM_LINKS&quot;,&quot;status&quot;:&quot;BLOCKED&quot;,&quot;inactivityReason&quot;:&quot;INSUFFICIENT_PERMISSIONS&quot;}]},
+      {&quot;service&quot;:&quot;PARENTAL_CONTROL&quot;,&quot;status&quot;:&quot;ENABLED&quot;,&quot;features&quot;:[
+        {&quot;feature&quot;:&quot;CONTENT_FILTER&quot;,&quot;status&quot;:&quot;NOT_CONFIGURED&quot;,&quot;inactivityReason&quot;:&quot;CONTENT_FILTER_NOT_CONFIGURED&quot;},
+        {&quot;feature&quot;:&quot;APPLICATION_BLOCKING&quot;,&quot;status&quot;:&quot;NOT_CONFIGURED&quot;,&quot;inactivityReason&quot;:&quot;APP_FILTER_NOT_CONFIGURED&quot;}]},
+      {&quot;service&quot;:&quot;AD_BLOCKING&quot;,&quot;status&quot;:&quot;DISABLED&quot;,&quot;features&quot;:[
+        {&quot;feature&quot;:&quot;AD_BLOCKING&quot;,&quot;status&quot;:&quot;DISABLED&quot;,&quot;inactivityReason&quot;:&quot;SERVICE_DISABLED&quot;}]}]},
   &quot;responseCode&quot;:&quot;0&quot;,&quot;responseMessage&quot;:&quot;SUCCESS&quot;,&quot;traceId&quot;:&quot;b70f89b1&quot; }
 </code></pre>
 <blockquote>
-<p><code>services</code>, <code>latestCheckIn</code>, <code>deviceSafety</code>, <code>parentalControl</code> shown for shape only — downstream source <strong>pending</strong>. <code>checkInHistory</code> was <strong>removed</strong> in v1.2.</p>
+<p><code>services</code> and <code>latestCheckIn</code> shown for shape only — downstream source <strong>pending</strong>. <code>checkInHistory</code> was <strong>removed</strong> in v1.2.
+<code>protection</code> is <strong>bound</strong> (Whalebone Summary API) as of v1.3 and replaces the old <code>deviceSafety</code> / <code>parentalControl</code> placeholders. Writes are in BEFE Layer-3 <code>/protection/*</code>.</p>
 </blockquote>
 <h3>6.3 <code>GET /history</code></h3>
 <pre><code class="language-json">{
@@ -475,7 +489,7 @@
 <th>BEFE API</th>
 <th>FSC</th>
 <th>UCM</th>
-<th>Network/Whalebone</th>
+<th>Whalebone</th>
 </tr>
 </thead>
 <tbody>
@@ -483,13 +497,13 @@
 <td><code>/home</code></td>
 <td>family/get, member/get, device/status/fetch, history/fetch</td>
 <td>titles</td>
-<td>active-services; Whalebone DS status</td>
+<td><code>subscriptions/{familyId}/devices/protection-status</code> → <code>Member.protectionSummary</code> (fallback: <code>…/devices</code> tags)</td>
 </tr>
 <tr>
 <td><code>/members/{id}</code></td>
 <td>member/get, device/status/fetch, trigger/checkin/status/check</td>
 <td>title</td>
-<td>Whalebone DS/parental (if advanced)</td>
+<td><code>subscriptions/{familyId}/devices/protection-status</code> → <code>protection</code> (fallback: tags + <code>/filter</code>, <code>/applications</code>, <code>/scheduled-filter</code>)</td>
 </tr>
 <tr>
 <td><code>/history</code></td>
@@ -499,6 +513,9 @@
 </tr>
 </tbody>
 </table>
+<blockquote>
+<p>Layer-1 reads protection status only. All protection <strong>writes</strong> are BEFE <strong>Layer-3</strong> <code>/protection/*</code> → Whalebone Device Management. Blocked-activity history (threats, scam links, content, ads) is Layer-3 <code>GET /protection/activity</code> → Whalebone Events / URL events / Content APIs — it is <strong>not</strong> part of <code>/history</code>, which stays FSC-sourced.</p>
+</blockquote>
 <h2>11. Change log</h2>
 <table>
 <thead>
@@ -523,6 +540,11 @@
 <td>29 Nov 2026</td>
 <td>1.2</td>
 <td><strong>Envelope flattened</strong> to <code>responseCode</code>/<code>responseMessage</code>/<code>traceId</code> (removed <code>data</code> wrapper + <code>status</code>/<code>message</code>/<code>statusCode</code> on success); <code>checkInHistory</code> removed from member</td>
+</tr>
+<tr>
+<td>4 Dec 2026</td>
+<td>1.3</td>
+<td><strong>Whalebone protection status bound.</strong> Added <code>Member.protectionSummary</code> (compact <code>deviceSafety</code>/<code>parentalControl</code>/<code>adBlocking</code> + <code>attentionNeeded</code> roll-up for the Home list / family view page) and <code>MemberDetailResponse.protection</code> (<code>MemberProtection</code> → <code>ProtectionService[]</code> → <code>ProtectionFeature[]</code>). <strong>Removed</strong> the placeholder <code>deviceSafety {status, protections[]}</code> and <code>parentalControl {activated, screenTimeDailyMinutes}</code>. Source: Whalebone Summary API, with a tag-derived fallback that reports feature status as <code>UNKNOWN</code> (<code>statusSource</code>). Envelope unchanged. Writes live in new <strong>Layer-3</strong> <code>/protection/*</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -631,6 +653,26 @@
 <td><code>responders[]</code> (top-level)</td>
 <td><em>(removed → <code>Member.isResponder</code>)</em></td>
 <td><code>/home</code></td>
+</tr>
+<tr>
+<td><code>deviceSafety { status, protections[] }</code></td>
+<td><code>protection.services[]</code> where <code>service=DEVICE_SAFETY</code> (v1.3)</td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td><code>parentalControl { activated, screenTimeDailyMinutes }</code></td>
+<td><code>protection.services[]</code> where <code>service=PARENTAL_CONTROL</code> (v1.3)</td>
+<td><code>/members</code></td>
+</tr>
+<tr>
+<td>— (new)</td>
+<td><code>Member.protectionSummary</code> (v1.3)</td>
+<td><code>/home</code>, <code>/members</code></td>
+</tr>
+<tr>
+<td>— (new)</td>
+<td><code>protection.statusSource</code>, <code>.statusAsOf</code>, <code>.deviceProvisioned</code>, <code>.billable</code> (v1.3)</td>
+<td><code>/members</code></td>
 </tr>
 </tbody>
 </table>
