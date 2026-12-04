@@ -1,0 +1,660 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Whalebone ↔ Figma UI — Data Gap Analysis (Device Safety · Parental Control · History/Content · Member Add)</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Question</strong></td>
+<td>For every field the Figma screens show, is the data actually available from the Whalebone APIs we have?</td>
+</tr>
+<tr>
+<td><strong>Sources</strong></td>
+<td>Figma deck <code>Task_results</code> (160 screens) · Whalebone Device Management (<code>retail.apac-01.whalebone.io/3</code>) · Events / URL events / Content APIs (<code>api.apac-01.whalebone.io/whalebone/2</code>) · Summary API spec (in development)</td>
+</tr>
+<tr>
+<td><strong>Owner</strong></td>
+<td>Amit Pawar, Channel BE / Family Safety Orchestrator</td>
+</tr>
+<tr>
+<td><strong>Page version</strong></td>
+<td>1.0 · <strong>Last updated</strong> 4 Dec 2026</td>
+</tr>
+<tr>
+<td><strong>Verdict</strong></td>
+<td><strong>No — roughly 70% of the Device Safety screen data is available. 6 blocking gaps and 1 direct contract conflict must be resolved before build.</strong></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. Verdict by screen</h2>
+<table>
+<thead>
+<tr>
+<th>Screen</th>
+<th>Fields</th>
+<th>From Whalebone</th>
+<th>Gap / mismatch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Device Safety — circle list</td>
+<td>6</td>
+<td>3</td>
+<td><strong>3</strong> (enabled-since, consent state, actor)</td>
+</tr>
+<tr>
+<td>Device Safety — per member</td>
+<td>6</td>
+<td>4</td>
+<td><strong>2</strong> (enabled-since, channel)</td>
+</tr>
+<tr>
+<td>Blocked website detail</td>
+<td>6</td>
+<td>2</td>
+<td><strong>4</strong> (narrative, channel, shared-flag, time)</td>
+</tr>
+<tr>
+<td>Parental — Content filtering</td>
+<td>9</td>
+<td>9*</td>
+<td><strong>1 mismatch</strong> (*category grouping is lossy)</td>
+</tr>
+<tr>
+<td>Parental — Websites (allow/deny)</td>
+<td>2</td>
+<td>0</td>
+<td><strong>1 CONFLICT</strong> (per-member vs family-only)</td>
+</tr>
+<tr>
+<td>Parental — Apps / Schedules</td>
+<td>6</td>
+<td>6</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Alerts &amp; history</td>
+<td>5</td>
+<td>2</td>
+<td><strong>2</strong> (window mismatch, non-Whalebone events)</td>
+</tr>
+<tr>
+<td>Member add</td>
+<td>7</td>
+<td>0</td>
+<td>none — UCM/contacts by design</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>2. Device Safety</h2>
+<h3>2.1 Circle screen — &quot;In your circle&quot;</h3>
+<blockquote>
+<p>Figma: <code>Mom · Since 13 Oct · [On]</code> · <code>Dad · Since 16 Oct · [On]</code> · <code>Riya · Not turned on · [Send request]</code> · <code>Blocked this month → Scam links</code> · <em>&quot;Each person accepts on their own phone.&quot;</em></p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>UI field</th>
+<th>Whalebone source</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Member name, avatar</td>
+<td>— (UCM / contacts)</td>
+<td>✅ by design</td>
+</tr>
+<tr>
+<td><code>On</code> / <code>Not turned on</code></td>
+<td>device <code>tags</code> contains <code>device-safety</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><strong>&quot;Since 13 Oct&quot;</strong></td>
+<td>— <strong>no per-tag timestamp exists on the device object</strong></td>
+<td>❌ <strong>GAP-1</strong></td>
+</tr>
+<tr>
+<td><strong>&quot;Not turned on&quot; → &quot;Send request&quot;</strong></td>
+<td>— <strong>no consent/request API</strong></td>
+<td>❌ <strong>GAP-2</strong></td>
+</tr>
+<tr>
+<td><strong>&quot;Each person accepts on their own phone&quot;</strong></td>
+<td>— consent is an Airtel concept</td>
+<td>❌ <strong>GAP-2</strong></td>
+</tr>
+<tr>
+<td>&quot;Blocked this month → Scam links&quot;</td>
+<td><code>/events/search</code>, <code>/urlevents/search</code></td>
+<td>⚠️ window (see §5)</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 Per-member screen</h3>
+<blockquote>
+<p>Figma: <code>Device Safety · On for Dad since 16 Oct</code> · Protections: <code>Dangerous websites [Working]</code>, <code>Scam links [Working]</code>, (+ <code>Ad Blocking [Working]</code> on the member's own view) · Blocked this month: <code>kyc-update-airtel.co · Blocked · Scam link in SMS · 19 Oct</code> · <code>Turn off Device Safety for Dad</code></p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>UI field</th>
+<th>Whalebone source</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[Working]</code> badge</td>
+<td>Summary API <code>features[].status = active</code></td>
+<td>⚠️ <strong>Summary API still in development</strong></td>
+</tr>
+<tr>
+<td>Dangerous websites / Scam links</td>
+<td>features <code>dangerous-domains</code> / <code>scam-links</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><strong>&quot;Turned on by Vaibhav&quot;</strong> (member's own view)</td>
+<td>— <strong>no actor recorded</strong></td>
+<td>❌ <strong>GAP-3</strong></td>
+</tr>
+<tr>
+<td>Blocked domain + date</td>
+<td><code>/events/search</code>, <code>/urlevents/search</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><strong>&quot;Scam link in SMS&quot;</strong> — the channel</td>
+<td><strong>unknown — <code>url-events-api.yaml</code> was never supplied</strong></td>
+<td>❌ <strong>GAP-4</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>2.3 Blocked-website detail — the weakest screen</h3>
+<blockquote>
+<p>Figma: <code>indiapost-parcel.info</code> · <em>Blocked on Mom's phone · 14 Oct, 10:25 am</em> · <strong>What it tried</strong> &quot;Charge her card for a fake parcel fee&quot; · <strong>Where it came from</strong> &quot;An SMS&quot; · <strong>Status</strong> &quot;Blocked from opening&quot; · <strong>Anything shared</strong> &quot;No&quot;</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>UI field</th>
+<th>Whalebone source</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Domain</td>
+<td><code>records[].domain</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Member + timestamp</td>
+<td><code>device_id</code> + <code>timestamp</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Status &quot;Blocked from opening&quot;</td>
+<td>derive from <code>action = block</code></td>
+<td>✅ derived</td>
+</tr>
+<tr>
+<td><strong>&quot;What it tried&quot;</strong> — a human narrative, different per domain</td>
+<td><strong>nothing like it exists.</strong> Whalebone returns <code>threat: true/false</code> + content types — a classification, not a sentence</td>
+<td>❌ <strong>GAP-5 (worst)</strong></td>
+</tr>
+<tr>
+<td><strong>&quot;Where it came from&quot;</strong> — &quot;An SMS&quot; / &quot;A WhatsApp message&quot;</td>
+<td>Content API has <code>apps[]</code>, but scam links come from the <strong>URL events API whose spec we do not have</strong></td>
+<td>❌ <strong>GAP-4</strong></td>
+</tr>
+<tr>
+<td><strong>&quot;Anything shared&quot; — &quot;No&quot;</strong></td>
+<td>no such field; safe to derive as &quot;No&quot; <em>because</em> the block happened pre-open</td>
+<td>⚠️ derived — needs product sign-off that it is always &quot;No&quot;</td>
+</tr>
+</tbody>
+</table>
+<p><strong>On GAP-5.</strong> Three real examples from the deck — <em>&quot;Charge her card for a fake parcel fee&quot;</em>, <em>&quot;Steal her bank login with fake reward points&quot;</em>, <em>&quot;Take a payment for gold that doesn't exist&quot;</em> — are campaign-specific copy. No threat feed returns this. Three options:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Cost</th>
+<th>Quality</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>(a)</strong> Template from threat type + content type → &quot;A fake payment page&quot;, &quot;A fake bank login page&quot;</td>
+<td>low</td>
+<td>generic, loses the Figma warmth</td>
+</tr>
+<tr>
+<td><strong>(b)</strong> Curated copy keyed by threat campaign, maintained by Airtel</td>
+<td>ongoing editorial</td>
+<td>matches Figma, does not scale to the long tail</td>
+</tr>
+<tr>
+<td><strong>(c)</strong> Drop the field</td>
+<td>zero</td>
+<td>loses the screen's main value</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Recommendation: (a) as the shipping default, with (b) layered on the top ~50 campaigns.</strong> The field should never be blank — a generic sentence beats an empty row.</p>
+<hr>
+<h2>3. Parental Control</h2>
+<h3>3.1 Content filtering — category grouping is lossy</h3>
+<blockquote>
+<p>Figma <code>Content filtering · For Riya</code> — CATEGORIES: Adult and violent · Gambling · Social media · Messaging · Games · Downloads · Malware and scam sites</p>
+</blockquote>
+<p>The UI shows <strong>7 friendly toggles</strong>; Whalebone has <strong>20 content types</strong>. The mapping does not exist anywhere yet and must be written down before build:</p>
+<table>
+<thead>
+<tr>
+<th>UI toggle</th>
+<th>Whalebone <code>content_type</code>(s)</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adult and violent</td>
+<td><code>porn</code>, <code>child-abuse</code>, <code>violence</code>, <code>racism</code>, <code>terrorism</code>, <code>weapons</code>, <code>drugs</code></td>
+<td><strong>7 → 1</strong>, lossy</td>
+</tr>
+<tr>
+<td>Gambling</td>
+<td><code>gambling</code></td>
+<td>1:1</td>
+</tr>
+<tr>
+<td>Social media</td>
+<td><code>social-networks</code></td>
+<td>1:1</td>
+</tr>
+<tr>
+<td>Messaging</td>
+<td><code>chat</code>, <code>freemail</code></td>
+<td>2 → 1</td>
+</tr>
+<tr>
+<td>Games</td>
+<td><code>games</code></td>
+<td>1:1</td>
+</tr>
+<tr>
+<td>Downloads</td>
+<td><code>p2p</code></td>
+<td>1:1</td>
+</tr>
+<tr>
+<td>Malware and scam sites</td>
+<td><code>coinminer</code> + <strong>threat types</strong> from <code>/filter</code> <code>threats[]</code></td>
+<td>⚠️ <strong>crosses into Device Safety</strong></td>
+</tr>
+<tr>
+<td><em>(not in the UI)</em></td>
+<td><code>advertisement</code></td>
+<td>owned by the Ad Blocking service</td>
+</tr>
+<tr>
+<td><strong>No UI home</strong></td>
+<td><code>audio-video</code>, <code>tracking</code>, <code>fakenews</code>, <code>doh</code>, <code>vpn-proxies</code></td>
+<td>❌ <strong>GAP-6</strong> — permanently unreachable</td>
+</tr>
+</tbody>
+</table>
+<p>Two consequences the team must accept or fix:</p>
+<ol>
+<li><strong>Toggling &quot;Adult and violent&quot; off clears 7 Whalebone types at once.</strong> Combined with the full-replacement <code>PUT</code>, a user who had only <code>porn</code> blocked and flips the group on then off ends with all 7 off. BEFE's read-modify-write protects <em>sibling</em> categories but cannot preserve intent <em>inside</em> a group. The group is the unit of truth — that must be a conscious decision.</li>
+<li><strong>&quot;Malware and scam sites&quot; sits in Parental Control but is a Device Safety threat type.</strong> Turning it off here would weaken device safety. Recommend it be <strong>read-only in Parental Control</strong> (reflecting the device-safety state) or removed from this screen.</li>
+</ol>
+<h3>3.2 Websites (allow/deny) — ⛔ direct contract conflict</h3>
+<blockquote>
+<p>Figma: <code>Blocked websites · 3</code> and <code>Always allowed websites · khanacademy.org</code>, both shown <strong>per member (&quot;For Riya&quot;)</strong>.</p>
+</blockquote>
+<p><strong>Whalebone allow/deny lists exist only at subscription (family) level.</strong> The Whalebone notes say it outright: <em>&quot;Not able to keep it for device ID… it will work for all devices.&quot;</em></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Figma</th>
+<th>Whalebone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scope</td>
+<td>per member</td>
+<td>per family</td>
+</tr>
+<tr>
+<td>Effect of adding <code>khanacademy.org</code> for Riya</td>
+<td>Riya only</td>
+<td><strong>every device in the family</strong></td>
+</tr>
+</tbody>
+</table>
+<p>This cannot be built as designed. <strong>❌ GAP-7 — the one true blocker.</strong> Options:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>(a)</strong> Move the Websites section out of the per-member screen to a family-level &quot;Circle websites&quot; screen</td>
+<td>honest, matches the API, needs a Figma change</td>
+</tr>
+<tr>
+<td><strong>(b)</strong> Keep it on the member screen with explicit copy &quot;applies to everyone in your circle&quot;</td>
+<td>no Figma restructure, but a per-member screen doing a family-wide thing invites mistakes</td>
+</tr>
+<tr>
+<td><strong>(c)</strong> BEFE simulates per-member lists</td>
+<td><strong>not possible</strong> — one list downstream, no per-device dimension to filter on</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Recommendation: (a).</strong> (c) is not an option and should be ruled out now rather than discovered in build.</p>
+<h3>3.3 Apps and Schedules — clean</h3>
+<table>
+<thead>
+<tr>
+<th>UI</th>
+<th>Whalebone</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Apps &quot;Choose apps to block&quot; / <code>Not set up</code></td>
+<td><code>/applications</code> + status <code>not-configured</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Schedules &quot;Set times for blocks&quot; / <code>Not set up</code></td>
+<td><code>/scheduled-filter</code> + <code>not-configured</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Per-day time ranges (09:00 picker)</td>
+<td><code>blocking_schedule.mon[{start,end}]</code></td>
+<td>✅ whole hours only</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>4. Ad Blocking — service grouping mismatch</h2>
+<blockquote>
+<p>Figma circle screen: <em>&quot;Device Safety — blocks scam links, dangerous websites <strong>and ads</strong>&quot;</em>, and on the member's own view <code>Ad Blocking [Working]</code> sits <strong>inside</strong> the Device Safety protections list.</p>
+</blockquote>
+<p><strong>The UI treats ad blocking as part of Device Safety. Whalebone treats it as a separate tag (<code>ad-blocking</code>), and Layer-3 models it as a separate service.</strong> ⚠️ <strong>GAP-8.</strong></p>
+<p>Consequence: turning Device Safety off in the UI should probably also remove <code>ad-blocking</code>, and the Device Safety &quot;Working&quot; badge should aggregate three features, not two. Needs a product ruling: <strong>is ad blocking a sub-feature of Device Safety, or its own service with its own toggle?</strong> The Whalebone tag model supports either — but BEFE must know which, because it changes what <code>POST /protection/services</code> sends.</p>
+<hr>
+<h2>5. History and Content — three different time windows</h2>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Window shown</th>
+<th>Backing retention</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;Alerts and history&quot;</td>
+<td><strong>&quot;Last 7 days only&quot;</strong></td>
+<td>FSC history</td>
+</tr>
+<tr>
+<td>Device Safety &quot;Blocked this month&quot;</td>
+<td><strong>calendar month</strong></td>
+<td>Events 90 days</td>
+</tr>
+<tr>
+<td>Content / ads history</td>
+<td>—</td>
+<td>Content API <strong>90 days</strong></td>
+</tr>
+</tbody>
+</table>
+<p>⚠️ <strong>GAP-9.</strong> &quot;This month&quot; on the 1st of a month shows almost nothing, and &quot;last 7 days&quot; discards data we hold for 90. These are presentation choices, but BEFE must expose enough range for all three — <code>GET /protection/activity</code> already takes <code>fromDate</code>/<code>toDate</code>, so <strong>no API change is needed; this is a UI copy/behaviour decision.</strong></p>
+<p>Also: <strong>Content API (content filtering + ad counts) is not live until 18 Dec 2026</strong>, so any &quot;blocked this month&quot; count for <em>content/ads</em> returns <code>available:false</code> until then. Scam links and threats work now.</p>
+<p><strong>Alerts and history is mostly NOT Whalebone.</strong> Of the alert types in the deck — spam call, phone off, low battery, check-in reply, SOS, device-safety block — <strong>only the last is Whalebone</strong>. The rest are FSC/Network. Device-safety blocks must be merged into the history timeline from a different source with a different retention. BEFE owns that merge.</p>
+<hr>
+<h2>6. Member add — no gap, but note the ordering</h2>
+<blockquote>
+<p>Figma: <code>Add your family · 0 of 3 picked</code> · &quot;Your Airtel family&quot; (Mom, Dad) · Contacts list · search · <code>Continue</code></p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>UI field</th>
+<th>Source</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;Your Airtel family&quot;, contacts, names, numbers</td>
+<td>UCM + device contacts</td>
+<td>✅ not Whalebone, by design</td>
+</tr>
+<tr>
+<td><strong>&quot;0 of 3 picked&quot;</strong> — the plan limit</td>
+<td><strong>Airtel plan rule</strong>, not Whalebone</td>
+<td>⚠️ Whalebone's own limit (<code>TOO_MANY_RECORDS</code>) is a <em>different</em> number we still don't have</td>
+</tr>
+<tr>
+<td>Invite / join / decline, &quot;valid for 7 days&quot;</td>
+<td>FSC / UCM</td>
+<td>✅</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Important ordering fact:</strong> adding a member to the circle creates <strong>nothing</strong> at Whalebone. The Whalebone device is created only on the <strong>first service enable</strong> (lazy provisioning), and that is also when <strong>billing starts</strong>. So &quot;member added&quot; ≠ &quot;device billable&quot; — the two lists can legitimately differ, and the view page must not assume a Whalebone device exists for every circle member (<code>deviceProvisioned: false</code> covers this).</p>
+<hr>
+<h2>7. What BEFE must store itself</h2>
+<p>Whalebone keeps no Airtel-side state. These exist in the Figma and nowhere downstream, so <strong>BEFE owns them</strong> — this is new persistence, not currently in the Layer-3 design:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Drives</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serviceEnabledAt</code> per member per service</td>
+<td>&quot;Since 13 Oct&quot;, &quot;On for Dad since 16 Oct&quot;</td>
+<td>GAP-1</td>
+</tr>
+<tr>
+<td><code>enabledByMembershipId</code></td>
+<td>&quot;Turned on by Vaibhav&quot;</td>
+<td>GAP-3</td>
+</tr>
+<tr>
+<td>Consent/request lifecycle (<code>NOT_REQUESTED → PENDING → ACCEPTED → DECLINED</code>)</td>
+<td>&quot;Not turned on / Send request&quot;, &quot;Each person accepts on their own phone&quot;</td>
+<td>GAP-2</td>
+</tr>
+<tr>
+<td>UI category ↔ Whalebone content-type map</td>
+<td>Content filtering toggles</td>
+<td>GAP-6</td>
+</tr>
+<tr>
+<td>Threat narrative copy</td>
+<td>&quot;What it tried&quot;</td>
+<td>GAP-5</td>
+</tr>
+<tr>
+<td>Alert seen/read state</td>
+<td>Alerts list</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><strong>This is the main structural finding.</strong> The current Layer-3 design treats Whalebone as the system of record for protection — true for <em>settings</em>, but <strong>false for the Airtel-side lifecycle</strong> the UI actually shows. Layer-3 needs a small BEFE-owned store alongside the Whalebone adapter.</p>
+<hr>
+<h2>8. Gap register</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Gap</th>
+<th>Severity</th>
+<th>Owner</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GAP-7</strong></td>
+<td>Allow/deny shown per member; Whalebone is family-only</td>
+<td><strong>P1 blocker</strong></td>
+<td>Product + Design</td>
+<td>Move Websites to a family-level screen (§3.2a)</td>
+</tr>
+<tr>
+<td><strong>GAP-5</strong></td>
+<td>&quot;What it tried&quot; narrative has no source</td>
+<td><strong>P1</strong></td>
+<td>Product + Content</td>
+<td>Template from threat/content type; curate top campaigns</td>
+</tr>
+<tr>
+<td><strong>GAP-4</strong></td>
+<td>&quot;Where it came from&quot; (SMS/WhatsApp/browser) unverifiable</td>
+<td><strong>P1</strong></td>
+<td><strong>Whalebone — send <code>url-events-api.yaml</code></strong></td>
+<td>Blocked until the spec arrives</td>
+</tr>
+<tr>
+<td><strong>GAP-2</strong></td>
+<td>Consent / &quot;Send request&quot; flow has no downstream</td>
+<td><strong>P2</strong></td>
+<td>Channel BE</td>
+<td>BEFE-owned consent state machine + notification</td>
+</tr>
+<tr>
+<td><strong>GAP-1</strong></td>
+<td>&quot;Since <date>&quot; not stored anywhere</td>
+<td><strong>P2</strong></td>
+<td>Channel BE</td>
+<td>BEFE records <code>serviceEnabledAt</code> on every toggle</td>
+</tr>
+<tr>
+<td><strong>GAP-3</strong></td>
+<td>&quot;Turned on by&quot; actor not recorded</td>
+<td><strong>P2</strong></td>
+<td>Channel BE</td>
+<td>BEFE records actor on every toggle</td>
+</tr>
+<tr>
+<td><strong>GAP-6</strong></td>
+<td>7 UI categories vs 20 Whalebone types; 5 unreachable</td>
+<td><strong>P2</strong></td>
+<td>Product</td>
+<td>Sign off the mapping table in §3.1</td>
+</tr>
+<tr>
+<td><strong>GAP-8</strong></td>
+<td>Ad blocking: UI sub-feature vs Whalebone separate tag</td>
+<td><strong>P2</strong></td>
+<td>Product</td>
+<td>Rule one way; Layer-3 follows</td>
+</tr>
+<tr>
+<td><strong>GAP-9</strong></td>
+<td>Three time windows (7d / month / 90d)</td>
+<td><strong>P3</strong></td>
+<td>Design</td>
+<td>No API change needed</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Summary API still in development</td>
+<td><strong>P2</strong></td>
+<td>Whalebone</td>
+<td><code>[Working]</code> badges show <code>UNKNOWN</code> until delivered</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Content API live 18 Dec 2026</td>
+<td><strong>P3</strong></td>
+<td>Whalebone</td>
+<td><code>available:false</code> path already built</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Whalebone family device limit unknown</td>
+<td><strong>P3</strong></td>
+<td>Whalebone</td>
+<td>Needed for the <code>409 SH-40902</code> message</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>9. Answering the question directly</h2>
+<p><strong>Are we getting all the data from Whalebone? No.</strong></p>
+<ul>
+<li><strong>Settings data</strong> — what is on/off, which categories and apps are blocked, schedules — <strong>yes, fully covered.</strong></li>
+<li><strong>Live protection status</strong> — the <code>[Working]</code> badges — <strong>yes, but only once the Summary API ships.</strong> Until then the honest answer is <code>UNKNOWN</code>, not &quot;off&quot;.</li>
+<li><strong>Blocked-activity lists</strong> — domain, member, timestamp — <strong>yes.</strong> The <em>narrative</em> and <em>channel</em> around them — <strong>no.</strong></li>
+<li><strong>The Airtel lifecycle the UI is built around</strong> — since-when, by-whom, consent, per-member websites — <strong>no, and most of it never will be.</strong> It belongs to BEFE.</li>
+</ul>
+<p>Three items block the build and are worth chasing this week: <strong>the <code>url-events-api.yaml</code> spec from Whalebone (GAP-4)</strong>, <strong>the per-member-websites decision (GAP-7)</strong>, and <strong>the &quot;What it tried&quot; copy strategy (GAP-5)</strong>.</p>
+<hr>
+<h2>10. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>4 Dec 2026</td>
+<td>First analysis. Screen-by-screen field audit of the Figma deck against the Whalebone APIs; 9 gaps registered; BEFE-owned state identified; category mapping table proposed.</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
