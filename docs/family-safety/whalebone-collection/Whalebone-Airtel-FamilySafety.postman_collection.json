@@ -1,0 +1,1781 @@
+{
+  "info": {
+    "name": "Whalebone — Airtel Family Safety (flows 1–11)",
+    "description": "Every Whalebone call in the Airtel Family Safety integration, organised by the 10 documented flows plus app pairing.\n\nSETUP\n1. Set the collection variables: wbAccessKey, wbSecretKey, familyId, msisdn.\n2. Device Management base URL: https://retail.apac-01.whalebone.io/3\n   Events / Content base URL:  https://api.apac-01.whalebone.io/whalebone/2\n\nAUTH: Wb-Access-Key + Wb-Secret-Key headers are CONFIRMED for the Events/Content API. The Device Management API auth scheme must be confirmed against https://apidocs.whalebone.io/devicemanagement/ - if it differs, change it once at collection level.\n\nTHREE TRAPS THIS COLLECTION ENCODES\n1. FULL REPLACEMENT - PUT on /devices/{id}, /filter, /applications and the allow/deny lists replaces the WHOLE object. Anything omitted is silently cleared. Always run the GET first; the test scripts capture the current state into collection variables for you.\n2. BILLING - a device is billable from creation, with or without tags. tags:[] does NOT stop billing; only DELETE /management/devices/{id} does.\n3. 404 IS NORMAL - on the subscription and device GETs, 404 means 'not provisioned yet', which is the signal to POST. It is not an error.\n\nNOT AVAILABLE YET: 5.1 Summary API (in development), 6.11 blocked count & history.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Admin buys the Airtel Secure pack (new family)",
+      "description": "Creates the FAMILY only. No devices and no tags are created at purchase. The family itself is NOT billed.",
+      "item": [
+        {
+          "name": "1.1 GET subscription (does the family exist?)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}"
+              ],
+              "query": []
+            },
+            "description": "404 = the family does not exist yet -> run 1.2.\n200 = found, nothing more to do.\n\nThe test script sets {{familyExists}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// family",
+                  "if (pm.response.code === 404) {",
+                  "    pm.collectionVariables.set('familyExists', 'false');",
+                  "    console.log('404 -> family: does NOT exist, run the POST step');",
+                  "} else if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('familyExists', 'true');",
+                  "    console.log('200 -> family: exists');",
+                  "}",
+                  "pm.test('200 or 404 (both are valid outcomes here)', function () {",
+                  "    pm.expect([200, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 POST subscription (only if 1.1 was 404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions"
+              ],
+              "query": []
+            },
+            "description": "Creates the family ONLY - no devices, no tags. The family itself is not billed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription_id\": \"{{familyId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. First service turned on (device does not exist yet)",
+      "description": "BILLING: the device becomes billable as soon as it is created, with or without tags. No separate billing call.\nFor a MEMBER, Airtel must first check in its own UCM that the admin may manage that member.\nA family holds a limited number of devices; more are rejected with TOO_MANY_RECORDS.",
+      "item": [
+        {
+          "name": "2.1 GET device (does the member have a device?)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "404 = this member has no device yet -> run 2.2.\n200 = the device already exists -> use Flow 3 instead."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// CRITICAL: PUT /management/devices/{id} is a FULL REPLACEMENT.",
+                  "// Capture every field now so the PUT can resend them all.",
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    pm.collectionVariables.set('deviceExists', 'true');",
+                  "    pm.collectionVariables.set('currentTags', JSON.stringify(d.tags || []));",
+                  "    pm.collectionVariables.set('currentName', d.name || '');",
+                  "    pm.collectionVariables.set('currentFriendlyName', d.friendly_name || '');",
+                  "    pm.collectionVariables.set('billable', String(d.billable));",
+                  "    console.log('tags=' + JSON.stringify(d.tags) + ' billable=' + d.billable);",
+                  "} else if (pm.response.code === 404) {",
+                  "    pm.collectionVariables.set('deviceExists', 'false');",
+                  "    console.log('404 -> no device yet. ENABLE => POST /management/devices. DISABLE => no-op.');",
+                  "}",
+                  "pm.test('200 or 404', function () { pm.expect([200,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 POST device (only if 2.1 was 404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices"
+              ],
+              "query": []
+            },
+            "description": "Creates the member's device WITH the service turned on. The admin is a device like every other member.\n\nBILLING starts here. TOO_MANY_RECORDS if the family is full.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{msisdn}}\",\n  \"subscription_id\": \"{{familyId}}\",\n  \"tags\": [\n    \"device-safety\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created, or TOO_MANY_RECORDS if the family is full', function () {",
+                  "    pm.expect([200,201,400,409,422]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.text().indexOf('TOO_MANY_RECORDS') !== -1) {",
+                  "    console.warn('TOO_MANY_RECORDS - family device limit reached (exact limit undocumented)');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Turn a service ON (device already exists)",
+      "description": "PUT replaces the WHOLE device: an omitted tags, name or friendly_name is CLEARED, so resend all of them.\nTag-driven switching of features (Requirements No. 6) is in development.",
+      "item": [
+        {
+          "name": "3.1 GET device (read tags, name, friendly_name)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "Read the current tags, name and friendly_name. The test script captures them into collection variables so 3.2 can resend them."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// CRITICAL: PUT /management/devices/{id} is a FULL REPLACEMENT.",
+                  "// Capture every field now so the PUT can resend them all.",
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    pm.collectionVariables.set('deviceExists', 'true');",
+                  "    pm.collectionVariables.set('currentTags', JSON.stringify(d.tags || []));",
+                  "    pm.collectionVariables.set('currentName', d.name || '');",
+                  "    pm.collectionVariables.set('currentFriendlyName', d.friendly_name || '');",
+                  "    pm.collectionVariables.set('billable', String(d.billable));",
+                  "    console.log('tags=' + JSON.stringify(d.tags) + ' billable=' + d.billable);",
+                  "} else if (pm.response.code === 404) {",
+                  "    pm.collectionVariables.set('deviceExists', 'false');",
+                  "    console.log('404 -> no device yet. ENABLE => POST /management/devices. DISABLE => no-op.');",
+                  "}",
+                  "pm.test('200 or 404', function () { pm.expect([200,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 PUT device - ADD a tag",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "Everything read in 3.1, WITH the new tag added.\n\nFULL REPLACEMENT - name and friendly_name must be resent or they are cleared.\nEdit the tags array to match what 3.1 returned plus the new service.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{msisdn}}\",\n  \"subscription_id\": \"{{familyId}}\",\n  \"tags\": [\n    \"device-safety\",\n    \"ad-blocking\"\n  ],\n  \"name\": \"{{currentName}}\",\n  \"friendly_name\": \"{{currentFriendlyName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Turn a service OFF",
+      "description": "What Whalebone switches off (in development, Requirements No. 6):\n- device-safety removed: threat types not blocked.\n- parental-control removed: schedule DELETED, content types except advertisement not blocked, apps not blocked.\n- ad-blocking removed: advertisement not blocked.\nSettings are NOT restored when the service is turned on again.\n\nNOTE: tags:[] leaves the device provisioned and STILL BILLABLE. Only Flow 9 (DELETE device) stops billing.",
+      "item": [
+        {
+          "name": "4.1 GET device (read the current device)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "Read the current device before removing a tag."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// CRITICAL: PUT /management/devices/{id} is a FULL REPLACEMENT.",
+                  "// Capture every field now so the PUT can resend them all.",
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    pm.collectionVariables.set('deviceExists', 'true');",
+                  "    pm.collectionVariables.set('currentTags', JSON.stringify(d.tags || []));",
+                  "    pm.collectionVariables.set('currentName', d.name || '');",
+                  "    pm.collectionVariables.set('currentFriendlyName', d.friendly_name || '');",
+                  "    pm.collectionVariables.set('billable', String(d.billable));",
+                  "    console.log('tags=' + JSON.stringify(d.tags) + ' billable=' + d.billable);",
+                  "} else if (pm.response.code === 404) {",
+                  "    pm.collectionVariables.set('deviceExists', 'false');",
+                  "    console.log('404 -> no device yet. ENABLE => POST /management/devices. DISABLE => no-op.');",
+                  "}",
+                  "pm.test('200 or 404', function () { pm.expect([200,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 PUT device - REMOVE a tag",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "Everything read in 4.1, WITHOUT the removed tag. Send \"tags\": [] if no service is left.\n\nThe device stays provisioned and stays BILLABLE with tags: [].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{msisdn}}\",\n  \"subscription_id\": \"{{familyId}}\",\n  \"tags\": [],\n  \"name\": \"{{currentName}}\",\n  \"friendly_name\": \"{{currentFriendlyName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Family view page",
+      "description": "PREFERRED: the Summary API - one call per family. IN DEVELOPMENT; endpoint/response to be confirmed.\nFALLBACK until then: 5.2 gives members + tags (which services are ON) but NOT feature protection status; 5.3-5.5 give the feature settings per member. Cost is 1 + 3n calls for an n-member family.",
+      "item": [
+        {
+          "name": "5.1 GET protection-status (Summary API) [IN DEVELOPMENT]",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/devices/protection-status",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "devices",
+                "protection-status"
+              ],
+              "query": []
+            },
+            "description": "IN DEVELOPMENT - expect 404 until Whalebone ships it.\n\nOne call per family returning, for each member: the services that are on, the features under each service and each feature's status (active / blocked / not-configured / disabled) + inactivity_reason.\n\nPath taken from the Summary API note; CONFIRM with Whalebone when delivered."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Summary API live?', function () {",
+                  "    if (pm.response.code === 404) { console.warn('Summary API NOT live yet - use the fallback 5.2-5.5'); }",
+                  "    else if (pm.response.code === 200) { console.log('Summary API IS live'); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.2 GET subscription devices (fallback: members + tags)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/devices",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "devices"
+              ],
+              "query": []
+            },
+            "description": "Members and their tags, which tell which services are ON.\nDoes NOT return the features under each service - use 5.3-5.5 per member."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.3 GET device filter (per member)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "filter"
+              ],
+              "query": []
+            },
+            "description": "Blocked threat types (Device safety), content types (Content filtering) and advertisement (Ad blocking)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// /filter PUT is a FULL REPLACEMENT: anything omitted becomes NOT blocked,",
+                  "// including device-safety threat types and `advertisement` (ad blocking).",
+                  "if (pm.response.code === 200) {",
+                  "    var f = pm.response.json();",
+                  "    pm.collectionVariables.set('currentThreats', JSON.stringify(f.threats || []));",
+                  "    pm.collectionVariables.set('currentContents', JSON.stringify(f.contents || []));",
+                  "    console.log('threats=' + (f.threats||[]).length + ' contents=' + (f.contents||[]).length);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 GET device applications (per member)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/applications",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "applications"
+              ],
+              "query": []
+            },
+            "description": "Blocked apps."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// /applications PUT is a FULL REPLACEMENT: apps not listed become UNBLOCKED.",
+                  "if (pm.response.code === 200) {",
+                  "    var a = pm.response.json();",
+                  "    pm.collectionVariables.set('currentApplications', JSON.stringify(a.applications || []));",
+                  "    console.log('apps in catalogue: ' + (a.applications||[]).length);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.5 GET device scheduled-filter (per member)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/scheduled-filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "scheduled-filter"
+              ],
+              "query": []
+            },
+            "description": "Content filter schedules."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Feature details",
+      "description": "6.1 dangerous websites · 6.4 scam links · 6.7/6.8 content filtering read/change · 6.9/6.10 app blocking read/change · 6.11 blocked count & history (NOT AVAILABLE YET).",
+      "item": [
+        {
+          "name": "6.1 GET events/search - dangerous websites blocked",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlEvents}}/events/search?device_id={{msisdn}}&days=30&scroll=true",
+              "host": [
+                "{{baseUrlEvents}}"
+              ],
+              "path": [
+                "events",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{msisdn}}"
+                },
+                {
+                  "key": "days",
+                  "value": "30"
+                },
+                {
+                  "key": "scroll",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "List of blocked dangerous websites. Use scroll=true for more than one page.\nSwap device_id for subscription_id={{familyId}} for the whole family.\n\nGAP: only `days=N` is documented - there is no timestamp_from/timestamp_to, so a CALENDAR MONTH ('Blocked this month') cannot be expressed. Response schema is also undocumented."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.4 GET urlevents/search - scam links blocked",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlEvents}}/urlevents/search?device_id={{msisdn}}&days=30",
+              "host": [
+                "{{baseUrlEvents}}"
+              ],
+              "path": [
+                "urlevents",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{msisdn}}"
+                },
+                {
+                  "key": "days",
+                  "value": "30"
+                }
+              ]
+            },
+            "description": "List of links blocked by URL inspection, up to 90 days back. Repeat device_id for up to 50 members.\n\nGAP: the specification (url-events-api.yaml) was never supplied, so neither the response schema nor the source channel (SMS / WhatsApp / browser) can be confirmed."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.7 GET device filter - content filtering read",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "filter"
+              ],
+              "query": []
+            },
+            "description": "Returns the COMPLETE lists of threat types and content types with their blocked status."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// /filter PUT is a FULL REPLACEMENT: anything omitted becomes NOT blocked,",
+                  "// including device-safety threat types and `advertisement` (ad blocking).",
+                  "if (pm.response.code === 200) {",
+                  "    var f = pm.response.json();",
+                  "    pm.collectionVariables.set('currentThreats', JSON.stringify(f.threats || []));",
+                  "    pm.collectionVariables.set('currentContents', JSON.stringify(f.contents || []));",
+                  "    console.log('threats=' + (f.threats||[]).length + ' contents=' + (f.contents||[]).length);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.8 PUT device filter - content filtering change",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "filter"
+              ],
+              "query": []
+            },
+            "description": "Send the COMPLETE threats and contents lists from 6.7, with your changes applied.\n\nFULL REPLACEMENT: any threat or content type left out becomes NOT blocked - including the device-safety threat types and `advertisement` (ad blocking). Always send both complete lists.\n\nThe body below is a MINIMAL EXAMPLE. Replace it with {{currentThreats}} / {{currentContents}} captured by 6.7, edited.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threats\": [\n    {\n      \"type\": \"malware\",\n      \"blocked\": true\n    },\n    {\n      \"type\": \"phishing\",\n      \"blocked\": true\n    }\n  ],\n  \"contents\": [\n    {\n      \"content_type\": \"porn\",\n      \"blocked\": true\n    },\n    {\n      \"content_type\": \"gambling\",\n      \"blocked\": true\n    },\n    {\n      \"content_type\": \"advertisement\",\n      \"blocked\": true\n    },\n    {\n      \"content_type\": \"games\",\n      \"blocked\": false\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.9 GET device applications - app blocking read",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/applications",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "applications"
+              ],
+              "query": []
+            },
+            "description": "Returns the WHOLE app catalogue with each app's blocked status.\n\nGAP: the response field list is undocumented - unknown whether app display names / icons are returned or only ids. No paging or search on a large catalogue."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// /applications PUT is a FULL REPLACEMENT: apps not listed become UNBLOCKED.",
+                  "if (pm.response.code === 200) {",
+                  "    var a = pm.response.json();",
+                  "    pm.collectionVariables.set('currentApplications', JSON.stringify(a.applications || []));",
+                  "    console.log('apps in catalogue: ' + (a.applications||[]).length);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.10 PUT device applications - app blocking change",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/applications",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "applications"
+              ],
+              "query": []
+            },
+            "description": "Send EVERY app that should be blocked.\n\nApps NOT listed become UNBLOCKED. App IDs must exist in the catalogue returned by 6.9.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applications\": [\n    \"tiktok\",\n    \"instagram\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.11 Blocked count & history [NOT AVAILABLE YET]",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlEvents}}/content/search?subscription_id={{familyId}}&device_ids={{msisdn}}&limit=50",
+              "host": [
+                "{{baseUrlEvents}}"
+              ],
+              "path": [
+                "content",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "subscription_id",
+                  "value": "{{familyId}}"
+                },
+                {
+                  "key": "device_ids",
+                  "value": "{{msisdn}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "NOT AVAILABLE YET (Requirements No. 12).\n\nDISCREPANCY TO RESOLVE: the latest flow table says only 'New endpoint - not available yet', while the earlier Content API tab specified GET /content/search and GET /content/stats with full parameters and a response schema, available by Fri 18 Dec 2026. This request is built from that earlier spec and is expected to fail until Whalebone confirms which is correct."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('expected to be unavailable for now', function () {",
+                  "    console.warn('6.11 is not available yet - confirm endpoint with Whalebone');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.11b Blocked counts (stats) [NOT AVAILABLE YET]",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlEvents}}/content/stats?subscription_id={{familyId}}&device_ids={{msisdn}}&content_types=advertisement",
+              "host": [
+                "{{baseUrlEvents}}"
+              ],
+              "path": [
+                "content",
+                "stats"
+              ],
+              "query": [
+                {
+                  "key": "subscription_id",
+                  "value": "{{familyId}}"
+                },
+                {
+                  "key": "device_ids",
+                  "value": "{{msisdn}}"
+                },
+                {
+                  "key": "content_types",
+                  "value": "advertisement"
+                }
+              ]
+            },
+            "description": "NOT AVAILABLE YET. From the earlier Content API tab: counts per content type and per app.\ncontent_types=advertisement gives the AD BLOCKING count; other types give content filtering.\n\nCounting rule: a record counts once in `total` and once under EACH of its content types and apps, so per-type counts can exceed total."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "console.warn('6.11b not available yet');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Content filter schedule",
+      "description": "Whole hours only. A schedule applies ONLY to content types switched on in /filter (6.8). Turning Parental control off DELETES the schedules.",
+      "item": [
+        {
+          "name": "7.1 GET scheduled-filter",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/scheduled-filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "scheduled-filter"
+              ],
+              "query": []
+            },
+            "description": "Current schedules per content type."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.2 PUT scheduled-filter",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/scheduled-filter",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "scheduled-filter"
+              ],
+              "query": []
+            },
+            "description": "Whole hours only (HH:00). A schedule applies only to content types switched ON in /filter.\nTurning Parental control off deletes the schedules - they are NOT restored on re-enable.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contents\": [\n    {\n      \"content_type\": \"games\",\n      \"blocking_schedule\": {\n        \"mon\": [\n          {\n            \"start\": \"20:00\",\n            \"end\": \"23:00\"\n          }\n        ]\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Allow and deny lists (family level ONLY, not per device)",
+      "description": "Allow and deny lists apply PER FAMILY - when added they apply to EVERY device in the family. Lists per device are NOT available.\n\nAligned with Surili. OPEN DECISION: whether allow/deny lists are used at all.\n\nBLOCKER: the Figma shows 'Blocked websites' / 'Always allowed websites' PER MEMBER. There is no device_id parameter on these endpoints, so per-member lists cannot be built or simulated.",
+      "item": [
+        {
+          "name": "8.1 GET whitelist (allow list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/whitelist",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "whitelist"
+              ],
+              "query": []
+            },
+            "description": "Family-level allow list. Applies to every device in the family."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8.2 GET blacklist (deny list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/blacklist",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "blacklist"
+              ],
+              "query": []
+            },
+            "description": "Family-level deny list. Applies to every device in the family."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8.3 PUT whitelist (allow list)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/whitelist",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "whitelist"
+              ],
+              "query": []
+            },
+            "description": "Send the COMPLETE list - read 8.1 first and merge, or entries are lost.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"domains\": [\n    \"khanacademy.org\",\n    \"school-forum.in\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8.4 PUT blacklist (deny list)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}/blacklist",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}",
+                "blacklist"
+              ],
+              "query": []
+            },
+            "description": "Send the COMPLETE list - read 8.2 first and merge, or entries are lost.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"domains\": [\n    \"teenpatti-gold.co\",\n    \"casino.example\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "9. Remove a member",
+      "description": "Removes the member's device and its settings. BILLING FOR THIS DEVICE STOPS.",
+      "item": [
+        {
+          "name": "9.1 DELETE device",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}"
+              ],
+              "query": []
+            },
+            "description": "When the admin removes the member, or the number leaves Airtel.\n\nRemoves the device and all its settings. Billing for this device stops.\nNOTE: this is the ONLY way to stop billing - 'disable all services' (Flow 4) does NOT."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10. Family unsubscribes  [DESTRUCTIVE]",
+      "description": "LIMITATION: deletes the family and ALL its data - every member's device, settings, allow and deny lists, and blocking history. If the family subscribes again it starts from scratch (Flow 1). IRREVERSIBLE.",
+      "item": [
+        {
+          "name": "10.1 DELETE subscription [IRREVERSIBLE]",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/subscriptions/{{familyId}}",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "subscriptions",
+                "{{familyId}}"
+              ],
+              "query": []
+            },
+            "description": "*** DESTRUCTIVE AND IRREVERSIBLE ***\n\nDeletes the family and all its data: every member's device, settings, allow/deny lists and blocking history. Re-subscribing starts from scratch.\n\nNever call this to 'reset' a family. Gate behind explicit confirmation."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11. App pairing (Airtel backend only)",
+      "description": "Called from the Airtel backend so the API key NEVER reaches the phone. The backend passes the token to the app. Tokens are SINGLE USE.",
+      "item": [
+        {
+          "name": "11.1 POST pair-app",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/pair-app",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "pair-app"
+              ],
+              "query": []
+            },
+            "description": "Returns pairing_response.token for this device. Single use - a new PAIR invalidates the previous token.\n\nCalled from the Airtel backend so the API key never reaches the handset.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });",
+                  "if (pm.response.code === 200) {",
+                  "    var r = pm.response.json();",
+                  "    if (r.pairing_response && r.pairing_response.token) {",
+                  "        pm.collectionVariables.set('pairingToken', r.pairing_response.token);",
+                  "        console.log('pairing token captured');",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11.2 POST unpair-app",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Wb-Access-Key",
+                "value": "{{wbAccessKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Wb-Secret-Key",
+                "value": "{{wbSecretKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrlDeviceMgmt}}/management/devices/{{msisdn}}/unpair-app",
+              "host": [
+                "{{baseUrlDeviceMgmt}}"
+              ],
+              "path": [
+                "management",
+                "devices",
+                "{{msisdn}}",
+                "unpair-app"
+              ],
+              "query": []
+            },
+            "description": "Removes the app pairing for this device at Whalebone.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2xx', function () { pm.response.to.be.success; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrlDeviceMgmt",
+      "value": "https://retail.apac-01.whalebone.io/3"
+    },
+    {
+      "key": "baseUrlEvents",
+      "value": "https://api.apac-01.whalebone.io/whalebone/2"
+    },
+    {
+      "key": "wbAccessKey",
+      "value": "REPLACE_ME"
+    },
+    {
+      "key": "wbSecretKey",
+      "value": "REPLACE_ME"
+    },
+    {
+      "key": "familyId",
+      "value": "FAM1024"
+    },
+    {
+      "key": "msisdn",
+      "value": "919812300002"
+    },
+    {
+      "key": "familyExists",
+      "value": ""
+    },
+    {
+      "key": "deviceExists",
+      "value": ""
+    },
+    {
+      "key": "currentTags",
+      "value": ""
+    },
+    {
+      "key": "currentName",
+      "value": ""
+    },
+    {
+      "key": "currentFriendlyName",
+      "value": ""
+    },
+    {
+      "key": "billable",
+      "value": ""
+    },
+    {
+      "key": "currentThreats",
+      "value": ""
+    },
+    {
+      "key": "currentContents",
+      "value": ""
+    },
+    {
+      "key": "currentApplications",
+      "value": ""
+    },
+    {
+      "key": "pairingToken",
+      "value": ""
+    }
+  ]
+}
