@@ -1,0 +1,433 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Whalebone — Missing Params / Fields, API by API</h1>
+<p>Only the gaps. <code>REQ</code> = missing request parameter, <code>RES</code> = missing response field.
+<strong>Last updated</strong> 4 Dec 2026.</p>
+<hr>
+<h2>Device Management — <code>https://retail.apac-01.whalebone.io/3</code></h2>
+<h3>1. <code>GET /management/devices/{MSISDN}</code></h3>
+<p>Returns: <code>device_id</code>, <code>subscription_id</code>, <code>tags[]</code>, <code>name</code>, <code>friendly_name</code>, <code>billable</code></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td><code>tags[].enabled_at</code> (per-tag timestamp)</td>
+<td>&quot;Mom · <strong>Since 13 Oct</strong>&quot;</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>tags[].enabled_by</code> (actor MSISDN)</td>
+<td>&quot;<strong>Turned on by Vaibhav</strong>&quot;</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>consent_status</code></td>
+<td>&quot;Not turned on · <strong>Send request</strong>&quot;</td>
+</tr>
+</tbody>
+</table>
+<h3>2. <code>PUT /management/devices/{MSISDN}</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REQ</td>
+<td>partial / PATCH update — <strong>full replacement only</strong></td>
+<td>forces a GET+merge before every write; omitting <code>tags</code>, <code>name</code> or <code>friendly_name</code> clears them</td>
+</tr>
+</tbody>
+</table>
+<h3>3. <code>POST /management/devices</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REQ</td>
+<td>consent / acceptance field</td>
+<td>&quot;Each person accepts on their own phone&quot;</td>
+</tr>
+</tbody>
+</table>
+<h3>4. <code>GET /management/subscriptions/{familyId}/devices</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td><code>enabled_at</code>, <code>enabled_by</code>, <code>consent_status</code> per device</td>
+<td>same three as #1, for the circle list</td>
+</tr>
+</tbody>
+</table>
+<h3>5. <code>GET /management/subscriptions/{familyId}/devices/protection-status</code> — <strong>Summary API (not shipped)</strong></h3>
+<p>Returns: <code>devices[].device_id</code>, <code>services[{name, status, features[{name, status, inactivity_reason}]}]</code></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REQ</td>
+<td><code>device_id</code> filter</td>
+<td>fetch one member without pulling the whole family</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>services[].enabled_at</code></td>
+<td>&quot;On for Dad <strong>since 16 Oct</strong>&quot;</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>services[].enabled_by</code></td>
+<td>&quot;Turned on by Vaibhav&quot;</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>features[].last_checked_at</code></td>
+<td>how stale the <code>[Working]</code> badge is</td>
+</tr>
+</tbody>
+</table>
+<h3>6. <code>GET</code> / <code>PUT /management/devices/{MSISDN}/filter</code></h3>
+<p>Returns: <code>threats[]</code>, <code>contents[]</code> with blocked status</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td><strong>threat-type catalogue values are undocumented</strong> — no enum list supplied</td>
+<td>rendering the Device Safety threat switches</td>
+</tr>
+<tr>
+<td>REQ</td>
+<td><code>PUT</code> is full replacement — no delta</td>
+<td>any omitted threat/content type becomes unblocked, incl. <code>advertisement</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td>no UI-category grouping (7 UI toggles vs 20 content types)</td>
+<td>Airtel-side map; not Whalebone's to add</td>
+</tr>
+</tbody>
+</table>
+<h3>7. <code>GET</code> / <code>PUT /management/devices/{MSISDN}/applications</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td><strong>no documented field list at all</strong></td>
+<td>unknown whether app name/icon/category are returned</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>app_display_name</code>, icon</td>
+<td>the app list is unrenderable with bare ids (<code>tiktok</code>)</td>
+</tr>
+<tr>
+<td>REQ</td>
+<td>paging / search</td>
+<td>catalogue is large (~300 apps); whole list every call</td>
+</tr>
+<tr>
+<td>REQ</td>
+<td><code>PUT</code> is full replacement — no delta</td>
+<td>apps not listed become unblocked</td>
+</tr>
+</tbody>
+</table>
+<h3>8. <code>GET</code> / <code>PUT /management/devices/{MSISDN}/scheduled-filter</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>—</td>
+<td><strong>nothing material</strong></td>
+<td>whole-hours-only is a rule, not a missing param</td>
+</tr>
+</tbody>
+</table>
+<h3>9. <code>GET</code> / <code>PUT /management/subscriptions/{familyId}/whitelist</code> | <code>/blacklist</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REQ</td>
+<td><strong><code>device_id</code> — per-member scope does not exist</strong></td>
+<td>Figma shows &quot;Blocked websites (3)&quot; / &quot;Always allowed&quot; <strong>per member</strong>. ⛔ <strong>Hard blocker</strong> — cannot be simulated</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>added_at</code></td>
+<td>list entry timestamps</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>added_by</code></td>
+<td>who added the domain</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>Events / URL events / Content — <code>https://api.apac-01.whalebone.io/whalebone/2</code></h2>
+<h3>10. <code>GET /events/search</code> — dangerous websites (Device safety)</h3>
+<p>Documented params: <code>device_id</code>, <code>subscription_id</code>, <code>days</code>, <code>scroll</code></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td><strong>entire response schema undocumented</strong> — &quot;list of blocked dangerous websites&quot;, no field list</td>
+<td>mapping <code>domain</code>, <code>timestamp</code>, <code>device_id</code>, threat class</td>
+</tr>
+<tr>
+<td>REQ</td>
+<td><code>timestamp_from</code> / <code>timestamp_to</code> — <strong>only <code>days=N</code> is documented</strong></td>
+<td>&quot;<strong>Blocked this month</strong>&quot; is a calendar range; <code>days</code> cannot express it</td>
+</tr>
+<tr>
+<td>RES</td>
+<td>source channel (SMS / WhatsApp / browser)</td>
+<td>&quot;Where it came from: <strong>An SMS</strong>&quot;</td>
+</tr>
+<tr>
+<td>RES</td>
+<td>threat narrative</td>
+<td>&quot;<strong>What it tried</strong>: Charge her card for a fake parcel fee&quot;</td>
+</tr>
+</tbody>
+</table>
+<h3>11. <code>GET /urlevents/search</code> — scam links (Device safety)</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>—</td>
+<td><strong>THE ENTIRE SPECIFICATION</strong> — <code>url-events-api.yaml</code> was promised as a file and never supplied</td>
+<td>everything below is unconfirmable</td>
+</tr>
+<tr>
+<td>RES</td>
+<td><code>domain</code>, <code>timestamp</code>, <code>device_id</code></td>
+<td>the blocked scam-link list</td>
+</tr>
+<tr>
+<td>RES</td>
+<td>source channel</td>
+<td>&quot;Scam link <strong>in SMS</strong> · 19 Oct&quot;</td>
+</tr>
+<tr>
+<td>REQ</td>
+<td><code>timestamp_from</code> / <code>timestamp_to</code> — only <code>device_id</code> + <code>days</code> documented</td>
+<td>calendar-month ranges</td>
+</tr>
+</tbody>
+</table>
+<h3>12. <code>GET /content/search</code> — content &amp; ads <em>(live 18 Dec 2026)</em></h3>
+<p>Returns: <code>scroll_token</code>, <code>records[]{timestamp, device_id, domain, content_types[], apps[], action, blocked_by[], threat}</code></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RES</td>
+<td>threat narrative</td>
+<td>&quot;What it tried&quot;</td>
+</tr>
+<tr>
+<td>—</td>
+<td>request params are <strong>complete</strong> (<code>subscription_id</code>, <code>device_ids</code>, <code>timestamp_from/to</code>, <code>content_types</code>, <code>apps</code>, <code>limit</code>, <code>scroll_token</code>)</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3>13. <code>GET /content/stats</code> — counts <em>(live 18 Dec 2026)</em></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>—</td>
+<td><strong>nothing</strong></td>
+<td><code>total</code>, <code>content_types[]</code>, <code>apps[]</code> cover the tiles</td>
+</tr>
+</tbody>
+</table>
+<h3>14. <code>POST /management/devices/{MSISDN}/pair-app</code> | <code>/unpair-app</code></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Missing</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>—</td>
+<td><strong>nothing</strong></td>
+<td><code>pairing_response.token</code> is sufficient</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>Not an API gap, but undocumented</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Family device limit — the number</strong> (exceeding → <code>TOO_MANY_RECORDS</code>)</td>
+<td>the &quot;you can add up to N&quot; message and the <code>409</code> copy</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>Summary</h2>
+<table>
+<thead>
+<tr>
+<th>API</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/urlevents/search</code></td>
+<td>⛔ <strong>no spec at all</strong></td>
+</tr>
+<tr>
+<td><code>/events/search</code></td>
+<td>⛔ <strong>no response schema</strong>; <code>days</code> only, no date range</td>
+</tr>
+<tr>
+<td><code>whitelist</code> / <code>blacklist</code></td>
+<td>⛔ <strong>no <code>device_id</code></strong> — per-member impossible</td>
+</tr>
+<tr>
+<td><code>/applications</code></td>
+<td>⚠️ no documented field list; no paging; full-replace only</td>
+</tr>
+<tr>
+<td><code>/devices</code>, <code>/devices/{MSISDN}</code></td>
+<td>⚠️ no <code>enabled_at</code> / <code>enabled_by</code> / <code>consent_status</code></td>
+</tr>
+<tr>
+<td>Summary API</td>
+<td>⚠️ no <code>device_id</code> filter, no <code>enabled_at</code> / <code>enabled_by</code> (+ not shipped)</td>
+</tr>
+<tr>
+<td><code>/filter</code></td>
+<td>⚠️ threat catalogue undocumented; full-replace only</td>
+</tr>
+<tr>
+<td><code>/scheduled-filter</code></td>
+<td>✅ complete</td>
+</tr>
+<tr>
+<td><code>/content/search</code>, <code>/content/stats</code></td>
+<td>✅ complete <em>(not live until 18 Dec 2026)</em></td>
+</tr>
+<tr>
+<td><code>pair-app</code> / <code>unpair-app</code></td>
+<td>✅ complete</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
