@@ -1,0 +1,408 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Family Safety — BEFE API Optimization Analysis</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Scope</strong></td>
+<td>All three BEFE layers: Layer-1 (aggregate reads), Layer-2 (Check-in &amp; SOS), Layer-3 (Device Safety &amp; Parental)</td>
+</tr>
+<tr>
+<td><strong>Owner</strong></td>
+<td>Amit Pawar, Channel BE / Family Safety Orchestrator</td>
+</tr>
+<tr>
+<td><strong>Page version</strong></td>
+<td>1.0 · <strong>Last updated</strong> 4 Dec 2026</td>
+</tr>
+<tr>
+<td><strong>Status</strong></td>
+<td>Analysis — items 1–4 need an app-team decision before the contract changes</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. Current surface (measured, not estimated)</h2>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Paths</th>
+<th>Operations</th>
+<th>Definitions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Layer-1 — <code>/home</code>, <code>/members/{id}</code>, <code>/history</code></td>
+<td>3</td>
+<td>3</td>
+<td>15</td>
+</tr>
+<tr>
+<td>Layer-2 — <code>/checkins</code>, <code>/sos</code></td>
+<td>2</td>
+<td>4</td>
+<td>17</td>
+</tr>
+<tr>
+<td><strong>Layer-3 — <code>/protection*</code></strong></td>
+<td><strong>8</strong></td>
+<td><strong>12</strong></td>
+<td><strong>39</strong></td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>13</strong></td>
+<td><strong>19</strong></td>
+<td><strong>71</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Layer-1 and Layer-2 are already tight: one aggregate read per screen, and Layer-2 was deliberately collapsed (13 paths → 5 → 2) with merged GETs and unified action POSTs. <strong>Layer-3 carries 63% of the operations for one domain</strong> and is where all the headroom is.</p>
+<hr>
+<h2>2. A defect that must be fixed either way</h2>
+<p><code>GET /protection</code> advertises <code>include=SERVICES|FILTER|APPS|SCHEDULE</code>, but the response schema cannot carry three of those four:</p>
+<pre><code>include enum            : [SERVICES, FILTER, APPS, SCHEDULE]
+ProtectionStatusData    : familyId, statusSource, statusAsOf, members[]
+MemberProtectionStatus  : membershipId, memberMsisdn, memberDisplayName,
+                          role, deviceProvisioned, billable, services[]
+fields for FILTER/APPS/SCHEDULE : NONE
+</code></pre>
+<p>So <code>include=FILTER</code> is a parameter the server can accept and then silently ignore. There are only two honest resolutions, and they point in opposite directions:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Effect on surface</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>(a)</strong> Drop <code>FILTER</code>/<code>APPS</code>/<code>SCHEDULE</code> from <code>include</code>, keep the three dedicated GETs</td>
+<td><code>include</code> degenerates to a single value → drop it entirely. Surface stays at 12 ops.</td>
+</tr>
+<tr>
+<td><strong>(b)</strong> Add <code>filter</code>/<code>apps</code>/<code>schedule</code> to <code>MemberProtectionStatus</code>, drop the three dedicated GETs</td>
+<td><strong>Surface 12 → 9 ops, and the member settings screen goes from 4 round-trips to 1.</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>(b) is strictly better</strong> and is the basis of everything below. This is my own duplication from the Layer-3 build — the dedicated GETs and the <code>include</code> param were two designs for the same job that both shipped.</p>
+<hr>
+<h2>3. Per-screen round-trips, today vs. target</h2>
+<h3>3.1 Member settings screen (device safety + parental detail) — the worst case</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Today</strong></td>
+<td><code>GET /protection?membershipId</code> + <code>GET /protection/filter</code> + <code>GET /protection/apps</code> + <code>GET /protection/schedule</code> = <strong>4 BEFE round-trips</strong></td>
+</tr>
+<tr>
+<td><strong>Target</strong></td>
+<td><code>GET /protection?membershipId&amp;include=SERVICES,FILTER,APPS,SCHEDULE</code> = <strong>1 BEFE round-trip</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>4 → 1 (−75%).</strong> Downstream stays 4 Whalebone calls, but they run in parallel inside one request instead of 4 serial app round-trips over mobile latency. On a 150 ms RTT that is ~600 ms → ~200 ms.</p>
+<h3>3.2 Saving content filter and app blocking together</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Today</strong></td>
+<td><code>POST /protection/filter</code> (GET+PUT) + <code>POST /protection/apps</code> (GET+PUT) = <strong>2 BEFE round-trips</strong>, 4 Whalebone</td>
+</tr>
+<tr>
+<td><strong>Target</strong></td>
+<td><code>POST /protection/settings {filter, apps}</code> = <strong>1 BEFE round-trip</strong>, 4 Whalebone (pre-reads parallel)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>2 → 1 (−50%).</strong> Also removes a partial-failure state: today filter can save and apps fail, leaving the screen half-applied with no transaction boundary. One endpoint gives one <code>results[]</code> and one place to report partial application.</p>
+<h3>3.3 Family view page (n = 5 members)</h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Whalebone calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Summary API live</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Fallback (tags + per-member reads)</td>
+<td><strong>1 + 3n = 16</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>A 16× downstream reduction, already designed</strong> — <code>GET /protection</code> switches source with no contract change. This is the single biggest optimization available and it is <strong>gated on Whalebone delivering the Summary API</strong>, not on anything we build. Worth tracking as a dependency, not as work.</p>
+<h3>3.4 Allow/deny list</h3>
+<p><code>GET /protection/lists</code> folds into <code>GET /protection?include=LISTS</code> (family-scoped, same 2 downstream calls). Removes one operation at zero cost.</p>
+<hr>
+<h2>4. Target surface</h2>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Replaces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /protection</code> (<code>include=SERVICES|FILTER|APPS|SCHEDULE|LISTS</code>)</td>
+<td><code>GET /protection</code>, <code>/filter</code>, <code>/apps</code>, <code>/schedule</code>, <code>/lists</code> — <strong>5 → 1</strong></td>
+</tr>
+<tr>
+<td><code>POST /protection/services</code></td>
+<td>unchanged (already unified: multi-service, ENABLE/DISABLE)</td>
+</tr>
+<tr>
+<td><code>POST /protection/settings</code></td>
+<td><code>POST /protection/filter</code>, <code>/apps</code>, <code>/schedule</code> — <strong>3 → 1</strong></td>
+</tr>
+<tr>
+<td><code>POST /protection/lists</code></td>
+<td>unchanged (family-scoped, admin-only)</td>
+</tr>
+<tr>
+<td><code>GET /protection/activity</code></td>
+<td>unchanged (already unified across 4 categories)</td>
+</tr>
+<tr>
+<td><code>POST /protection/pairing</code></td>
+<td>unchanged</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Today</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Layer-1</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Layer-2</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td><strong>Layer-3</strong></td>
+<td><strong>12</strong></td>
+<td><strong>6</strong></td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>19</strong></td>
+<td><strong>13</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Layer-3 halves (−50%); the whole BEFE surface drops 31%</strong> — with every one of the six user flows still covered.</p>
+<h3>Guard that comes with it</h3>
+<p><code>include</code> values beyond <code>SERVICES</code>/<code>LISTS</code> <strong>require <code>membershipId</code></strong>. Asking for <code>FILTER</code> family-wide is a <code>400</code>, because that is exactly the <code>3n</code> fan-out. The expensive request becomes <em>unrepresentable</em> rather than merely discouraged — better than a rate limit or a code review catching it later.</p>
+<hr>
+<h2>5. Payload optimization (independent of the surface work)</h2>
+<p>The app and content catalogues are <strong>global and semi-static</strong>; only the per-member <code>blocked</code> flags change. Today every settings-screen open re-downloads the whole catalogue.</p>
+<table>
+<thead>
+<tr>
+<th>Payload</th>
+<th>Size (approx.)</th>
+<th>Volatility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>App catalogue (~300 apps × ~60 B)</td>
+<td><strong>~18 KB</strong></td>
+<td>changes on Whalebone catalogue updates</td>
+</tr>
+<tr>
+<td>Content types (20 × ~40 B)</td>
+<td>~0.8 KB</td>
+<td>rarely</td>
+</tr>
+<tr>
+<td>Threat types (~15)</td>
+<td>~0.6 KB</td>
+<td>rarely</td>
+</tr>
+<tr>
+<td>Per-member blocked flags</td>
+<td>&lt; 1 KB</td>
+<td>every edit</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Options</strong></p>
+<ul>
+<li><strong>ETag / <code>If-None-Match</code></strong> on <code>GET /protection</code> responses containing catalogue data → <code>304</code> after first load. No surface change, ~18 KB saved per settings open. <strong>Recommended.</strong></li>
+<li><strong><code>blockedOnly=true</code></strong> for refresh-after-save (flags only, no catalogue). No surface change.</li>
+<li>Split catalogue into its own cacheable resource — rejected: adds an operation to save bytes ETag already saves.</li>
+</ul>
+<p>Also already in place and worth keeping: <code>countsOnly</code> on <code>/protection/activity</code>, and the <code>properties</code> subset filter added to FSC <code>device/status/fetch</code>.</p>
+<hr>
+<h2>6. What I would NOT optimize, and why</h2>
+<p>Reducing the count further is possible but would cost more than it saves.</p>
+<table>
+<thead>
+<tr>
+<th>Tempting</th>
+<th>Why not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>One mega <code>GET /dashboard</code></strong> across L1+L2+L3</td>
+<td>Couples three failure domains and three cache TTLs into one response. SOS must be read live; protection status is cacheable 30 s; history is cacheable minutes. One slow dependency would stall the whole screen, and any write would invalidate everything. The layer split <em>is</em> the optimization.</td>
+</tr>
+<tr>
+<td><strong>Merge Layer-2 and Layer-3</strong></td>
+<td>Different systems of record (FSC vs Whalebone), different degrade rules (FSC failure = 502; Summary API failure = <code>UNKNOWN</code>), different auth (SOS is time-critical, protection needs UCM may-manage). Merging would force the strictest rule on everything.</td>
+</tr>
+<tr>
+<td><strong>Drop the GET-before-PUT</strong></td>
+<td>That read <strong>is</strong> the full-replacement guard. Removing it to save a call silently clears tags, names, threat types and app lists. The one place a call must not be saved.</td>
+</tr>
+<tr>
+<td><strong>Fold <code>/protection/pairing</code> into <code>/services</code></strong></td>
+<td>It returns a single-use secret and has its own lifecycle. Mixing token issuance into a toggle invites logging a credential.</td>
+</tr>
+<tr>
+<td><strong>Drop <code>Member.protectionSummary</code> from Layer-1</strong> as duplicated by <code>/protection</code></td>
+<td>Different screens: home needs a badge, the protection page needs full features. Both are projections of one Summary API call that is already cached — the roll-up is free.</td>
+</tr>
+<tr>
+<td><strong>Batch <code>/filter</code> and <code>/apps</code> across members</strong></td>
+<td>Whalebone exposes no bulk endpoint. The <code>3n</code> is a downstream constraint; the fix is the Summary API (§3.3), not a BEFE loop.</td>
+</tr>
+<tr>
+<td><strong>Collapse <code>GET /protection/activity</code>'s 4 categories into separate endpoints</strong></td>
+<td>It is already the unified form — 4 downstream APIs behind one operation. Splitting would be the opposite of this exercise.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>7. Recommendation</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Surface</th>
+<th>Effort</th>
+<th>Needs app-team sign-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Fix the <code>include</code> defect via option <strong>(b)</strong> — merge the 3 GETs into <code>GET /protection</code></td>
+<td>12 → 9</td>
+<td>S</td>
+<td><strong>Yes</strong> (removes 3 endpoints)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Unify the 3 write endpoints into <code>POST /protection/settings</code></td>
+<td>9 → 7</td>
+<td>S</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Fold <code>GET /protection/lists</code> into <code>include=LISTS</code></td>
+<td>7 → 6</td>
+<td>XS</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>membershipId</code> guard on member-scoped <code>include</code> values</td>
+<td>—</td>
+<td>XS</td>
+<td>No (new validation)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>ETag / <code>If-None-Match</code> for catalogue payloads</td>
+<td>—</td>
+<td>S</td>
+<td>No (additive)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Track the Summary API as a delivery dependency (16× win)</td>
+<td>—</td>
+<td>—</td>
+<td>No</td>
+</tr>
+</tbody>
+</table>
+<p>Items 1–3 are one coordinated contract change. Doing them separately would churn the app team three times, so they should ship together as <strong>Layer-3 v2.0</strong> — and the right moment is <strong>now</strong>, before anyone builds against v1.0.</p>
+<p><strong>Net: 19 → 13 operations (−31%), Layer-3 12 → 6 (−50%), member settings screen 4 → 1 round-trips (−75%), ~18 KB saved per settings open — with all six flows still covered and no loss of the safety guards.</strong></p>
+<hr>
+<h2>8. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>4 Dec 2026</td>
+<td>First analysis. Measured surface across all three layers; found and documented the <code>include</code> schema defect; per-screen round-trip comparison; target surface; explicit list of rejected optimizations.</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>
