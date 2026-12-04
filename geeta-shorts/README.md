@@ -217,6 +217,8 @@ Everything here is free and runs locally. 🙏
 
 # Character consistency (added after live testing)
 
+## See also: **[GUIDE.md](GUIDE.md)** — full step-by-step, all free routes (local / free API / free cloud GPU), character lock, and how to add detail.
+
 ## The character bible — `content/characters.json`
 
 One file defines how every Mahabharata figure looks. A scene just names who is

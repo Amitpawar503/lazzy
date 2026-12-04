@@ -1,14 +1,14 @@
 {
   "_comment": "CHARACTER BIBLE — the single source of truth for how every Mahabharata figure looks. These descriptions are injected verbatim into every image prompt the character appears in, so the SAME character looks the SAME across every shloka and every video. Edit once here; all videos follow.",
   "style": {
-    "art_style": "cinematic Indian classical devotional painting, semi-realistic digital art, rich oil-painting texture",
-    "palette": "deep saffron, turmeric gold, indigo blue, crimson, bronze",
-    "lighting": "warm divine golden rim light, volumetric god rays, dramatic chiaroscuro",
-    "era": "ancient Bharat, Dvapara Yuga, Vedic period, authentic Indian attire and architecture",
-    "quality": "highly detailed, intricate ornamentation, 8k, masterpiece, sharp focus",
-    "negative": "text, letters, watermark, signature, logo, modern clothing, wristwatch, glasses, blurry, lowres, deformed hands, extra fingers, extra limbs, duplicate faces, mutated, ugly, cartoon, anime, 3d render, photorealistic photograph",
-    "short": "Indian classical devotional painting, oil painting texture, saffron gold indigo palette, divine golden light, ancient India, highly detailed",
-    "negative_short": "text, watermark, photo, modern clothing, blurry, deformed hands, extra fingers, ugly, cartoon"
+    "art_style": "cinematic photorealistic film still from an epic historical drama, shot on ARRI Alexa, 85mm lens, shallow depth of field",
+    "palette": "sun-bleached ochre and dust, burnished gold, deep crimson, steel grey, ivory",
+    "lighting": "golden hour sunlight, volumetric dust haze, soft rim light, natural shadows",
+    "era": "ancient India, Mahabharata era, historically detailed ornate armor, chainmail, silk dhotis, carved wooden chariots",
+    "quality": "ultra detailed skin texture and fabric weave, photorealistic, sharp focus, high dynamic range, 8k, cinematic color grade",
+    "short": "cinematic photorealistic film still, epic historical drama, golden hour, volumetric dust, ornate ancient Indian armor, ultra detailed, 8k",
+    "negative": "painting, illustration, cartoon, anime, 3d render, cgi, text, watermark, logo, signature, modern clothing, wristwatch, sunglasses, blurry, lowres, deformed hands, extra fingers, extra limbs, duplicate faces, mutated, plastic skin",
+    "negative_short": "painting, cartoon, anime, 3d render, text, watermark, modern clothing, blurry, deformed hands, extra fingers, plastic skin"
   },
   "characters": {
     "dhritarashtra": {
@@ -21,8 +21,9 @@
         "blind king"
       ],
       "seed_offset": 101,
-      "appearance": "Dhritarashtra, elderly blind king of Hastinapura, pale clouded sightless eyes, long flowing white beard and white hair, heavy golden crown with rubies, deep maroon and gold royal robes, broad aged shoulders, lined weary face, seated posture, gripping an ornate staff",
-      "appearance_short": "elderly blind king, milky white blind eyes, long white beard, heavy gold crown, maroon royal robes"
+      "appearance": "Dhritarashtra, blind king of Hastinapura, man in his late sixties, broad heavy build, pale grey sightless eyes with clouded corneas staring past the viewer, deep-set wrinkles, full silver-white beard neatly combed, long silver hair, heavy gold crown inlaid with rubies, deep maroon silk robe with gold brocade borders, thick gold armbands, ornate staff in hand",
+      "appearance_short": "blind king, late sixties, pale grey clouded sightless eyes, full silver-white beard, gold ruby crown, maroon gold-brocade silk robe",
+      "reference_image": "assets/characters/dhritarashtra.png"
     },
     "sanjaya": {
       "name_en": "Sanjaya",
@@ -34,8 +35,9 @@
         "sanjay"
       ],
       "seed_offset": 102,
-      "appearance": "Sanjaya, middle-aged royal charioteer and narrator, calm wise face, neat short black beard, simple cream and saffron cotton robes, single gold armband, sacred thread across chest, serene knowing eyes with faint divine glow",
-      "appearance_short": "middle-aged narrator sage, short black beard, cream and saffron robes, sacred thread, calm eyes"
+      "appearance": "Sanjaya, royal charioteer and narrator, man in his mid forties, lean build, calm intelligent face, neatly trimmed short black beard flecked with grey, warm brown eyes, hair tied back simply, cream cotton upper cloth with saffron border, plain gold armband, sacred thread across bare chest",
+      "appearance_short": "mid-forties narrator, lean, trimmed black beard flecked grey, hair tied back, cream and saffron cotton cloth, sacred thread",
+      "reference_image": "assets/characters/sanjaya.png"
     },
     "krishna": {
       "name_en": "Krishna",
@@ -49,8 +51,9 @@
         "govinda"
       ],
       "seed_offset": 103,
-      "appearance": "Lord Krishna, divine youthful figure with luminous deep blue skin, gentle serene smile, large lotus eyes, peacock feather in golden crown, bright yellow silk dhoti, vaijayanti flower garland, gold ornaments, holding chariot reins, radiant halo",
-      "appearance_short": "blue-skinned divine youth, peacock feather crown, yellow silk dhoti, flower garland, serene smile"
+      "appearance": "Krishna, divine youth in his twenties, luminous deep blue-black skin, flawless serene face with gentle knowing smile, large dark almond lotus eyes, black curls, golden crown with a single peacock feather, bright yellow silk dhoti, long vaijayanti flower garland, heavy gold necklaces and armlets",
+      "appearance_short": "divine youth, luminous deep blue skin, serene smile, gold crown with peacock feather, bright yellow silk dhoti, flower garland",
+      "reference_image": "assets/characters/krishna.png"
     },
     "arjuna": {
       "name_en": "Arjuna",
@@ -62,8 +65,9 @@
         "dhananjaya"
       ],
       "seed_offset": 104,
-      "appearance": "Arjuna, noble young warrior prince, athletic build, fair bronze skin, clean-shaven determined face, long black hair tied in a warrior knot, silver and gold armor over white dhoti, quiver of arrows, the great bow Gandiva, expressive troubled eyes",
-      "appearance_short": "young warrior prince, bronze skin, hair in warrior knot, silver gold armor, great bow and quiver"
+      "appearance": "Arjuna, warrior prince in his late twenties, athletic lean-muscled build, warm bronze skin, clean-shaven strong jaw, intense dark eyes, long black hair in a warrior topknot, polished silver and gold scale armor over a white dhoti, blue sash at the waist, quiver of arrows at his back, the great bow Gandiva in hand",
+      "appearance_short": "warrior prince, late twenties, lean muscled, bronze skin, clean-shaven, black warrior topknot, silver-gold scale armor, white dhoti, blue sash, great bow",
+      "reference_image": "assets/characters/arjuna.png"
     },
     "duryodhana": {
       "name_en": "Duryodhana",
@@ -73,8 +77,9 @@
         "duryodhana"
       ],
       "seed_offset": 105,
-      "appearance": "Duryodhana, powerfully built Kaurava prince, proud arrogant expression, thick black moustache, dark crimson and black armor with gold trim, heavy ornate mace, broad chest, intense commanding glare",
-      "appearance_short": "muscular proud prince, thick black moustache, dark crimson and black armor, heavy mace"
+      "appearance": "Duryodhana, Kaurava prince in his thirties, powerfully built heavy-shouldered, proud arrogant expression, thick black moustache and short beard, dark crimson and black lacquered armor with gold trim, heavy ornate iron mace resting on one shoulder",
+      "appearance_short": "Kaurava prince, thirties, heavy-shouldered, arrogant, thick black moustache, dark crimson and black armor gold trim, iron mace",
+      "reference_image": "assets/characters/duryodhana.png"
     },
     "bhishma": {
       "name_en": "Bhishma",
@@ -86,8 +91,9 @@
         "grandsire"
       ],
       "seed_offset": 106,
-      "appearance": "Bhishma Pitamaha, aged majestic grandsire warrior, long silver-white hair and flowing white beard, tall upright noble bearing, polished silver armor with gold filigree, white silk garments, bow in hand, calm resolute face",
-      "appearance_short": "aged grandsire warrior, long white hair and beard, silver armor, white silk, bow"
+      "appearance": "Bhishma Pitamaha, grandsire warrior in his eighties, tall and upright despite age, long flowing white hair and full white beard, piercing calm eyes, weathered noble face, polished silver armor with gold filigree over white silk, longbow in hand",
+      "appearance_short": "grandsire warrior, eighties, tall upright, long white hair and full white beard, silver armor gold filigree, white silk, longbow",
+      "reference_image": "assets/characters/bhishma.png"
     },
     "drona": {
       "name_en": "Dronacharya",
@@ -99,8 +105,9 @@
         "dronacharya"
       ],
       "seed_offset": 107,
-      "appearance": "Dronacharya, elderly brahmin warrior-preceptor, grey hair tied in a topknot, long grey beard, sacred thread, saffron robes beneath light armor, bow in hand, stern scholarly face",
-      "appearance_short": "elderly brahmin warrior, grey topknot and beard, sacred thread, saffron robes, bow"
+      "appearance": "Dronacharya, brahmin warrior-preceptor in his sixties, lean wiry frame, grey hair bound in a topknot, long grey beard, stern scholarly eyes, sacred thread over saffron robes beneath light leather armor, bow in hand",
+      "appearance_short": "brahmin preceptor, sixties, lean, grey topknot and long grey beard, sacred thread, saffron robes, light armor, bow",
+      "reference_image": "assets/characters/drona.png"
     },
     "karna": {
       "name_en": "Karna",
@@ -111,8 +118,9 @@
         "radheya"
       ],
       "seed_offset": 108,
-      "appearance": "Karna, majestic warrior with golden glowing skin, natural golden armor fused to his chest, golden earrings, noble sorrowful handsome face, short black beard, crimson garments, great bow, radiant sun-like aura",
-      "appearance_short": "golden-skinned warrior, golden chest armor, gold earrings, crimson garments, radiant sun aura"
+      "appearance": "Karna, warrior in his thirties, tall and majestic, warm golden-toned skin with a faint sunlit glow, handsome noble face marked by quiet sorrow, short black beard, golden kavacha chest armor fused to his body, large golden kundala earrings, crimson garments, great bow",
+      "appearance_short": "warrior, thirties, tall majestic, golden-toned glowing skin, sorrowful noble face, golden chest armor, gold earrings, crimson garments",
+      "reference_image": "assets/characters/karna.png"
     },
     "yudhishthira": {
       "name_en": "Yudhishthira",
@@ -123,8 +131,9 @@
         "dharmaraja"
       ],
       "seed_offset": 109,
-      "appearance": "Yudhishthira, eldest Pandava, calm righteous face, trimmed black beard, serene dignified eyes, white and gold garments, simple golden crown, spear in hand, aura of quiet moral authority",
-      "appearance_short": "eldest Pandava, trimmed black beard, white and gold garments, simple gold crown, calm face"
+      "appearance": "Yudhishthira, eldest Pandava in his thirties, calm righteous bearing, neatly trimmed black beard, steady serene eyes, simple gold circlet, white and gold silk garments, light ceremonial armor, spear in hand",
+      "appearance_short": "eldest Pandava, thirties, calm righteous, trimmed black beard, simple gold circlet, white and gold silk, light armor, spear",
+      "reference_image": "assets/characters/yudhishthira.png"
     },
     "bhima": {
       "name_en": "Bhima",
@@ -136,8 +145,9 @@
         "vrikodara"
       ],
       "seed_offset": 110,
-      "appearance": "Bhima, enormous powerfully muscular Pandava warrior, towering build, thick black beard and long hair, dark blue and gold garments, massive iron mace over shoulder, fierce fearless expression",
-      "appearance_short": "giant muscular warrior, thick black beard, dark blue and gold garments, massive iron mace"
+      "appearance": "Bhima, second Pandava, enormous towering warrior, massively muscled chest and arms, thick black beard and long wild hair, fierce fearless grin, dark blue and gold garments, colossal iron mace held one-handed",
+      "appearance_short": "towering warrior, massively muscled, thick black beard, long wild hair, fierce, dark blue and gold garments, colossal iron mace",
+      "reference_image": "assets/characters/bhima.png"
     },
     "gandhari": {
       "name_en": "Gandhari",
@@ -148,8 +158,9 @@
         "gandhari"
       ],
       "seed_offset": 111,
-      "appearance": "Queen Gandhari, dignified royal woman with a silk cloth bound over her eyes as a vow, elegant deep green and gold sari, gold jewellery, long dark braided hair, composed sorrowful bearing",
-      "appearance_short": "queen with silk cloth bound over her eyes, green and gold sari, gold jewellery, braided hair"
+      "appearance": "Gandhari, queen in her fifties, dignified upright bearing, a band of silk cloth bound firmly over her eyes as a lifelong vow, serene sorrowful mouth, long dark hair in a thick braid, deep green and gold silk sari, heavy gold jewellery",
+      "appearance_short": "queen, fifties, silk band bound over her eyes, sorrowful serene, long dark braid, deep green and gold sari, gold jewellery",
+      "reference_image": "assets/characters/gandhari.png"
     },
     "kaurava_army": {
       "name_en": "Kaurava army",
@@ -161,8 +172,9 @@
         "kauravas"
       ],
       "seed_offset": 120,
-      "appearance": "the vast Kaurava army, countless soldiers in dark crimson and black banners, war elephants in heavy armor, chariots and cavalry in disciplined ranks, forest of raised spears, dust clouds",
-      "appearance_short": "vast army, dark crimson and black banners, armored war elephants, chariots, forest of spears"
+      "appearance": "the vast Kaurava host stretching to the horizon, countless soldiers under dark crimson and black banners, armored war elephants, carved wooden chariots, ranks of cavalry, a forest of raised spears, thick dust haze",
+      "appearance_short": "vast army to the horizon, dark crimson and black banners, armored war elephants, wooden chariots, forest of spears, dust haze",
+      "reference_image": "assets/characters/kaurava_army.png"
     },
     "pandava_army": {
       "name_en": "Pandava army",
@@ -174,8 +186,32 @@
         "pandavas"
       ],
       "seed_offset": 121,
-      "appearance": "the Pandava army, soldiers under white and blue banners, armored war elephants, ranks of chariots and cavalry, raised bows and conch shells, battle standards fluttering",
-      "appearance_short": "army under white and blue banners, war elephants, chariots, raised bows, conch shells"
+      "appearance": "the Pandava host arrayed across the plain, soldiers under white and blue banners, war elephants in ornate armor, ranks of chariots and cavalry, raised longbows and conch shells, battle standards snapping in the wind",
+      "appearance_short": "army across the plain, white and blue banners, armored war elephants, chariots, raised longbows, conch shells, banners",
+      "reference_image": "assets/characters/pandava_army.png"
+    }
+  },
+  "active_style": "cinematic",
+  "style_presets": {
+    "cinematic": {
+      "art_style": "cinematic photorealistic film still from an epic historical drama, shot on ARRI Alexa, 85mm lens, shallow depth of field",
+      "palette": "sun-bleached ochre and dust, burnished gold, deep crimson, steel grey, ivory",
+      "lighting": "golden hour sunlight, volumetric dust haze, soft rim light, natural shadows",
+      "era": "ancient India, Mahabharata era, historically detailed ornate armor, chainmail, silk dhotis, carved wooden chariots",
+      "quality": "ultra detailed skin texture and fabric weave, photorealistic, sharp focus, high dynamic range, 8k, cinematic color grade",
+      "short": "cinematic photorealistic film still, epic historical drama, golden hour, volumetric dust, ornate ancient Indian armor, ultra detailed, 8k",
+      "negative": "painting, illustration, cartoon, anime, 3d render, cgi, text, watermark, logo, signature, modern clothing, wristwatch, sunglasses, blurry, lowres, deformed hands, extra fingers, extra limbs, duplicate faces, mutated, plastic skin",
+      "negative_short": "painting, cartoon, anime, 3d render, text, watermark, modern clothing, blurry, deformed hands, extra fingers, plastic skin"
+    },
+    "devotional": {
+      "art_style": "cinematic Indian classical devotional painting, semi-realistic digital art, rich oil-painting texture",
+      "palette": "deep saffron, turmeric gold, indigo blue, crimson, bronze",
+      "lighting": "warm divine golden rim light, volumetric god rays, dramatic chiaroscuro",
+      "era": "ancient Bharat, Dvapara Yuga, Vedic period, authentic Indian attire and architecture",
+      "quality": "highly detailed, intricate ornamentation, 8k, masterpiece, sharp focus",
+      "short": "Indian classical devotional painting, oil painting texture, saffron gold indigo palette, divine golden light, ancient India, highly detailed",
+      "negative": "text, watermark, logo, signature, modern clothing, blurry, lowres, deformed hands, extra fingers, extra limbs, duplicate faces, mutated, ugly, photorealistic photograph",
+      "negative_short": "text, watermark, photo, modern clothing, blurry, deformed hands, extra fingers, ugly, cartoon"
     }
   }
 }

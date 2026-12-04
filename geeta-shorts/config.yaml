@@ -75,7 +75,19 @@ images:
   # "flux-schnell" (Apache-2.0, commercial OK) | "sdxl" | "sd15" | "placeholder"
   # Use "placeholder" to test the pipeline WITHOUT downloading multi-GB models.
   # "sd15" is the smallest/most CPU-friendly real model.
+  # WHERE to generate: local | nvidia | together | hf | pollinations
+  # Remote providers need a key in .env (see .env.example). "local" is free
+  # forever and is the only one that supports IP-Adapter character lock.
+  provider: "local"
   engine: "placeholder"
+  nvidia_model: "black-forest-labs/flux.1-schnell"
+  together_model: "black-forest-labs/FLUX.1-schnell-Free"
+  hf_model: "black-forest-labs/FLUX.1-schnell"
+  timeout: 300
+  # CHARACTER LOCK (local only): condition on each character's reference
+  # portrait in assets/characters/ so the same face appears in every scene.
+  ip_adapter: false
+  ip_adapter_scale: 0.7
   flux_model: "black-forest-labs/FLUX.1-schnell"
   sdxl_model: "stabilityai/stable-diffusion-xl-base-1.0"
   sd15_model: "stable-diffusion-v1-5/stable-diffusion-v1-5"

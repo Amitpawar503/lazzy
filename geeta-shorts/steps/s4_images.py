@@ -23,7 +23,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _util import load_config, load_script, scene_dir, banner
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
 from _prompt import load_characters, compose, CLIP_BUDGET
+from _providers import generate_remote, REMOTE
 
 
 def gen_size(cfg):
@@ -56,8 +59,26 @@ def build_all(cfg, scenes, engine=None):
                      f"Add them to content/characters.json.")
         c["seed"] = scene_seed(cfg, sc, c)
         c["scene"] = sc
+        c["ref"] = reference_for(bible, sc)
         out.append(c)
     return out
+
+
+def reference_for(bible, sc):
+    """Path to the canonical portrait of this scene's FIRST character, if one
+    exists on disk. That portrait is what locks the character's face."""
+    from _prompt import resolve_character
+    for key in (sc.get("characters") or []):
+        ch = resolve_character(bible, key)
+        if not ch:
+            continue
+        rel = ch.get("reference_image")
+        if not rel:
+            continue
+        p = ROOT_DIR / rel
+        if p.exists():
+            return p
+    return None
 
 
 # ─────────────────────────── placeholder (no models) ─────────────────────────
@@ -113,6 +134,7 @@ def pick_device(cfg):
 
 
 def gen_diffusers(cfg, composed, engine):
+    from PIL import Image
     import torch
     device = pick_device(cfg)
     dtype = torch.float16 if device in ("cuda", "mps") else torch.float32
@@ -138,6 +160,22 @@ def gen_diffusers(cfg, composed, engine):
         if steps < 15:
             steps, guidance = 25, 7.5
 
+    # ── CHARACTER LOCK: IP-Adapter conditions generation on a reference
+    # portrait, so the same face/costume carries across every scene. ──
+    use_ipa = bool(cfg["images"].get("ip_adapter", False)) and \
+        any(c.get("ref") for c in composed)
+    if use_ipa:
+        sub, weight = ("sdxl_models", "ip-adapter_sdxl.bin") if engine == "sdxl" \
+            else ("models", "ip-adapter_sd15.bin")
+        try:
+            pipe.load_ip_adapter("h94/IP-Adapter", subfolder=sub, weight_name=weight)
+            pipe.set_ip_adapter_scale(float(cfg["images"].get("ip_adapter_scale", 0.7)))
+            print(f"  IP-Adapter loaded ({weight}) scale="
+                  f"{cfg['images'].get('ip_adapter_scale', 0.7)}")
+        except Exception as e:
+            print(f"  ⚠ IP-Adapter unavailable ({e}); continuing text-only")
+            use_ipa = False
+
     if cfg["images"].get("low_vram", True) and device == "cuda":
         pipe.enable_model_cpu_offload()
     else:
@@ -156,6 +194,13 @@ def gen_diffusers(cfg, composed, engine):
                   num_inference_steps=steps, guidance_scale=guidance, generator=gen)
         if engine != "flux-schnell":
             kw["negative_prompt"] = c["negative"]
+        if use_ipa:
+            from diffusers.utils import load_image
+            if c.get("ref"):
+                kw["ip_adapter_image"] = load_image(str(c["ref"]))
+                print(f"    locked to reference {c['ref'].name}")
+            else:
+                kw["ip_adapter_image"] = Image.new("RGB", (224, 224), (0, 0, 0))
         image = pipe(**kw).images[0]
         out = scene_dir(cfg, sc["id"]) / "image.png"
         image.save(out)
@@ -177,6 +222,18 @@ def main():
                   f"chars={c['characters'] or '(scenery)'}")
             print(c["prompt"])
         print(f"\n({len(composed)} prompts composed; no images generated)")
+        return
+
+    provider = cfg["images"].get("provider", "local")
+    if provider != "local":
+        for c in composed:
+            sc = c["scene"]
+            out = scene_dir(cfg, sc["id"]) / "image.png"
+            print(f"  scene {sc['id']}: {provider} → {out.name} "
+                  f"(chars={c['characters'] or '(scenery)'})")
+            generate_remote(provider, cfg, c["prompt"], c["negative"],
+                            *gen_size(cfg), c["seed"], out, c.get("ref"))
+        print(f"✓ images ready for {len(composed)} scene(s) via {provider}")
         return
 
     if engine == "placeholder":
