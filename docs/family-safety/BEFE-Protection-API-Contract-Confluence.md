@@ -7,6 +7,7 @@
 | **Downstream** | Whalebone Device Management `/3` · Whalebone Events/Content `/2` · Airtel UCM |
 | **Design** | `BEFE-Protection-HLD-LLD.md` — block diagram, 9 sequence/state diagrams, LLD |
 | **Body review** | `BEFE-POST-Body-Consumability-Review.md` — 10 findings, 7 fixed here |
+| **Wiring cross-check** | `BEFE-Whalebone-Wiring-CrossCheck.md` — all 19 downstream calls verified against this spec |
 | **Downstream collection** | `whalebone-collection/` — 31 Whalebone requests, each annotated with the BEFE operation that makes it |
 | **Supersedes** | `BEFE-DeviceSafety-Parental-API-Contract-Confluence.md` (v1.0) |
 
@@ -81,7 +82,7 @@ GET /protection?include=LISTS                                    → family webs
             "enabledBy": { "membershipId": "MEM-0001", "name": "Vaibhav" },
             "consent": { "status": "NOT_REQUIRED", "requestedAt": null, "respondedAt": null },
             "features": [
-              { "feature": "DANGEROUS_WEBSITES", "status": "ACTIVE",
+              { "feature": "DANGEROUS_DOMAINS", "status": "ACTIVE",
                 "inactivityReason": null, "blockedCount30d": 8 } ] } ] },
       { "membershipId": "MEM-0003", "name": "Aarav", "provisioned": false, "billable": false,
         "services": [
@@ -89,7 +90,7 @@ GET /protection?include=LISTS                                    → family webs
             "consent": { "status": "PENDING", "requestedAt": "2026-12-06T10:00:00+05:30",
                          "respondedAt": null },
             "features": [
-              { "feature": "DANGEROUS_WEBSITES", "status": "DISABLED",
+              { "feature": "DANGEROUS_DOMAINS", "status": "DISABLED",
                 "inactivityReason": "CONSENT_PENDING", "blockedCount30d": 0 } ] } ] }
     ]
   },
@@ -310,7 +311,8 @@ Same idiom as every other write: `{domain, listed}`. `listed: true` puts a domai
 | `range.granularity` | `/events/search` and `/urlevents/search` take **`days=N` only**. **"Blocked this month" as a calendar month is not expressible.** `ROLLING_DAYS` tells the UI to label it "last 30 days". `CALENDAR` only when the data came solely from `/content/search`, which does take a real range. |
 | `sourceChannel` | The SMS / WhatsApp / browser origin the Figma shows. Returns `UNKNOWN` until `url-events-api.yaml` arrives (**W-1**). The field exists now so no contract change is needed then. |
 | `narrative` | "What it tried" — from the **BEFE** copy store (**B-5 / P-2**), not Whalebone. `null` when no template matches. |
-| `counts.content` / `.ads` | From `/content/*`, **unreleased**. Returns **`501 SH-50100`**, not `0`. A zero would be indistinguishable from "nothing was blocked" and would ship a screen that confidently reports nothing happened. |
+| `counts.content` / `.ads` | From `/content/*`, **specified and due 18 Dec 2026**. Returns **`501 SH-50100`** until then, not `0` — a zero is indistinguishable from "nothing was blocked" and would ship a screen that confidently reports nothing happened. `THREATS` and `SCAM_LINKS` work now. |
+| `outcome` | `BYPASSED` means **a block was circumvented** (`action: allow` downstream) — the only such signal in the integration. `blockedBy` says what matched, including `DENY_LIST` for the family's own list. `isThreat` explains how one event can appear under both Device Safety and Parental Control. Populated for CONTENT and ADS only. |
 
 Whalebone counts a record once in `total` **and** once per content type, so per-type counts can legitimately exceed `total`.
 
@@ -373,7 +375,7 @@ A `404` from Whalebone on a **read** is never an error to the app — it means `
 | `POST /protection` `apps` | `GET .../applications` → `PUT .../applications` | 6.9, 6.10 |
 | `POST /protection` `schedule` | `GET .../scheduled-filter` → `PUT .../scheduled-filter` | 7.1, 7.2 |
 | `POST /protection/lists` | `GET` → `PUT .../whitelist` or `.../blacklist` | 8.1–8.4 |
-| `GET /protection/activity` | `/events/search` · `/urlevents/search` · `/content/search` · `/content/stats` | 6.1, 6.4, 6.11, 6.11b |
+| `GET /protection/activity` | `/events/search` · `/urlevents/search` · `/content/search` · `/content/stats` | 6.1, 6.4, 6.11, 6.12 |
 | `POST /protection/pairing` | `POST .../pair-app` / `.../unpair-app` | 11.1, 11.2 |
 | *(not Layer-3)* member removal | `DELETE /devices/{id}` — the only call that stops billing | 9.1 |
 | *(not app-facing)* pack cancellation | `DELETE /subscriptions/{id}` — irreversible | 10.1 |
@@ -396,6 +398,6 @@ See `BEFE-Protection-HLD-LLD.md` §12 for the full table. The ones that change t
 
 | Version | Date | Change |
 |---|---|---|
-| 3.0 | 2026-12-07 | Added `x-nullable` to the 22 fields that are legitimately null in normal responses — without it a strictly-validating generated client rejects every real response, since Swagger 2.0 cannot express null. Found by validating all 59 examples against their own schemas; the check now runs in `tools/validate-befe-swagger.py`. Write bodies rewritten to one idiom — an array of `{subject, desiredState}` — and `POST /protection/services` + `POST /protection/settings` merged into `POST /protection`, mirroring the read. Removed the `ENABLE`/`DISABLE`/`ADD`/`REMOVE` verbs, so mixing on and off in one call is now possible. Scope is an explicit `membershipIds` list, replacing "omit `membershipId` for the whole family" — and chosen over a `scope` enum so that no write has a field combination that passes the schema and then fails at runtime. Consent split out of `requestConsent` into `POST /protection/consent`. Removed `REPLACE` on the lists; moving a domain between lists is now one call. Every request object declares `required` and rejects unknown fields; every enum documented; whole-hour schedule times enforced by `pattern`. Still 6 operations. Implements 7 of the 10 findings in `BEFE-POST-Body-Consumability-Review.md`. |
+| 3.0 | 2026-12-07 | Cross-checked against the supplied Whalebone flow, Summary API and Content API specs: all 19 downstream calls wired. Corrected two feature names that would have normalised to `UNKNOWN` forever (`DANGEROUS_DOMAINS`, `APPLICATION_BLOCKING`); added the four `/content/*` fields BEFE was dropping (`outcome` incl. BYPASSED, `blockedBy`, `isThreat`, per-app and per-category counts); added Whalebone's feature-ACTIVE rules; labelled the seven inferred `inactivityReason` values as inferred; re-dated the content `501` to 18 Dec 2026. Added `x-nullable` to the 22 fields that are legitimately null in normal responses — without it a strictly-validating generated client rejects every real response, since Swagger 2.0 cannot express null. Found by validating all 59 examples against their own schemas; the check now runs in `tools/validate-befe-swagger.py`. Write bodies rewritten to one idiom — an array of `{subject, desiredState}` — and `POST /protection/services` + `POST /protection/settings` merged into `POST /protection`, mirroring the read. Removed the `ENABLE`/`DISABLE`/`ADD`/`REMOVE` verbs, so mixing on and off in one call is now possible. Scope is an explicit `membershipIds` list, replacing "omit `membershipId` for the whole family" — and chosen over a `scope` enum so that no write has a field combination that passes the schema and then fails at runtime. Consent split out of `requestConsent` into `POST /protection/consent`. Removed `REPLACE` on the lists; moving a domain between lists is now one call. Every request object declares `required` and rejects unknown fields; every enum documented; whole-hour schedule times enforced by `pattern`. Still 6 operations. Implements 7 of the 10 findings in `BEFE-POST-Body-Consumability-Review.md`. |
 | 2.0 | 2026-12-07 | Rewrite: 12 → 6 operations. Fixed the `include` schema defect; unified the three settings writes with `PARTIAL` per-section reporting; added BEFE-owned `enabledAt`/`enabledBy`/`consent`; added ETag + `blockedOnly`; added the `include`-requires-`membershipId` guard and `501` for unreleased content endpoints. |
 | 1.0 | 2026-12-04 | Initial Layer-3 contract — 12 operations. |

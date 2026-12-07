@@ -1,0 +1,404 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>Cross-check — every Whalebone downstream call against the BEFE layer</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Checked against</strong></td>
+<td>the Whalebone flow table, Summary API spec and Content API spec as supplied 2026-12-07</td>
+</tr>
+<tr>
+<td><strong>BEFE spec</strong></td>
+<td><code>befe-swagger.json</code> <strong>v3.0</strong> — 6 operations</td>
+</tr>
+<tr>
+<td><strong>Verdict</strong></td>
+<td><strong>All 19 downstream calls are wired.</strong> No orphans, no BEFE operation calling something that is not in the table.</td>
+</tr>
+<tr>
+<td><strong>But</strong></td>
+<td>2 enum mismatches that would have broken normalisation, 4 response fields BEFE was dropping, and 4 calls BEFE depends on that are <strong>not in the supplied table at all</strong></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. Coverage — downstream call → BEFE operation</h2>
+<table>
+<thead>
+<tr>
+<th>Flow</th>
+<th>Downstream call</th>
+<th>BEFE operation</th>
+<th>Wired</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td><code>GET /management/devices/{MSISDN}</code></td>
+<td><code>POST /protection</code> <code>services</code> — read half</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td><code>PUT /management/devices/{MSISDN}</code></td>
+<td><code>POST /protection</code> <code>services</code> — write half</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>4.1</td>
+<td><code>GET /management/devices/{MSISDN}</code></td>
+<td><code>POST /protection</code> <code>services</code> (enabled:false) — read half</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td><code>PUT /management/devices/{MSISDN}</code></td>
+<td><code>POST /protection</code> <code>services</code> (enabled:false) — write half</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>GET /subscriptions/{familyId}/devices/protection-status</code> <strong>(Summary API)</strong></td>
+<td><code>GET /protection</code> → <code>source: SUMMARY_API</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5.1</td>
+<td><code>GET /management/subscriptions/{familyId}/devices</code></td>
+<td><code>GET /protection</code> → <code>source: DEVICE_APIS</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td><code>GET /management/devices/{MSISDN}/filter</code></td>
+<td><code>GET /protection?include=FILTER</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td><code>GET /management/devices/{MSISDN}/applications</code></td>
+<td><code>GET /protection?include=APPS</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5.4</td>
+<td><code>GET /management/devices/{MSISDN}/scheduled-filter</code></td>
+<td><code>GET /protection?include=SCHEDULE</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.1</td>
+<td><code>GET /events/search</code></td>
+<td><code>GET /protection/activity?category=THREATS</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.4</td>
+<td><code>GET /urlevents/search</code></td>
+<td><code>GET /protection/activity?category=SCAM_LINKS</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.7</td>
+<td><code>GET /management/devices/{MSISDN}/filter</code></td>
+<td><code>GET /protection?include=FILTER</code>, and the pre-read of <code>POST /protection</code> <code>filter</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.8</td>
+<td><code>PUT /management/devices/{MSISDN}/filter</code></td>
+<td><code>POST /protection</code> <code>filter</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.9</td>
+<td><code>GET /management/devices/{MSISDN}/applications</code></td>
+<td><code>GET /protection?include=APPS</code>, and the pre-read of <code>POST /protection</code> <code>apps</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.10</td>
+<td><code>PUT /management/devices/{MSISDN}/applications</code></td>
+<td><code>POST /protection</code> <code>apps</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.11</td>
+<td><code>GET /content/search</code></td>
+<td><code>GET /protection/activity?category=CONTENT,ADS</code> (events)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6.12</td>
+<td><code>GET /content/stats</code></td>
+<td><code>GET /protection/activity?countsOnly=true</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>7.1</td>
+<td><code>GET /management/devices/{MSISDN}/scheduled-filter</code></td>
+<td><code>GET /protection?include=SCHEDULE</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>7.2</td>
+<td><code>PUT /management/devices/{MSISDN}/scheduled-filter</code></td>
+<td><code>POST /protection</code> <code>schedule</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>GET .../whitelist</code> · <code>GET .../blacklist</code></td>
+<td><code>GET /protection?include=LISTS</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>DELETE /management/devices/{MSISDN}</code></td>
+<td><strong>not Layer-3</strong> — circle member removal (Layer-1). The only call that stops billing</td>
+<td>✅ by design</td>
+</tr>
+</tbody>
+</table>
+<p><strong>No BEFE operation reads or writes anything outside this table</strong>, with the four exceptions in §3.</p>
+<hr>
+<h2>2. Mismatches found, and fixed</h2>
+<h3>2.1 Two feature names did not match — normalisation would have silently failed</h3>
+<p>The Summary API sends <code>dangerous-domains</code> and <code>application-blocking</code>. BEFE's enum had
+<code>DANGEROUS_WEBSITES</code> and <code>APP_BLOCKING</code>.</p>
+<p>Because BEFE maps unrecognised downstream values to <code>UNKNOWN</code> rather than failing, this would <strong>not</strong>
+have thrown. Two of the five features would simply have reported <code>UNKNOWN</code> forever, and the view page
+would have shown two permanently unknown rows with nothing in any log to explain it. Fixed to
+<code>DANGEROUS_DOMAINS</code> and <code>APPLICATION_BLOCKING</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Whalebone</th>
+<th>BEFE before</th>
+<th>BEFE now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dangerous-domains</code></td>
+<td>❌ <code>DANGEROUS_WEBSITES</code></td>
+<td>✅ <code>DANGEROUS_DOMAINS</code></td>
+</tr>
+<tr>
+<td><code>scam-links</code></td>
+<td>✅</td>
+<td>✅ <code>SCAM_LINKS</code></td>
+</tr>
+<tr>
+<td><code>content-filter</code></td>
+<td>✅</td>
+<td>✅ <code>CONTENT_FILTER</code></td>
+</tr>
+<tr>
+<td><code>application-blocking</code></td>
+<td>❌ <code>APP_BLOCKING</code></td>
+<td>✅ <code>APPLICATION_BLOCKING</code></td>
+</tr>
+<tr>
+<td><code>ad-blocking</code></td>
+<td>✅</td>
+<td>✅ <code>AD_BLOCKING</code></td>
+</tr>
+<tr>
+<td><em>(none)</em></td>
+<td><code>SCHEDULE</code></td>
+<td><code>SCHEDULE</code> — <strong>BEFE-only</strong>, now labelled as such: Whalebone reports no feature status for schedules, so BEFE derives it from whether an entry exists</td>
+</tr>
+</tbody>
+</table>
+<h3>2.2 Four <code>/content/search</code> fields were being dropped</h3>
+<p>The Content API returns more than BEFE was modelling. One of them matters a lot:</p>
+<table>
+<thead>
+<tr>
+<th>Whalebone field</th>
+<th>Status before</th>
+<th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code> (<code>allow</code> / <code>block</code>)</td>
+<td><strong>dropped</strong></td>
+<td><code>outcome: BLOCKED | BYPASSED</code></td>
+</tr>
+<tr>
+<td><code>blocked_by</code> (<code>content_type</code> / <code>app</code> / <code>blacklist</code>)</td>
+<td><strong>dropped</strong></td>
+<td><code>blockedBy: [CONTENT_TYPE | APP | DENY_LIST]</code></td>
+</tr>
+<tr>
+<td><code>threat</code> (boolean)</td>
+<td><strong>dropped</strong></td>
+<td><code>isThreat</code></td>
+</tr>
+<tr>
+<td><code>apps[]</code> per-app counts from <code>/content/stats</code></td>
+<td><strong>dropped</strong></td>
+<td><code>counts.byApp[]</code></td>
+</tr>
+<tr>
+<td><code>content_types[]</code> counts from <code>/content/stats</code></td>
+<td>collapsed to one <code>content</code> total</td>
+<td><code>counts.byCategory[]</code> <strong>and</strong> the total</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>action: allow</code> is the important one.</strong> The spec defines it as <em>&quot;a blocked domain was let through
+(block bypassed)&quot;</em>. That is the only signal anywhere in this integration that a protection control was
+circumvented — exactly the thing a parent would want to know and a support agent would need. BEFE was
+discarding it. It is now <code>outcome: BYPASSED</code>.</p>
+<p><code>blocked_by: blacklist</code> is the second useful one: it tells an admin that <em>their own deny list</em> caused a
+block, rather than a content rule. Without it, &quot;why was this blocked?&quot; has no answer in the payload.</p>
+<p><code>threat: true</code> explains how one event can legitimately appear under both Device Safety and Parental
+Control, instead of looking like double counting.</p>
+<h3>2.3 <code>501</code> was overstating the problem</h3>
+<p>BEFE returned <code>501 SH-50100</code> saying the content endpoints were &quot;unreleased&quot;. They are now <strong>fully
+specified with an availability date: Friday 18 December 2026.</strong> The error text now says so, and names
+what still works meanwhile (<code>THREATS</code>, <code>SCAM_LINKS</code>). A client can show &quot;available from 18 Dec&quot;
+instead of a generic unsupported error.</p>
+<p><strong>This also resolves the discrepancy flagged in the collection.</strong> The earlier flow table said 6.11 was
+&quot;a new endpoint, not available yet&quot;; the Content API tab specified <code>/content/search</code> and
+<code>/content/stats</code> in full. The supplied table settles it: <strong>6.11 = <code>/content/search</code> (history),
+6.12 = <code>/content/stats</code> (counts)</strong>, both due 18 Dec. The collection is updated and the
+&quot;DISCREPANCY TO RESOLVE&quot; note removed.</p>
+<h3>2.4 The feature-ACTIVE rules are now in the contract</h3>
+<p>The supplied spec gives the rules for when each feature is active, and they explain the one thing
+most likely to be mis-built: <strong>a service can be <code>enabled</code> while its feature is not <code>ACTIVE</code>.</strong>
+<code>enabled</code> comes from the device tag; <code>ACTIVE</code> needs DNS protection actually running on the phone
+<em>plus</em> something configured to filter. <code>SCAM_LINKS</code> needs <strong>two</strong> layers — URL inspection <em>and</em> DNS
+protection — so it alone can be inactive while everything looks on.</p>
+<p>Those rules, and the four status meanings, are now in the spec description rather than left for
+whoever implements the view page to infer.</p>
+<hr>
+<h2>3. BEFE depends on four calls that are <strong>not in the supplied table</strong></h2>
+<p>Not errors — but all four need a one-line confirmation, because BEFE calls them and this table is the
+authority.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Call BEFE makes</th>
+<th>Why BEFE needs it</th>
+<th>Status in the supplied table</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1</strong></td>
+<td><code>PUT /management/subscriptions/{familyId}/whitelist</code> and <code>.../blacklist</code></td>
+<td><code>POST /protection/lists</code> writes allow/deny entries</td>
+<td><strong>Only <code>GET</code> is listed.</strong> The table says <em>&quot;Need decision if allow/deny list is used or not&quot;</em>, and an earlier version carried <em>&quot;Can you please add API&quot;</em>. So the write may not exist yet</td>
+</tr>
+<tr>
+<td><strong>2</strong></td>
+<td><code>POST /management/subscriptions</code> and <code>POST /management/devices</code></td>
+<td>Lazy provisioning — the first ENABLE creates the family then the device. This is where <strong>billing starts</strong></td>
+<td><strong>Absent</strong> (flows 1–2 were in the earlier table, not this one). Assumed still valid</td>
+</tr>
+<tr>
+<td><strong>3</strong></td>
+<td><code>POST .../pair-app</code> / <code>.../unpair-app</code></td>
+<td><code>POST /protection/pairing</code> — and <code>inactivityReason: APP_NOT_PAIRED</code> depends on pairing existing</td>
+<td><strong>Absent entirely</strong> — no pairing flow in this table</td>
+</tr>
+<tr>
+<td><strong>4</strong></td>
+<td><code>DELETE /management/subscriptions/{familyId}</code></td>
+<td>Pack cancellation</td>
+<td><strong>Flow 10 is listed but empty</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Items 1 and 3 are the ones that can block build: without the list <code>PUT</code>, <code>POST /protection/lists</code>
+has nothing to call; without pairing, the on-device features can never report anything but inactive.</p>
+<hr>
+<h2>4. Confirmed correct — so nobody re-opens these</h2>
+<ul>
+<li><strong>All 20 content types match exactly</strong>, and BEFE already accepts unknown values as the spec requires
+(&quot;New values may be added, so accept unknown ones&quot;).</li>
+<li><strong>Three documented <code>inactivity_reason</code> values</strong> — <code>insufficient-permissions</code>,
+<code>content-filter-not-configured</code>, <code>app-filter-not-configured</code> — are all present. BEFE carries seven
+more (<code>DNS_NOT_RUNNING</code>, <code>VPN_NOT_ALLOWED</code>, <code>ACCESSIBILITY_NOT_RUNNING</code>, <code>APP_NOT_PAIRED</code>,
+<code>SERVICE_DISABLED</code>, <code>CONSENT_PENDING</code>, <code>UNKNOWN</code>), now <strong>labelled in the spec as inferred</strong> from the
+prose describing <code>blocked</code> status rather than from Whalebone's enum. They may never be emitted; the
+app must not depend on them.</li>
+<li><strong><code>inactivity_reason</code> is null or omitted when active</strong> — BEFE's <code>x-nullable</code> handling covers both.</li>
+<li><strong>90-day retention</strong> on events and content records matches BEFE's <code>days</code> cap of 90.</li>
+<li><strong><code>/events/search</code> <code>scroll=true</code></strong> and <strong><code>/content/search</code> <code>scroll_token</code></strong> are both wrapped by
+BEFE's single opaque <code>cursor</code>. Note the content token is <strong>valid for 60 seconds</strong> — BEFE must not
+hand a stale cursor back to the app, so cursors are short-lived by contract.</li>
+<li><strong>Per-family vs per-member</strong> on <code>/events/search</code> (<code>subscription_id</code> or <code>device_id</code>) maps to
+<code>membershipId</code> present or omitted.</li>
+<li><strong>Counting rule</strong> — a record counts once in <code>total</code> and once per content type and app, so per-type
+counts can exceed <code>total</code> — is documented on <code>ActivityCounts</code>.</li>
+</ul>
+<h2>5. Still-standing gaps, unchanged by this cross-check</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Calendar month</strong></td>
+<td><code>/events/search</code> and <code>/urlevents/search</code> take <code>days=N</code> only, so &quot;Blocked this month&quot; is <strong>not expressible</strong> for threats and scam links. <code>/content/search</code> <em>does</em> take <code>timestamp_from</code>/<code>timestamp_to</code>, so from 18 Dec it is expressible for content and ads. <code>range.granularity</code> reports which applies — <code>ROLLING_DAYS</code> or <code>CALENDAR</code></td>
+</tr>
+<tr>
+<td><strong>W-1</strong></td>
+<td><code>url-events-api.yaml</code> is referenced as &quot;sent as a file&quot; but has not been supplied. <code>sourceChannel</code> (the SMS / WhatsApp / browser origin the Figma shows) returns <code>UNKNOWN</code> until it arrives</td>
+</tr>
+<tr>
+<td><strong>W-2</strong></td>
+<td><code>/events/search</code> response fields are still undocumented in this table</td>
+</tr>
+<tr>
+<td><strong>W-3</strong></td>
+<td>Family device limit behind <code>TOO_MANY_RECORDS</code> still has no number</td>
+</tr>
+<tr>
+<td><strong>P-1</strong></td>
+<td>Allow/deny lists are family-level with no <code>device_id</code> — per-member website lists remain impossible. Compounded by §3 item 1: the write may not exist either</td>
+</tr>
+<tr>
+<td><strong>Auth</strong></td>
+<td>Device Management auth scheme still unverified — <code>Wb-Access-Key</code>/<code>Wb-Secret-Key</code> is confirmed for Events/Content only</td>
+</tr>
+<tr>
+<td><strong><code>/applications</code> response</strong></td>
+<td>Still no documented field list, so whether app display names and icons come back, or only ids, is unknown</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>

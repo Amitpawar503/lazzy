@@ -51,7 +51,11 @@ def ok(desc, ref, example, headers=None):
 
 # ---------- vocabularies ----------
 SERVICES   = ["DEVICE_SAFETY", "PARENTAL_CONTROL", "AD_BLOCKING"]
-FEATURES   = ["DANGEROUS_WEBSITES", "SCAM_LINKS", "AD_BLOCKING", "CONTENT_FILTER", "APP_BLOCKING", "SCHEDULE"]
+# Normalised from the Summary API's own feature names: dangerous-domains, scam-links,
+# content-filter, application-blocking, ad-blocking. SCHEDULE is BEFE-only - Whalebone reports no
+# feature status for schedules.
+FEATURES   = ["DANGEROUS_DOMAINS", "SCAM_LINKS", "AD_BLOCKING", "CONTENT_FILTER",
+              "APPLICATION_BLOCKING", "SCHEDULE"]
 FEAT_STATUS = ["ACTIVE", "BLOCKED", "NOT_CONFIGURED", "DISABLED", "UNKNOWN"]
 INACTIVITY = ["INSUFFICIENT_PERMISSIONS", "CONTENT_FILTER_NOT_CONFIGURED", "APP_FILTER_NOT_CONFIGURED",
               "DNS_NOT_RUNNING", "VPN_NOT_ALLOWED", "ACCESSIBILITY_NOT_RUNNING", "APP_NOT_PAIRED",
@@ -199,6 +203,28 @@ silently drift from the schema.
 This is the clearest remaining argument for moving to OpenAPI 3.0, where `nullable: true` is native
 rather than an extension - a separate decision with its own toolchain cost.
 
+## When is a feature ACTIVE? (Whalebone's rules, normalised)
+
+`enabled` on a service comes from the device tag. `ACTIVE` on a feature is a different question, and
+this is why a screen can show a service on and a feature not working:
+
+| Feature | ACTIVE requires |
+|---|---|
+| `DANGEROUS_DOMAINS` | DNS protection enabled **and running on the phone**, and at least one threat type blocked |
+| `SCAM_LINKS` | URL inspection on **and** DNS protection enabled and running, and at least one threat type blocked |
+| `CONTENT_FILTER` | DNS protection running, and at least one content type **other than** `advertisement` blocked |
+| `APPLICATION_BLOCKING` | DNS protection running, and at least one app blocked |
+| `AD_BLOCKING` | DNS protection running, and `advertisement` blocked |
+
+`SCAM_LINKS` needs **both layers**: DNS protection blocks known scam and phishing domains, URL
+inspection checks the full link the user opens. If either is off the feature is not active, which is
+worth saying in the UI rather than showing a single ambiguous toggle.
+
+Status meanings, straight from Whalebone: `ACTIVE` working · `BLOCKED` enabled but the phone is not
+set up (permissions not granted, accessibility service not running, VPN not allowed) · `NOT_CONFIGURED`
+enabled and the phone is fine, but nothing has been selected to filter · `DISABLED` the whole service
+is off.
+
 ## Envelope
 
 Every response is `{ data, traceId, status, message, errors, statusCode }`, as Layer-1 and Layer-2.
@@ -261,7 +287,7 @@ EX_MEMBER_FULL = {
          "consent": {"status": "ACCEPTED", "requestedAt": "2026-10-13T09:10:00+05:30",
                      "respondedAt": "2026-10-13T09:14:00+05:30"},
          "features": [
-             {"feature": "DANGEROUS_WEBSITES", "status": "ACTIVE", "inactivityReason": None, "blockedCount30d": 14},
+             {"feature": "DANGEROUS_DOMAINS", "status": "ACTIVE", "inactivityReason": None, "blockedCount30d": 14},
              {"feature": "SCAM_LINKS", "status": "ACTIVE", "inactivityReason": None, "blockedCount30d": 3},
          ]},
         {"service": "PARENTAL_CONTROL", "enabled": True, "enabledAt": "2026-10-16T18:02:00+05:30",
@@ -270,7 +296,7 @@ EX_MEMBER_FULL = {
                      "respondedAt": "2026-10-16T18:02:00+05:30"},
          "features": [
              {"feature": "CONTENT_FILTER", "status": "ACTIVE", "inactivityReason": None, "blockedCount30d": 27},
-             {"feature": "APP_BLOCKING", "status": "NOT_CONFIGURED",
+             {"feature": "APPLICATION_BLOCKING", "status": "NOT_CONFIGURED",
               "inactivityReason": "APP_FILTER_NOT_CONFIGURED", "blockedCount30d": 0},
              {"feature": "SCHEDULE", "status": "ACTIVE", "inactivityReason": None, "blockedCount30d": None},
          ]},
@@ -307,13 +333,13 @@ EX_FAMILY = ok_env({
             {"service": "DEVICE_SAFETY", "enabled": True, "enabledAt": "2026-10-13T09:14:00+05:30",
              "enabledBy": {"membershipId": "MEM-0001", "name": "Vaibhav"},
              "consent": {"status": "NOT_REQUIRED", "requestedAt": None, "respondedAt": None},
-             "features": [{"feature": "DANGEROUS_WEBSITES", "status": "ACTIVE",
+             "features": [{"feature": "DANGEROUS_DOMAINS", "status": "ACTIVE",
                            "inactivityReason": None, "blockedCount30d": 8}]}]},
         {"membershipId": "MEM-0003", "name": "Aarav", "msisdn": "9198123XXXXX", "relationship": "SON",
          "provisioned": False, "billable": False, "services": [
             {"service": "DEVICE_SAFETY", "enabled": False, "enabledAt": None, "enabledBy": None,
              "consent": {"status": "PENDING", "requestedAt": "2026-12-06T10:00:00+05:30", "respondedAt": None},
-             "features": [{"feature": "DANGEROUS_WEBSITES", "status": "DISABLED",
+             "features": [{"feature": "DANGEROUS_DOMAINS", "status": "DISABLED",
                            "inactivityReason": "CONSENT_PENDING", "blockedCount30d": 0}]}]},
     ]}, "Protection status fetched")
 
@@ -510,15 +536,24 @@ P["/protection/lists"] = {"post": {
 EX_ACT = ok_env({"familyId": "FAM1024", "membershipId": "MEM-0002",
     "range": {"days": 30, "from": "2026-11-07T00:00:00+05:30", "to": "2026-12-07T11:30:00+05:30",
               "granularity": "ROLLING_DAYS"},
-    "counts": {"total": 44, "threats": 14, "scamLinks": 3, "content": 27, "ads": 0},
+    "counts": {"total": 44, "threats": 14, "scamLinks": 3, "content": 27, "ads": 0,
+               "byCategory": [{"key": "GAMBLING", "count": 18}, {"key": "SOCIAL_MEDIA", "count": 9}],
+               "byApp": [{"key": "tiktok", "count": 5}]},
     "events": [
         {"eventId": "ev-91023", "category": "THREATS", "occurredAt": "2026-12-06T19:44:00+05:30",
          "domain": "parcel-fee-refund.top", "threatType": "PHISHING", "contentCategory": None,
-         "appId": None, "sourceChannel": None,
+         "appId": None, "sourceChannel": None, "outcome": "BLOCKED", "blockedBy": None,
+         "isThreat": True,
          "narrative": "Tried to charge her card for a fake parcel fee", "seen": False},
+        {"eventId": "ev-91031", "category": "CONTENT", "occurredAt": "2026-12-06T21:10:00+05:30",
+         "domain": "casino.example", "threatType": None, "contentCategory": "GAMBLING",
+         "appId": None, "sourceChannel": None, "outcome": "BYPASSED",
+         "blockedBy": ["CONTENT_TYPE"], "isThreat": False,
+         "narrative": None, "seen": False},
         {"eventId": "ev-91018", "category": "SCAM_LINKS", "occurredAt": "2026-12-05T13:02:00+05:30",
          "domain": "bit.ly/x9kd2", "threatType": "PHISHING", "contentCategory": None, "appId": None,
-         "sourceChannel": "UNKNOWN", "narrative": None, "seen": True}],
+         "sourceChannel": "UNKNOWN", "outcome": "BLOCKED", "blockedBy": None, "isThreat": True,
+         "narrative": None, "seen": True}],
     "nextCursor": "eyJvZmZzZXQiOjUwfQ=="}, "Activity fetched")
 
 P["/protection/activity"] = {"get": {
@@ -540,6 +575,13 @@ P["/protection/activity"] = {"get": {
         "so no contract change is needed when it does.\n"
         "- `narrative` ('What it tried') comes from the **BEFE** copy store (register items B-5, P-2), not "
         "from Whalebone, and is null when no template matches.\n"
+        "- **`/content/search` and `/content/stats` are specified and due 2026-12-18.** Until then "
+        "`category=CONTENT` and `category=ADS` return `501 SH-50100`; `THREATS` and `SCAM_LINKS` work "
+        "now. Those two content endpoints *do* take `timestamp_from`/`timestamp_to`, so once live a "
+        "calendar month is expressible for content and ads - `granularity` returns `CALENDAR` when a "
+        "request is served from them alone.\n"
+        "- `outcome: BYPASSED`, `blockedBy` and `isThreat` come from the content records "
+        "(`action`, `blocked_by`, `threat`) and are only populated for CONTENT and ADS.\n"
         "- `seen` is BEFE-owned alert read state (register item B-6)."),
     "parameters": [P_MEMBER_OPT,
         {"name": "category", "in": "query", "required": False, "type": "array",
@@ -555,8 +597,10 @@ P["/protection/activity"] = {"get": {
         P_TRACE],
     "responses": dict(
         ok("Activity and counts", "ActivityApiResponse", EX_ACT),
-        **errors(extra={"501": ("SH-50100", "Content and ad counts are not available yet - Whalebone "
-                                            "/content/* is unreleased (Requirements No. 12)")}),
+        **errors(extra={"501": ("SH-50100", "Content and ad data is not available yet - Whalebone "
+                                            "/content/search and /content/stats are specified and due "
+                                            "2026-12-18 (Requirements No. 12). Threats and scam links "
+                                            "are unaffected.")}),
     )}}
 
 # ================= 6. POST /protection/pairing =================
@@ -611,13 +655,24 @@ D["Consent"] = {"type": "object", "description":
                    "respondedAt": s("string", format="date-time")}}
 
 D["FeatureState"] = {"type": "object", "properties": {
-    "feature": s("string", enum=FEATURES),
+    "feature": s("string", "Normalised from the Summary API's `name`: `dangerous-domains`, "
+                           "`scam-links`, `content-filter`, `application-blocking`, `ad-blocking`. "
+                           "`SCHEDULE` is BEFE-only - Whalebone reports no feature status for "
+                           "schedules, so it is derived from whether any schedule entry exists.",
+                 enum=FEATURES),
     "status": s("string", "ACTIVE = working. BLOCKED = blocking right now. NOT_CONFIGURED = service on but "
                           "nothing selected. DISABLED = service off. UNKNOWN = downstream value we do not "
                           "recognise.", enum=FEAT_STATUS),
-    "inactivityReason": s("string", "Why it is not ACTIVE. Null when ACTIVE. This is what tells the app to "
-                                    "prompt for a permission or for app pairing instead of showing a broken "
-                                    "toggle.", enum=INACTIVITY),
+    "inactivityReason": s("string",
+        "Why it is not ACTIVE. Null when ACTIVE - Whalebone nulls or omits it in that case. This is "
+        "what tells the app to prompt for a permission or for app pairing instead of showing a broken "
+        "toggle.\n\n"
+        "Only three values are **documented** by Whalebone: `INSUFFICIENT_PERMISSIONS`, "
+        "`CONTENT_FILTER_NOT_CONFIGURED`, `APP_FILTER_NOT_CONFIGURED`. The rest are **inferred** from "
+        "the prose describing the `blocked` status ('permissions were not granted, accessibility "
+        "service not running, VPN not allowed') plus BEFE-owned states, and may never be emitted. "
+        "The list is open-ended downstream, so anything unrecognised normalises to `UNKNOWN` rather "
+        "than failing.", enum=INACTIVITY),
     "blockedCount30d": s("integer", "Rolling 30-day blocked count, or null where no counter exists yet")}}
 
 D["ServiceState"] = {"type": "object", "properties": {
@@ -859,8 +914,18 @@ D["ListsWriteRequest"] = strict("ListsWriteRequest",
     [])
 D["ListsApiResponse"] = api_wrap("ListsApiResponse", "ListsSection")
 
+D["CountByKey"] = {"type": "object", "title": "CountByKey", "properties": {
+    "key": s("string", "Content category, or app id.", example="GAMBLING"),
+    "count": s("integer")}}
+
 D["ActivityCounts"] = {"type": "object", "properties": {
     "total": s("integer"), "threats": s("integer"), "scamLinks": s("integer"),
+    "byCategory": {"type": "array", "items": {"$ref": "#/definitions/CountByKey"},
+                   "description": "Per content category, highest first - from `/content/stats` "
+                                  "`content_types[]`, mapped through the category map."},
+    "byApp": {"type": "array", "items": {"$ref": "#/definitions/CountByKey"},
+              "description": "Per app, highest first - from `/content/stats` `apps[]`. Lets the UI "
+                             "show 'TikTok: 5 blocks' without a second call."},
     "content": s("integer"), "ads": s("integer",
         "From /content/stats, which is unreleased - null until then. Note Whalebone counts a record once "
         "per content type AND once in total, so per-type counts can exceed total.")}}
@@ -876,6 +941,18 @@ D["ActivityEvent"] = {"type": "object", "properties": {
     "appId": s("string"),
     "sourceChannel": s("string", "Where a scam link arrived. UNKNOWN until the url-events spec arrives "
                                  "(register item W-1).", enum=["SMS", "WHATSAPP", "BROWSER", "EMAIL", "UNKNOWN"]),
+    "outcome": s("string", "From the content record's `action`. BLOCKED = the request was stopped. "
+                           "**BYPASSED = a blocked domain was let through** - Whalebone reports this as "
+                           "`action: allow`, and it is the only signal that a block was circumvented, "
+                           "so it is surfaced rather than filtered out.",
+                 enum=["BLOCKED", "BYPASSED"]),
+    "blockedBy": {"type": "array", "items": s("string", enum=["CONTENT_TYPE", "APP", "DENY_LIST"]),
+                  "description": "What the domain matched: a blocked content type, a blocked app, or "
+                                 "the family's deny list. Lets the UI say *why* something was "
+                                 "blocked, and tells an admin when their own deny list caused it."},
+    "isThreat": s("boolean", "From the content record's `threat`. True when the domain was **also** "
+                             "blocked as a security threat, so one event can legitimately appear "
+                             "under both Device Safety and Parental Control."),
     "narrative": s("string", "'What it tried'. From the BEFE copy store (B-5 / P-2), not Whalebone. "
                              "Null when no template matches."),
     "seen": s("boolean", "BEFE-owned alert read state (register item B-6)")}}

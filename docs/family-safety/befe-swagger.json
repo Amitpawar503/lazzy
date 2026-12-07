@@ -3,7 +3,7 @@
   "info": {
     "title": "Airtel Family Safety - BEFE (Guardian) Protection API",
     "version": "3.0",
-    "description": "App-facing BEFE (Guardian) APIs for **Device Safety**, **Parental Control** and\n**Ad Blocking** - the protection domain only. **6 operations.**\n\n    App  ->  BEFE (Guardian)  ->  Channel BE  ->  WHALEBONE Device Management + Events/Content APIs\n\n## Scope\n\nThis spec covers **only** the three protection services. Everything in it is backed by Whalebone.\n\n| In scope | Out of scope - separate specs |\n|---|---|\n| Device Safety - dangerous websites, scam links | `befe-layer1-swagger.json` - Home, member detail, history |\n| Parental Control - content filter, app blocking, schedule | `befe-layer2-swagger.json` - Check-in, SOS |\n| Ad Blocking | |\n| Family allow / deny lists, blocked activity, app pairing | |\n\nOne deliberate overlap to be aware of, so nothing looks missing: Layer-1's `GET /home` and\n`GET /members/{membershipId}` also return a **read-only protection roll-up** (which services are on\nper member), so the Home and member screens need no call into this spec. Every protection **write**,\nand every protection **detail** - filter, apps, schedule, lists, activity, pairing - is here.\n\n## v3.0 - the write bodies, made one shape\n\nv2.0 cut the operation count. v3.0 fixes what the **bodies** were like to consume. Four POST bodies\nused four different idioms for the same idea - \"set these flags on this member\":\n\n| v2.0 | Idiom |\n|---|---|\n| `/protection/services` | `{services:[...], action:\"ENABLE\"}` - subjects plus one shared verb |\n| `/protection/settings` filter | `{categories:[{category, blocked:true}]}` - per-item boolean |\n| `/protection/settings` apps | `{block:[...], unblock:[...]}` - two parallel arrays |\n| `/protection/lists` | `{action:\"ADD\", list:\"DENY\", domains:[...]}` - verb plus which-list plus items |\n\nv3.0 uses **one** idiom everywhere: an array of `{subject, desiredState}`.\n\n```json\n\"services\": [ { \"service\": \"DEVICE_SAFETY\",  \"enabled\": true  } ],\n\"apps\":     [ { \"appId\":   \"tiktok\",         \"blocked\": true  } ],\n\"allow\":    [ { \"domain\":  \"khanacademy.org\",\"listed\":  true  } ]\n```\n\nThe flag is named for what it does - `enabled` for a service, `blocked` for something you block,\n`listed` for list membership - so one rule covers all of them with no false uniformity.\n\n**Three things that idiom fixes, beyond looking tidier:**\n\n1. **You can now enable one service and disable another in one call.** v2.0 had a single `action` for\n   the whole `services` array, so turning Ad Blocking on while turning Parental Control off took two\n   round-trips, and the two could interleave with a concurrent write.\n2. **`block` and `unblock` containing the same app id was undefined.** The boolean form makes that\n   state unrepresentable instead of leaving it to whoever implements the handler.\n3. **`ENABLE` / `DISABLE` / `ADD` / `REMOVE` verbs are gone.** The desired state *is* the request, so\n   there is no verb to disagree with the payload.\n\n**The writes also merge.** `POST /protection/services` and `POST /protection/settings` become one\n`POST /protection`, mirroring `GET /protection` - the same sections in, the same sections out. Beyond\nsymmetry this removes a sequencing trap: in v2.0, enabling Parental Control and setting the content\nfilter were two calls, and the second returned `404 SH-40402` if the first had not provisioned the\ndevice yet, so the app had to order them and handle the race. One call now provisions and applies in\none pass, reporting per section.\n\n**Scope is an explicit list of members.** In v2.0, *omitting* `membershipId` meant \"apply to every\nmember of the family\". A client that dropped the field - a null-stripping serialiser, an unset\nvariable - silently disabled protection for the whole family instead of failing. v3.0 takes\n`membershipIds`, required with at least one entry.\n\nThere is deliberately **no `scope: FAMILY` flag.** It would be meaningful for `services` and\nmeaningless for the three per-device sections, producing a body that passes the schema and is then\nrejected at runtime - the thing a schema is supposed to prevent. An explicit list keeps **every\nsection valid for every request**, and means a member added between the read and the write is never\nsilently swept in.\n\n**Consent became its own operation.** v2.0 carried `requestConsent: true` beside `action: ENABLE` - a\nboolean that changed the verb, and which made the meaningless `{action: DISABLE, requestConsent: true}`\na valid request. Requesting consent touches no settings, makes no Whalebone call and starts no billing,\nso it is a different operation: `POST /protection/consent`. The write returns `412 SH-41201` to point\nyou at it.\n\n**Schema strictness.** Every request object now declares `required` and\n`additionalProperties: false`, every enum field has a description, and the whole-hour schedule\nconstraint is a `pattern` rather than prose. Before this, `{\"categories\":[{}]}` was schema-valid and a\n`membershipID` typo was silently ignored; both are now `400`s the client can see at generation time.\n\n**Breaking change, taken deliberately now.** Layer-3 is not built yet - the build order starts with\nthe BEFE store and `GET /protection`. Breaking the write bodies today costs nothing; breaking them in\nintegration week costs a release.\n\n## v2.0 - what changed and why\n\nv1.0 had 12 operations. v2.0 has **6**, with every one of the ten documented Whalebone\nflows still covered. Three real problems were fixed, not just an endpoint count:\n\n| # | v1.0 problem | v2.0 fix |\n|---|---|---|\n| 1 | `GET /protection` advertised `include=FILTER\\|APPS\\|SCHEDULE` but the response had **no fields to carry them** - three of four enum values were silently ignored, and the app had to make 4 round-trips for one screen. | `MemberProtection` now carries real `filter`, `apps` and `schedule` sections. The member settings screen is **1 call, not 4**. |\n| 2 | Saving content filter and app blocking were separate POSTs, so filter could save while apps failed - a half-applied screen with no transaction boundary. | One `POST /protection/settings` with a per-section `results[]` and `status: PARTIAL`. |\n| 3 | Whalebone was treated as the system of record, but it stores **no Airtel lifecycle** - so \"Since 13 Oct\", \"Turned on by Vaibhav\" and the consent state were unrenderable. | `ServiceState` now carries `enabledAt`, `enabledBy` and `consent`, served from a **BEFE-owned store** (register items B-1, B-2, B-3). |\n\n## What BEFE absorbs (the app never sees any of this)\n\n1. **LAZY PROVISIONING** - Whalebone creates nothing at pack purchase. The first ENABLE runs\n   ensure-subscription (`GET sub` -> 404 -> `POST sub`) then ensure-device (`GET device` -> 404 ->\n   `POST device` with tags). A 404 downstream is a normal state, never an error to the app.\n2. **FULL-REPLACEMENT PUTs** - every Whalebone PUT (device tags, `/filter`, `/applications`,\n   `/scheduled-filter`, `/whitelist`, `/blacklist`) replaces the **whole object**, so anything omitted\n   is silently cleared - including `advertisement`, which is ad blocking. BEFE always does\n   **read-modify-write**, so the app sends only the delta and cannot wipe a sibling setting.\n3. **UCM AUTHORISATION** - Whalebone does no actor authorisation at all. For a member target BEFE\n   verifies in Airtel UCM that the caller may manage that member **before** any Whalebone call.\n4. **ENUM NORMALISATION** - Whalebone uses open-ended kebab-case (`device-safety`, `not-configured`);\n   BEFE exposes UPPER_SNAKE and maps any unrecognised downstream value to `UNKNOWN` rather than failing.\n5. **CATEGORY MAPPING** - the UI's 7 content categories are a BEFE-owned, versioned map onto\n   Whalebone's 20 content types (register item B-4). `catalogueVersion` tells the app when it changed.\n6. **BILLING SEMANTICS** - a Whalebone device is billable from creation, with or without tags.\n   `tags: []` stays billable; only `DELETE /management/devices/{msisdn}` stops it. So\n   \"disable all services\" and \"remove member\" are different operations and BEFE keeps them apart.\n\n## Nullability\n\nSwagger 2.0 has no `nullable` keyword. Several fields here are genuinely null in normal responses -\n`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when\nnothing failed, `sourceChannel` until the url-events spec arrives - and typing them `{\"type\":\"string\"}`\nmeans a strictly-validating generated client rejects the very response the API sends.\n\nEvery such field carries **`x-nullable: true`**, the extension swagger-codegen, openapi-generator,\nNSwag and swagger-ui all honour, so clients emit a nullable type. The markings are derived from the\nresponse examples by the generator, not maintained by hand, so an example carrying a null cannot\nsilently drift from the schema.\n\nThis is the clearest remaining argument for moving to OpenAPI 3.0, where `nullable: true` is native\nrather than an extension - a separate decision with its own toolchain cost.\n\n## Envelope\n\nEvery response is `{ data, traceId, status, message, errors, statusCode }`, as Layer-1 and Layer-2.\n`status` is `SUCCESS`, `FAILURE`, or `PARTIAL` when some sections of a multi-section write applied\nand others did not. On failure `data` is null and `errors[]` carries `{code, message, field}`.\n\n## Open decisions carried in this contract\n\n- **P-1 (blocker)** - Whalebone allow/deny lists are **family-level only**; there is no `device_id`\n  on `/whitelist` or `/blacklist`, so per-member website lists cannot be built *or simulated*.\n  `POST /protection/lists` is therefore family-scoped and admin-only, and `ListsSection.appliesTo`\n  states this in the payload so the UI cannot imply otherwise.\n- **P-3** - ad blocking placement. `AD_BLOCKING` is modelled as its own service value, which supports\n  both candidate designs with **no contract change**: as its own toggle, send one service; as a\n  sub-feature of Device Safety, send `[\"DEVICE_SAFETY\",\"AD_BLOCKING\"]` in one call, which the unified\n  multi-service write already handles atomically.\n"
+    "description": "App-facing BEFE (Guardian) APIs for **Device Safety**, **Parental Control** and\n**Ad Blocking** - the protection domain only. **6 operations.**\n\n    App  ->  BEFE (Guardian)  ->  Channel BE  ->  WHALEBONE Device Management + Events/Content APIs\n\n## Scope\n\nThis spec covers **only** the three protection services. Everything in it is backed by Whalebone.\n\n| In scope | Out of scope - separate specs |\n|---|---|\n| Device Safety - dangerous websites, scam links | `befe-layer1-swagger.json` - Home, member detail, history |\n| Parental Control - content filter, app blocking, schedule | `befe-layer2-swagger.json` - Check-in, SOS |\n| Ad Blocking | |\n| Family allow / deny lists, blocked activity, app pairing | |\n\nOne deliberate overlap to be aware of, so nothing looks missing: Layer-1's `GET /home` and\n`GET /members/{membershipId}` also return a **read-only protection roll-up** (which services are on\nper member), so the Home and member screens need no call into this spec. Every protection **write**,\nand every protection **detail** - filter, apps, schedule, lists, activity, pairing - is here.\n\n## v3.0 - the write bodies, made one shape\n\nv2.0 cut the operation count. v3.0 fixes what the **bodies** were like to consume. Four POST bodies\nused four different idioms for the same idea - \"set these flags on this member\":\n\n| v2.0 | Idiom |\n|---|---|\n| `/protection/services` | `{services:[...], action:\"ENABLE\"}` - subjects plus one shared verb |\n| `/protection/settings` filter | `{categories:[{category, blocked:true}]}` - per-item boolean |\n| `/protection/settings` apps | `{block:[...], unblock:[...]}` - two parallel arrays |\n| `/protection/lists` | `{action:\"ADD\", list:\"DENY\", domains:[...]}` - verb plus which-list plus items |\n\nv3.0 uses **one** idiom everywhere: an array of `{subject, desiredState}`.\n\n```json\n\"services\": [ { \"service\": \"DEVICE_SAFETY\",  \"enabled\": true  } ],\n\"apps\":     [ { \"appId\":   \"tiktok\",         \"blocked\": true  } ],\n\"allow\":    [ { \"domain\":  \"khanacademy.org\",\"listed\":  true  } ]\n```\n\nThe flag is named for what it does - `enabled` for a service, `blocked` for something you block,\n`listed` for list membership - so one rule covers all of them with no false uniformity.\n\n**Three things that idiom fixes, beyond looking tidier:**\n\n1. **You can now enable one service and disable another in one call.** v2.0 had a single `action` for\n   the whole `services` array, so turning Ad Blocking on while turning Parental Control off took two\n   round-trips, and the two could interleave with a concurrent write.\n2. **`block` and `unblock` containing the same app id was undefined.** The boolean form makes that\n   state unrepresentable instead of leaving it to whoever implements the handler.\n3. **`ENABLE` / `DISABLE` / `ADD` / `REMOVE` verbs are gone.** The desired state *is* the request, so\n   there is no verb to disagree with the payload.\n\n**The writes also merge.** `POST /protection/services` and `POST /protection/settings` become one\n`POST /protection`, mirroring `GET /protection` - the same sections in, the same sections out. Beyond\nsymmetry this removes a sequencing trap: in v2.0, enabling Parental Control and setting the content\nfilter were two calls, and the second returned `404 SH-40402` if the first had not provisioned the\ndevice yet, so the app had to order them and handle the race. One call now provisions and applies in\none pass, reporting per section.\n\n**Scope is an explicit list of members.** In v2.0, *omitting* `membershipId` meant \"apply to every\nmember of the family\". A client that dropped the field - a null-stripping serialiser, an unset\nvariable - silently disabled protection for the whole family instead of failing. v3.0 takes\n`membershipIds`, required with at least one entry.\n\nThere is deliberately **no `scope: FAMILY` flag.** It would be meaningful for `services` and\nmeaningless for the three per-device sections, producing a body that passes the schema and is then\nrejected at runtime - the thing a schema is supposed to prevent. An explicit list keeps **every\nsection valid for every request**, and means a member added between the read and the write is never\nsilently swept in.\n\n**Consent became its own operation.** v2.0 carried `requestConsent: true` beside `action: ENABLE` - a\nboolean that changed the verb, and which made the meaningless `{action: DISABLE, requestConsent: true}`\na valid request. Requesting consent touches no settings, makes no Whalebone call and starts no billing,\nso it is a different operation: `POST /protection/consent`. The write returns `412 SH-41201` to point\nyou at it.\n\n**Schema strictness.** Every request object now declares `required` and\n`additionalProperties: false`, every enum field has a description, and the whole-hour schedule\nconstraint is a `pattern` rather than prose. Before this, `{\"categories\":[{}]}` was schema-valid and a\n`membershipID` typo was silently ignored; both are now `400`s the client can see at generation time.\n\n**Breaking change, taken deliberately now.** Layer-3 is not built yet - the build order starts with\nthe BEFE store and `GET /protection`. Breaking the write bodies today costs nothing; breaking them in\nintegration week costs a release.\n\n## v2.0 - what changed and why\n\nv1.0 had 12 operations. v2.0 has **6**, with every one of the ten documented Whalebone\nflows still covered. Three real problems were fixed, not just an endpoint count:\n\n| # | v1.0 problem | v2.0 fix |\n|---|---|---|\n| 1 | `GET /protection` advertised `include=FILTER\\|APPS\\|SCHEDULE` but the response had **no fields to carry them** - three of four enum values were silently ignored, and the app had to make 4 round-trips for one screen. | `MemberProtection` now carries real `filter`, `apps` and `schedule` sections. The member settings screen is **1 call, not 4**. |\n| 2 | Saving content filter and app blocking were separate POSTs, so filter could save while apps failed - a half-applied screen with no transaction boundary. | One `POST /protection/settings` with a per-section `results[]` and `status: PARTIAL`. |\n| 3 | Whalebone was treated as the system of record, but it stores **no Airtel lifecycle** - so \"Since 13 Oct\", \"Turned on by Vaibhav\" and the consent state were unrenderable. | `ServiceState` now carries `enabledAt`, `enabledBy` and `consent`, served from a **BEFE-owned store** (register items B-1, B-2, B-3). |\n\n## What BEFE absorbs (the app never sees any of this)\n\n1. **LAZY PROVISIONING** - Whalebone creates nothing at pack purchase. The first ENABLE runs\n   ensure-subscription (`GET sub` -> 404 -> `POST sub`) then ensure-device (`GET device` -> 404 ->\n   `POST device` with tags). A 404 downstream is a normal state, never an error to the app.\n2. **FULL-REPLACEMENT PUTs** - every Whalebone PUT (device tags, `/filter`, `/applications`,\n   `/scheduled-filter`, `/whitelist`, `/blacklist`) replaces the **whole object**, so anything omitted\n   is silently cleared - including `advertisement`, which is ad blocking. BEFE always does\n   **read-modify-write**, so the app sends only the delta and cannot wipe a sibling setting.\n3. **UCM AUTHORISATION** - Whalebone does no actor authorisation at all. For a member target BEFE\n   verifies in Airtel UCM that the caller may manage that member **before** any Whalebone call.\n4. **ENUM NORMALISATION** - Whalebone uses open-ended kebab-case (`device-safety`, `not-configured`);\n   BEFE exposes UPPER_SNAKE and maps any unrecognised downstream value to `UNKNOWN` rather than failing.\n5. **CATEGORY MAPPING** - the UI's 7 content categories are a BEFE-owned, versioned map onto\n   Whalebone's 20 content types (register item B-4). `catalogueVersion` tells the app when it changed.\n6. **BILLING SEMANTICS** - a Whalebone device is billable from creation, with or without tags.\n   `tags: []` stays billable; only `DELETE /management/devices/{msisdn}` stops it. So\n   \"disable all services\" and \"remove member\" are different operations and BEFE keeps them apart.\n\n## Nullability\n\nSwagger 2.0 has no `nullable` keyword. Several fields here are genuinely null in normal responses -\n`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when\nnothing failed, `sourceChannel` until the url-events spec arrives - and typing them `{\"type\":\"string\"}`\nmeans a strictly-validating generated client rejects the very response the API sends.\n\nEvery such field carries **`x-nullable: true`**, the extension swagger-codegen, openapi-generator,\nNSwag and swagger-ui all honour, so clients emit a nullable type. The markings are derived from the\nresponse examples by the generator, not maintained by hand, so an example carrying a null cannot\nsilently drift from the schema.\n\nThis is the clearest remaining argument for moving to OpenAPI 3.0, where `nullable: true` is native\nrather than an extension - a separate decision with its own toolchain cost.\n\n## When is a feature ACTIVE? (Whalebone's rules, normalised)\n\n`enabled` on a service comes from the device tag. `ACTIVE` on a feature is a different question, and\nthis is why a screen can show a service on and a feature not working:\n\n| Feature | ACTIVE requires |\n|---|---|\n| `DANGEROUS_DOMAINS` | DNS protection enabled **and running on the phone**, and at least one threat type blocked |\n| `SCAM_LINKS` | URL inspection on **and** DNS protection enabled and running, and at least one threat type blocked |\n| `CONTENT_FILTER` | DNS protection running, and at least one content type **other than** `advertisement` blocked |\n| `APPLICATION_BLOCKING` | DNS protection running, and at least one app blocked |\n| `AD_BLOCKING` | DNS protection running, and `advertisement` blocked |\n\n`SCAM_LINKS` needs **both layers**: DNS protection blocks known scam and phishing domains, URL\ninspection checks the full link the user opens. If either is off the feature is not active, which is\nworth saying in the UI rather than showing a single ambiguous toggle.\n\nStatus meanings, straight from Whalebone: `ACTIVE` working · `BLOCKED` enabled but the phone is not\nset up (permissions not granted, accessibility service not running, VPN not allowed) · `NOT_CONFIGURED`\nenabled and the phone is fine, but nothing has been selected to filter · `DISABLED` the whole service\nis off.\n\n## Envelope\n\nEvery response is `{ data, traceId, status, message, errors, statusCode }`, as Layer-1 and Layer-2.\n`status` is `SUCCESS`, `FAILURE`, or `PARTIAL` when some sections of a multi-section write applied\nand others did not. On failure `data` is null and `errors[]` carries `{code, message, field}`.\n\n## Open decisions carried in this contract\n\n- **P-1 (blocker)** - Whalebone allow/deny lists are **family-level only**; there is no `device_id`\n  on `/whitelist` or `/blacklist`, so per-member website lists cannot be built *or simulated*.\n  `POST /protection/lists` is therefore family-scoped and admin-only, and `ListsSection.appliesTo`\n  states this in the payload so the UI cannot imply otherwise.\n- **P-3** - ad blocking placement. `AD_BLOCKING` is modelled as its own service value, which supports\n  both candidate designs with **no contract change**: as its own toggle, send one service; as a\n  sub-feature of Device Safety, send `[\"DEVICE_SAFETY\",\"AD_BLOCKING\"]` in one call, which the unified\n  multi-service write already handles atomically.\n"
   },
   "host": "guardian.airtel.com",
   "basePath": "/befe/fsc/v1",
@@ -147,7 +147,7 @@
                           },
                           "features": [
                             {
-                              "feature": "DANGEROUS_WEBSITES",
+                              "feature": "DANGEROUS_DOMAINS",
                               "status": "ACTIVE",
                               "inactivityReason": null,
                               "blockedCount30d": 8
@@ -176,7 +176,7 @@
                           },
                           "features": [
                             {
-                              "feature": "DANGEROUS_WEBSITES",
+                              "feature": "DANGEROUS_DOMAINS",
                               "status": "DISABLED",
                               "inactivityReason": "CONSENT_PENDING",
                               "blockedCount30d": 0
@@ -225,7 +225,7 @@
                           },
                           "features": [
                             {
-                              "feature": "DANGEROUS_WEBSITES",
+                              "feature": "DANGEROUS_DOMAINS",
                               "status": "ACTIVE",
                               "inactivityReason": null,
                               "blockedCount30d": 14
@@ -259,7 +259,7 @@
                               "blockedCount30d": 27
                             },
                             {
-                              "feature": "APP_BLOCKING",
+                              "feature": "APPLICATION_BLOCKING",
                               "status": "NOT_CONFIGURED",
                               "inactivityReason": "APP_FILTER_NOT_CONFIGURED",
                               "blockedCount30d": 0
@@ -1412,7 +1412,7 @@
         ],
         "summary": "Blocked activity and counts - threats, scam links, content and ads in one feed",
         "operationId": "getProtectionActivity",
-        "description": "One feed over four different downstream sources: `/events/search` (dangerous websites), `/urlevents/search` (scam links), and `/content/search` + `/content/stats` for content and ads. BEFE normalises them into one `ActivityEvent` shape so the app renders one list.\n\n`countsOnly=true` returns `counts` without `events` - for the badges on the view page.\n\n**Known downstream limits, surfaced honestly in `range`:**\n- `/events/search` and `/urlevents/search` accept **`days=N` only**. A calendar month ('Blocked this month') is **not expressible**; `granularity` returns `ROLLING_DAYS` so the UI labels it 'last 30 days' rather than 'this month'. `/content/search` does take a real range, so `granularity` is `CALENDAR` when only content and ad data is requested.\n- `/urlevents/search` has no published spec (register item W-1), so `sourceChannel` - the SMS / WhatsApp / browser origin the Figma shows - returns `UNKNOWN` until it arrives. The field exists so no contract change is needed when it does.\n- `narrative` ('What it tried') comes from the **BEFE** copy store (register items B-5, P-2), not from Whalebone, and is null when no template matches.\n- `seen` is BEFE-owned alert read state (register item B-6).",
+        "description": "One feed over four different downstream sources: `/events/search` (dangerous websites), `/urlevents/search` (scam links), and `/content/search` + `/content/stats` for content and ads. BEFE normalises them into one `ActivityEvent` shape so the app renders one list.\n\n`countsOnly=true` returns `counts` without `events` - for the badges on the view page.\n\n**Known downstream limits, surfaced honestly in `range`:**\n- `/events/search` and `/urlevents/search` accept **`days=N` only**. A calendar month ('Blocked this month') is **not expressible**; `granularity` returns `ROLLING_DAYS` so the UI labels it 'last 30 days' rather than 'this month'. `/content/search` does take a real range, so `granularity` is `CALENDAR` when only content and ad data is requested.\n- `/urlevents/search` has no published spec (register item W-1), so `sourceChannel` - the SMS / WhatsApp / browser origin the Figma shows - returns `UNKNOWN` until it arrives. The field exists so no contract change is needed when it does.\n- `narrative` ('What it tried') comes from the **BEFE** copy store (register items B-5, P-2), not from Whalebone, and is null when no template matches.\n- **`/content/search` and `/content/stats` are specified and due 2026-12-18.** Until then `category=CONTENT` and `category=ADS` return `501 SH-50100`; `THREATS` and `SCAM_LINKS` work now. Those two content endpoints *do* take `timestamp_from`/`timestamp_to`, so once live a calendar month is expressible for content and ads - `granularity` returns `CALENDAR` when a request is served from them alone.\n- `outcome: BYPASSED`, `blockedBy` and `isThreat` come from the content records (`action`, `blocked_by`, `threat`) and are only populated for CONTENT and ADS.\n- `seen` is BEFE-owned alert read state (register item B-6).",
         "parameters": [
           {
             "name": "membershipId",
@@ -1500,7 +1500,23 @@
                     "threats": 14,
                     "scamLinks": 3,
                     "content": 27,
-                    "ads": 0
+                    "ads": 0,
+                    "byCategory": [
+                      {
+                        "key": "GAMBLING",
+                        "count": 18
+                      },
+                      {
+                        "key": "SOCIAL_MEDIA",
+                        "count": 9
+                      }
+                    ],
+                    "byApp": [
+                      {
+                        "key": "tiktok",
+                        "count": 5
+                      }
+                    ]
                   },
                   "events": [
                     {
@@ -1512,7 +1528,27 @@
                       "contentCategory": null,
                       "appId": null,
                       "sourceChannel": null,
+                      "outcome": "BLOCKED",
+                      "blockedBy": null,
+                      "isThreat": true,
                       "narrative": "Tried to charge her card for a fake parcel fee",
+                      "seen": false
+                    },
+                    {
+                      "eventId": "ev-91031",
+                      "category": "CONTENT",
+                      "occurredAt": "2026-12-06T21:10:00+05:30",
+                      "domain": "casino.example",
+                      "threatType": null,
+                      "contentCategory": "GAMBLING",
+                      "appId": null,
+                      "sourceChannel": null,
+                      "outcome": "BYPASSED",
+                      "blockedBy": [
+                        "CONTENT_TYPE"
+                      ],
+                      "isThreat": false,
+                      "narrative": null,
                       "seen": false
                     },
                     {
@@ -1524,6 +1560,9 @@
                       "contentCategory": null,
                       "appId": null,
                       "sourceChannel": "UNKNOWN",
+                      "outcome": "BLOCKED",
+                      "blockedBy": null,
+                      "isThreat": true,
                       "narrative": null,
                       "seen": true
                     }
@@ -1715,7 +1754,7 @@
             }
           },
           "501": {
-            "description": "Content and ad counts are not available yet - Whalebone /content/* is unreleased (Requirements No. 12)",
+            "description": "Content and ad data is not available yet - Whalebone /content/search and /content/stats are specified and due 2026-12-18 (Requirements No. 12). Threats and scam links are unaffected.",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
@@ -1724,11 +1763,11 @@
                 "data": null,
                 "traceId": "a1f2c3d4-5e6f",
                 "status": "FAILURE",
-                "message": "Content and ad counts are not available yet - Whalebone /content/* is unreleased (Requirements No. 12)",
+                "message": "Content and ad data is not available yet - Whalebone /content/search and /content/stats are specified and due 2026-12-18 (Requirements No. 12). Threats and scam links are unaffected.",
                 "errors": [
                   {
                     "code": "SH-50100",
-                    "message": "Content and ad counts are not available yet - Whalebone /content/* is unreleased (Requirements No. 12)",
+                    "message": "Content and ad data is not available yet - Whalebone /content/search and /content/stats are specified and due 2026-12-18 (Requirements No. 12). Threats and scam links are unaffected.",
                     "field": null
                   }
                 ],
@@ -2072,12 +2111,13 @@
       "properties": {
         "feature": {
           "type": "string",
+          "description": "Normalised from the Summary API's `name`: `dangerous-domains`, `scam-links`, `content-filter`, `application-blocking`, `ad-blocking`. `SCHEDULE` is BEFE-only - Whalebone reports no feature status for schedules, so it is derived from whether any schedule entry exists.",
           "enum": [
-            "DANGEROUS_WEBSITES",
+            "DANGEROUS_DOMAINS",
             "SCAM_LINKS",
             "AD_BLOCKING",
             "CONTENT_FILTER",
-            "APP_BLOCKING",
+            "APPLICATION_BLOCKING",
             "SCHEDULE"
           ]
         },
@@ -2094,7 +2134,7 @@
         },
         "inactivityReason": {
           "type": "string",
-          "description": "Why it is not ACTIVE. Null when ACTIVE. This is what tells the app to prompt for a permission or for app pairing instead of showing a broken toggle.",
+          "description": "Why it is not ACTIVE. Null when ACTIVE - Whalebone nulls or omits it in that case. This is what tells the app to prompt for a permission or for app pairing instead of showing a broken toggle.\n\nOnly three values are **documented** by Whalebone: `INSUFFICIENT_PERMISSIONS`, `CONTENT_FILTER_NOT_CONFIGURED`, `APP_FILTER_NOT_CONFIGURED`. The rest are **inferred** from the prose describing the `blocked` status ('permissions were not granted, accessibility service not running, VPN not allowed') plus BEFE-owned states, and may never be emitted. The list is open-ended downstream, so anything unrecognised normalises to `UNKNOWN` rather than failing.",
           "enum": [
             "INSUFFICIENT_PERMISSIONS",
             "CONTENT_FILTER_NOT_CONFIGURED",
@@ -3053,6 +3093,20 @@
         "statusCode"
       ]
     },
+    "CountByKey": {
+      "type": "object",
+      "title": "CountByKey",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Content category, or app id.",
+          "example": "GAMBLING"
+        },
+        "count": {
+          "type": "integer"
+        }
+      }
+    },
     "ActivityCounts": {
       "type": "object",
       "properties": {
@@ -3064,6 +3118,20 @@
         },
         "scamLinks": {
           "type": "integer"
+        },
+        "byCategory": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CountByKey"
+          },
+          "description": "Per content category, highest first - from `/content/stats` `content_types[]`, mapped through the category map."
+        },
+        "byApp": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CountByKey"
+          },
+          "description": "Per app, highest first - from `/content/stats` `apps[]`. Lets the UI show 'TikTok: 5 blocks' without a second call."
         },
         "content": {
           "type": "integer"
@@ -3131,7 +3199,8 @@
             "CRYPTOMINING",
             "DGA",
             "UNKNOWN"
-          ]
+          ],
+          "x-nullable": true
         },
         "contentCategory": {
           "type": "string",
@@ -3161,6 +3230,31 @@
             "UNKNOWN"
           ],
           "x-nullable": true
+        },
+        "outcome": {
+          "type": "string",
+          "description": "From the content record's `action`. BLOCKED = the request was stopped. **BYPASSED = a blocked domain was let through** - Whalebone reports this as `action: allow`, and it is the only signal that a block was circumvented, so it is surfaced rather than filtered out.",
+          "enum": [
+            "BLOCKED",
+            "BYPASSED"
+          ]
+        },
+        "blockedBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CONTENT_TYPE",
+              "APP",
+              "DENY_LIST"
+            ]
+          },
+          "description": "What the domain matched: a blocked content type, a blocked app, or the family's deny list. Lets the UI say *why* something was blocked, and tells an admin when their own deny list caused it.",
+          "x-nullable": true
+        },
+        "isThreat": {
+          "type": "boolean",
+          "description": "From the content record's `threat`. True when the domain was **also** blocked as a security threat, so one event can legitimately appear under both Device Safety and Parental Control."
         },
         "narrative": {
           "type": "string",

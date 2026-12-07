@@ -45,6 +45,10 @@
 <td><code>BEFE-POST-Body-Consumability-Review.md</code> — 10 findings, 7 fixed here</td>
 </tr>
 <tr>
+<td><strong>Wiring cross-check</strong></td>
+<td><code>BEFE-Whalebone-Wiring-CrossCheck.md</code> — all 19 downstream calls verified against this spec</td>
+</tr>
+<tr>
 <td><strong>Downstream collection</strong></td>
 <td><code>whalebone-collection/</code> — 31 Whalebone requests, each annotated with the BEFE operation that makes it</td>
 </tr>
@@ -176,7 +180,7 @@ GET /protection?include=LISTS                                    → family webs
             &quot;enabledBy&quot;: { &quot;membershipId&quot;: &quot;MEM-0001&quot;, &quot;name&quot;: &quot;Vaibhav&quot; },
             &quot;consent&quot;: { &quot;status&quot;: &quot;NOT_REQUIRED&quot;, &quot;requestedAt&quot;: null, &quot;respondedAt&quot;: null },
             &quot;features&quot;: [
-              { &quot;feature&quot;: &quot;DANGEROUS_WEBSITES&quot;, &quot;status&quot;: &quot;ACTIVE&quot;,
+              { &quot;feature&quot;: &quot;DANGEROUS_DOMAINS&quot;, &quot;status&quot;: &quot;ACTIVE&quot;,
                 &quot;inactivityReason&quot;: null, &quot;blockedCount30d&quot;: 8 } ] } ] },
       { &quot;membershipId&quot;: &quot;MEM-0003&quot;, &quot;name&quot;: &quot;Aarav&quot;, &quot;provisioned&quot;: false, &quot;billable&quot;: false,
         &quot;services&quot;: [
@@ -184,7 +188,7 @@ GET /protection?include=LISTS                                    → family webs
             &quot;consent&quot;: { &quot;status&quot;: &quot;PENDING&quot;, &quot;requestedAt&quot;: &quot;2026-12-06T10:00:00+05:30&quot;,
                          &quot;respondedAt&quot;: null },
             &quot;features&quot;: [
-              { &quot;feature&quot;: &quot;DANGEROUS_WEBSITES&quot;, &quot;status&quot;: &quot;DISABLED&quot;,
+              { &quot;feature&quot;: &quot;DANGEROUS_DOMAINS&quot;, &quot;status&quot;: &quot;DISABLED&quot;,
                 &quot;inactivityReason&quot;: &quot;CONSENT_PENDING&quot;, &quot;blockedCount30d&quot;: 0 } ] } ] }
     ]
   },
@@ -462,7 +466,11 @@ GET /protection?include=LISTS                                    → family webs
 </tr>
 <tr>
 <td><code>counts.content</code> / <code>.ads</code></td>
-<td>From <code>/content/*</code>, <strong>unreleased</strong>. Returns <strong><code>501 SH-50100</code></strong>, not <code>0</code>. A zero would be indistinguishable from &quot;nothing was blocked&quot; and would ship a screen that confidently reports nothing happened.</td>
+<td>From <code>/content/*</code>, <strong>specified and due 18 Dec 2026</strong>. Returns <strong><code>501 SH-50100</code></strong> until then, not <code>0</code> — a zero is indistinguishable from &quot;nothing was blocked&quot; and would ship a screen that confidently reports nothing happened. <code>THREATS</code> and <code>SCAM_LINKS</code> work now.</td>
+</tr>
+<tr>
+<td><code>outcome</code></td>
+<td><code>BYPASSED</code> means <strong>a block was circumvented</strong> (<code>action: allow</code> downstream) — the only such signal in the integration. <code>blockedBy</code> says what matched, including <code>DENY_LIST</code> for the family's own list. <code>isThreat</code> explains how one event can appear under both Device Safety and Parental Control. Populated for CONTENT and ADS only.</td>
 </tr>
 </tbody>
 </table>
@@ -631,7 +639,7 @@ GET /protection?include=LISTS                                    → family webs
 <tr>
 <td><code>GET /protection/activity</code></td>
 <td><code>/events/search</code> · <code>/urlevents/search</code> · <code>/content/search</code> · <code>/content/stats</code></td>
-<td>6.1, 6.4, 6.11, 6.11b</td>
+<td>6.1, 6.4, 6.11, 6.12</td>
 </tr>
 <tr>
 <td><code>POST /protection/pairing</code></td>
@@ -674,7 +682,7 @@ GET /protection?include=LISTS                                    → family webs
 <tr>
 <td>3.0</td>
 <td>2026-12-07</td>
-<td>Added <code>x-nullable</code> to the 22 fields that are legitimately null in normal responses — without it a strictly-validating generated client rejects every real response, since Swagger 2.0 cannot express null. Found by validating all 59 examples against their own schemas; the check now runs in <code>tools/validate-befe-swagger.py</code>. Write bodies rewritten to one idiom — an array of <code>{subject, desiredState}</code> — and <code>POST /protection/services</code> + <code>POST /protection/settings</code> merged into <code>POST /protection</code>, mirroring the read. Removed the <code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> verbs, so mixing on and off in one call is now possible. Scope is an explicit <code>membershipIds</code> list, replacing &quot;omit <code>membershipId</code> for the whole family&quot; — and chosen over a <code>scope</code> enum so that no write has a field combination that passes the schema and then fails at runtime. Consent split out of <code>requestConsent</code> into <code>POST /protection/consent</code>. Removed <code>REPLACE</code> on the lists; moving a domain between lists is now one call. Every request object declares <code>required</code> and rejects unknown fields; every enum documented; whole-hour schedule times enforced by <code>pattern</code>. Still 6 operations. Implements 7 of the 10 findings in <code>BEFE-POST-Body-Consumability-Review.md</code>.</td>
+<td>Cross-checked against the supplied Whalebone flow, Summary API and Content API specs: all 19 downstream calls wired. Corrected two feature names that would have normalised to <code>UNKNOWN</code> forever (<code>DANGEROUS_DOMAINS</code>, <code>APPLICATION_BLOCKING</code>); added the four <code>/content/*</code> fields BEFE was dropping (<code>outcome</code> incl. BYPASSED, <code>blockedBy</code>, <code>isThreat</code>, per-app and per-category counts); added Whalebone's feature-ACTIVE rules; labelled the seven inferred <code>inactivityReason</code> values as inferred; re-dated the content <code>501</code> to 18 Dec 2026. Added <code>x-nullable</code> to the 22 fields that are legitimately null in normal responses — without it a strictly-validating generated client rejects every real response, since Swagger 2.0 cannot express null. Found by validating all 59 examples against their own schemas; the check now runs in <code>tools/validate-befe-swagger.py</code>. Write bodies rewritten to one idiom — an array of <code>{subject, desiredState}</code> — and <code>POST /protection/services</code> + <code>POST /protection/settings</code> merged into <code>POST /protection</code>, mirroring the read. Removed the <code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> verbs, so mixing on and off in one call is now possible. Scope is an explicit <code>membershipIds</code> list, replacing &quot;omit <code>membershipId</code> for the whole family&quot; — and chosen over a <code>scope</code> enum so that no write has a field combination that passes the schema and then fails at runtime. Consent split out of <code>requestConsent</code> into <code>POST /protection/consent</code>. Removed <code>REPLACE</code> on the lists; moving a domain between lists is now one call. Every request object declares <code>required</code> and rejects unknown fields; every enum documented; whole-hour schedule times enforced by <code>pattern</code>. Still 6 operations. Implements 7 of the 10 findings in <code>BEFE-POST-Body-Consumability-Review.md</code>.</td>
 </tr>
 <tr>
 <td>2.0</td>

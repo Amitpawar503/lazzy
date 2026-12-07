@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "da136698-be63-409b-ab1a-880bfbbfc8f2",
     "name": "Whalebone — Airtel Family Safety (flows 1–11)",
-    "description": "Every Whalebone call in the Airtel Family Safety integration, organised by the 10 documented flows plus app pairing.\n\nSETUP\n1. Set the collection variables: wbAccessKey, wbSecretKey, familyId, msisdn.\n2. Device Management base URL: https://retail.apac-01.whalebone.io/3\n   Events / Content base URL:  https://api.apac-01.whalebone.io/whalebone/2\n\nAUTH: Wb-Access-Key + Wb-Secret-Key headers are CONFIRMED for the Events/Content API. The Device Management API auth scheme must be confirmed against https://apidocs.whalebone.io/devicemanagement/ - if it differs, change it once at collection level.\n\nTHREE TRAPS THIS COLLECTION ENCODES\n1. FULL REPLACEMENT - PUT on /devices/{id}, /filter, /applications and the allow/deny lists replaces the WHOLE object. Anything omitted is silently cleared. Always run the GET first; the test scripts capture the current state into collection variables for you.\n2. BILLING - a device is billable from creation, with or without tags. tags:[] does NOT stop billing; only DELETE /management/devices/{id} does.\n3. 404 IS NORMAL - on the subscription and device GETs, 404 means 'not provisioned yet', which is the signal to POST. It is not an error.\n\nNOT AVAILABLE YET: 5.1 Summary API (in development), 6.11 blocked count & history.\n\nBEFE WIRING: every request description ends with a 'BEFE v3.0 ->' line naming the BEFE Layer-3 v2.0 operation that makes this call. The six BEFE operations are GET /protection, POST /protection, POST /protection/consent, POST /protection/lists, GET /protection/activity and POST /protection/pairing. /protection/consent makes no Whalebone call - consent is BEFE state only. See befe-swagger.json and BEFE-Protection-HLD-LLD.md.",
+    "description": "Every Whalebone call in the Airtel Family Safety integration, organised by the 10 documented flows plus app pairing.\n\nSETUP\n1. Set the collection variables: wbAccessKey, wbSecretKey, familyId, msisdn.\n2. Device Management base URL: https://retail.apac-01.whalebone.io/3\n   Events / Content base URL:  https://api.apac-01.whalebone.io/whalebone/2\n\nAUTH: Wb-Access-Key + Wb-Secret-Key headers are CONFIRMED for the Events/Content API. The Device Management API auth scheme must be confirmed against https://apidocs.whalebone.io/devicemanagement/ - if it differs, change it once at collection level.\n\nTHREE TRAPS THIS COLLECTION ENCODES\n1. FULL REPLACEMENT - PUT on /devices/{id}, /filter, /applications and the allow/deny lists replaces the WHOLE object. Anything omitted is silently cleared. Always run the GET first; the test scripts capture the current state into collection variables for you.\n2. BILLING - a device is billable from creation, with or without tags. tags:[] does NOT stop billing; only DELETE /management/devices/{id} does.\n3. 404 IS NORMAL - on the subscription and device GETs, 404 means 'not provisioned yet', which is the signal to POST. It is not an error.\n\nNOT AVAILABLE YET: 5.1 Summary API (in development, response shape now published). 6.11 /content/search and 6.12 /content/stats are fully specified and DUE Fri 18 Dec 2026 (Requirements No. 12).\n\nBEFE WIRING: every request description ends with a 'BEFE v3.0 ->' line naming the BEFE Layer-3 v2.0 operation that makes this call. The six BEFE operations are GET /protection, POST /protection, POST /protection/consent, POST /protection/lists, GET /protection/activity and POST /protection/pairing. /protection/consent makes no Whalebone call - consent is BEFE state only. See befe-swagger.json and BEFE-Protection-HLD-LLD.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "36838060"
   },
@@ -1037,16 +1037,21 @@
           "response": []
         },
         {
-          "name": "6.11 Blocked count & history [NOT AVAILABLE YET]",
+          "name": "6.11 Blocked content & ads: history [DUE 2026-12-18]",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('expected to be unavailable for now', function () {",
-                  "    console.warn('6.11 is not available yet - confirm endpoint with Whalebone');",
-                  "});"
+                  "pm.test('due 2026-12-18 - expect 404/501 before then', function () {",
+                  "    console.warn('/content/search is specified and due 2026-12-18 (Requirements No. 12)');",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    var r = pm.response.json();",
+                  "    if (r.scroll_token) { pm.collectionVariables.set('contentScrollToken', r.scroll_token); }",
+                  "    console.log('records: ' + (r.records||[]).length);",
+                  "}"
                 ]
               }
             }
@@ -1066,7 +1071,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrlEvents}}/content/search?subscription_id={{familyId}}&device_ids={{msisdn}}&limit=50",
+              "raw": "{{baseUrlEvents}}/content/search?subscription_id={{familyId}}&device_ids={{msisdn}}&timestamp_from=2026-12-01T00:00:00%2B05:30&limit=50",
               "host": [
                 "{{baseUrlEvents}}"
               ],
@@ -1084,24 +1089,28 @@
                   "value": "{{msisdn}}"
                 },
                 {
+                  "key": "timestamp_from",
+                  "value": "2026-12-01T00:00:00+05:30"
+                },
+                {
                   "key": "limit",
                   "value": "50"
                 }
               ]
             },
-            "description": "NOT AVAILABLE YET (Requirements No. 12).\n\nDISCREPANCY TO RESOLVE: the latest flow table says only 'New endpoint - not available yet', while the earlier Content API tab specified GET /content/search and GET /content/stats with full parameters and a response schema, available by Fri 18 Dec 2026. This request is built from that earlier spec and is expected to fail until Whalebone confirms which is correct.\n\nBEFE v3.0 -> GET /protection/activity?category=CONTENT,ADS -> 501 SH-50100 until released"
+            "description": "History of blocked content and ads, newest last, up to 500 per page.\n\nDUE Fri 18 Dec 2026 (Requirements No. 12) - expect a failure before then.\n\nUnlike /events/search this DOES take timestamp_from / timestamp_to, so a calendar month ('Blocked this month') IS expressible here.\ncontent_types=advertisement narrows it to AD BLOCKING only; omit for all content filtering.\nscroll_token pages it and is valid for 60 SECONDS only.\n\nResponse carries action (allow = a block was BYPASSED), blocked_by (content_type | app | blacklist) and threat - all three are surfaced by BEFE.\n\nBEFE v3.0 -> GET /protection/activity?category=CONTENT,ADS -> ActivityEvent.outcome / .blockedBy / .isThreat"
           },
           "response": []
         },
         {
-          "name": "6.11b Blocked counts (stats) [NOT AVAILABLE YET]",
+          "name": "6.12 Blocked content & ads: counts [DUE 2026-12-18]",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "console.warn('6.11b not available yet');"
+                  "console.warn('/content/stats is specified and due 2026-12-18 (Requirements No. 12)');"
                 ]
               }
             }
@@ -1144,12 +1153,12 @@
                 }
               ]
             },
-            "description": "NOT AVAILABLE YET. From the earlier Content API tab: counts per content type and per app.\ncontent_types=advertisement gives the AD BLOCKING count; other types give content filtering.\n\nCounting rule: a record counts once in `total` and once under EACH of its content types and apps, so per-type counts can exceed total.\n\nBEFE v3.0 -> GET /protection/activity?countsOnly=true -> ActivityCounts.content / .ads"
+            "description": "Counts per content type and per app. No paging.\n\nDUE Fri 18 Dec 2026 (Requirements No. 12).\n\ncontent_types=advertisement gives the AD BLOCKING count; pass the parent's blocked types for the CONTENT FILTERING count.\n\nCounting rule: a record counts once in `total` AND once under each of its content types and apps, so per-type counts can add up to more than total.\n\nBEFE v3.0 -> GET /protection/activity?countsOnly=true -> ActivityCounts.byCategory / .byApp"
           },
           "response": []
         }
       ],
-      "description": "6.1 dangerous websites · 6.4 scam links · 6.7/6.8 content filtering read/change · 6.9/6.10 app blocking read/change · 6.11 blocked count & history (NOT AVAILABLE YET)."
+      "description": "6.1 dangerous websites · 6.4 scam links · 6.7/6.8 content filtering read/change · 6.9/6.10 app blocking read/change · 6.11 blocked history + 6.12 blocked counts (both DUE 2026-12-18)."
     },
     {
       "name": "7. Content filter schedule",
@@ -1774,6 +1783,10 @@
     },
     {
       "key": "pairingToken",
+      "value": ""
+    },
+    {
+      "key": "contentScrollToken",
       "value": ""
     }
   ]

@@ -21,6 +21,7 @@ makes that call, so the mapping is readable from either side. The six operations
 | `POST /protection/lists` | 8.1–8.4 |
 | `GET /protection/activity` | 6.1, 6.4, 6.11, 6.11b |
 | `POST /protection/consent` | *(no Whalebone call — BEFE state only)* |
+| *(not Layer-3)* | 9.1 member removal — the only call that stops billing · 10.1 pack cancellation |
 | `POST /protection/pairing` | 11.1, 11.2 |
 | *(not Layer-3)* | 9.1 member removal — the only call that stops billing · 10.1 pack cancellation |
 
@@ -85,7 +86,7 @@ change it once** — in Postman at collection level, in curl in `auth_dm()`.
 | Step | Why |
 |---|---|
 | `5.1` Summary API | In development. Path `…/devices/protection-status` taken from the Summary API note — **confirm when delivered**. |
-| `6.11` / `6.11b` counts & history | Not available yet (Requirements No. 12). **Discrepancy:** the latest flow table says only "New endpoint — not available yet", while the earlier Content API tab specified `/content/search` and `/content/stats` with full params and a response schema, live 18 Dec 2026. These requests are built from that earlier spec — **ask Whalebone which is correct.** |
+| `6.11` history · `6.12` counts | **Due Fri 18 Dec 2026** (Requirements No. 12) — specified, not yet live. The earlier discrepancy is resolved: 6.11 is `/content/search` (history), 6.12 is `/content/stats` (counts). Both take `timestamp_from`/`timestamp_to`, so a calendar month *is* expressible here, unlike `/events/search`. |
 | `6.4` urlevents | `url-events-api.yaml` was never supplied; the request shape is from the flow table only. |
 
 ## Known API gaps these requests expose
