@@ -184,6 +184,21 @@ flows still covered. Three real problems were fixed, not just an endpoint count:
    `tags: []` stays billable; only `DELETE /management/devices/{msisdn}` stops it. So
    "disable all services" and "remove member" are different operations and BEFE keeps them apart.
 
+## Nullability
+
+Swagger 2.0 has no `nullable` keyword. Several fields here are genuinely null in normal responses -
+`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when
+nothing failed, `sourceChannel` until the url-events spec arrives - and typing them `{"type":"string"}`
+means a strictly-validating generated client rejects the very response the API sends.
+
+Every such field carries **`x-nullable: true`**, the extension swagger-codegen, openapi-generator,
+NSwag and swagger-ui all honour, so clients emit a nullable type. The markings are derived from the
+response examples by the generator, not maintained by hand, so an example carrying a null cannot
+silently drift from the schema.
+
+This is the clearest remaining argument for moving to OpenAPI 3.0, where `nullable: true` is native
+rather than an extension - a separate decision with its own toolchain cost.
+
 ## Envelope
 
 Every response is `{ data, traceId, status, message, errors, statusCode }`, as Layer-1 and Layer-2.
@@ -887,7 +902,66 @@ D["PairingData"] = {"type": "object", "properties": {
     "previousTokenInvalidated": s("boolean", "True when an earlier token was superseded")}}
 D["PairingApiResponse"] = api_wrap("PairingApiResponse", "PairingData")
 
+# ---------- nullability, derived from the examples ----------
+# Swagger 2.0 has no `nullable` keyword, so a field documented in prose as "null when ..." is
+# typed `{"type":"string"}` and a strict generated client rejects the very response the API sends.
+# Every field an example shows as null is marked `x-nullable: true` here - the extension
+# swagger-codegen, openapi-generator, NSwag and swagger-ui all understand - so clients emit a
+# nullable type. Deriving it from the examples rather than by hand means a future example carrying a
+# null cannot silently reintroduce the mismatch.
+
+def _resolve(sch):
+    while "$ref" in sch:
+        sch = spec["definitions"][sch["$ref"].split("/")[-1]]
+    return sch
+
+NULLED = set()
+
+def mark_nullable(sch, inst, trail=""):
+    if sch is None or inst is None:
+        return
+    sch = _resolve(sch)
+    if isinstance(inst, dict):
+        props = sch.get("properties", {})
+        for k, v in inst.items():
+            if k not in props:
+                continue
+            target = props[k]
+            if v is None:
+                # mark on the concrete schema, so every use of a shared definition agrees
+                _resolve(target)["x-nullable"] = True if "$ref" in target else None
+                target["x-nullable"] = True
+                NULLED.add((trail or "root") + "." + k)
+            else:
+                mark_nullable(target, v, (trail + "." + k).lstrip("."))
+    elif isinstance(inst, list):
+        items = sch.get("items")
+        for el in inst:
+            mark_nullable(items, el, trail + "[]")
+
+for _path, _ops in spec["paths"].items():
+    for _m, _op in _ops.items():
+        for _code, _resp in _op.get("responses", {}).items():
+            _ref = (_resp.get("schema") or {}).get("$ref")
+            if not _ref:
+                continue
+            for _name, _ex in (_resp.get("examples") or {}).items():
+                mark_nullable({"$ref": _ref}, _ex)
+
+# tidy: the helper can leave an explicit None on a $ref wrapper; drop those
+def _clean(node):
+    if isinstance(node, dict):
+        if node.get("x-nullable") is None and "x-nullable" in node:
+            del node["x-nullable"]
+        for v in node.values():
+            _clean(v)
+    elif isinstance(node, list):
+        for v in node:
+            _clean(v)
+_clean(spec)
+
 json.dump(spec, open(OUT, "w"), indent=2, ensure_ascii=False)
+print("x-nullable marked on %d field paths" % len(NULLED))
 ops = sum(len(v) for v in P.values())
 print("paths:", len(P), "ops:", ops, "defs:", len(D))
 print("wrote", OUT)
