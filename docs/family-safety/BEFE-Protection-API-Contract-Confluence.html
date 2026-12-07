@@ -1,0 +1,654 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>BEFE Protection — API Contract (Device Safety · Parental Control · Ad Blocking)</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Swagger</strong></td>
+<td><code>befe-layer3-swagger.json</code> — <strong>v2.0</strong> · <code>https://befe.airtel.in/befe/fsc/v1</code></td>
+</tr>
+<tr>
+<td><strong>Operations</strong></td>
+<td>6 (was 12 in v1.0)</td>
+</tr>
+<tr>
+<td><strong>Downstream</strong></td>
+<td>Whalebone Device Management <code>/3</code> · Whalebone Events/Content <code>/2</code> · Airtel UCM</td>
+</tr>
+<tr>
+<td><strong>Design</strong></td>
+<td><code>BEFE-Protection-HLD-LLD.md</code> — block diagram, 9 sequence/state diagrams, LLD</td>
+</tr>
+<tr>
+<td><strong>Downstream collection</strong></td>
+<td><code>whalebone-collection/</code> — 31 Whalebone requests, each annotated with the BEFE operation that makes it</td>
+</tr>
+<tr>
+<td><strong>Supersedes</strong></td>
+<td><code>BEFE-DeviceSafety-Parental-API-Contract-Confluence.md</code> (v1.0)</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. The surface</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Operation</th>
+<th>Purpose</th>
+<th>Replaces in v1.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>GET /protection</code></td>
+<td>Every protection read — family view, member detail, settings</td>
+<td><code>/protection</code>, <code>/protection/filter</code>, <code>/protection/apps</code>, <code>/protection/schedule</code>, <code>/protection/lists</code> — <strong>5 → 1</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>POST /protection/services</code></td>
+<td>Turn services ON/OFF, one member or the whole family</td>
+<td>unchanged</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>POST /protection/settings</code></td>
+<td>Save content filter + apps + schedule, delta only</td>
+<td><code>/filter</code>, <code>/apps</code>, <code>/schedule</code> POSTs — <strong>3 → 1</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>POST /protection/lists</code></td>
+<td>Family allow / deny list (admin only)</td>
+<td>unchanged</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>GET /protection/activity</code></td>
+<td>Blocked activity + counts across all four sources</td>
+<td>unchanged</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>POST /protection/pairing</code></td>
+<td>Issue / revoke the app pairing token</td>
+<td>unchanged</td>
+</tr>
+</tbody>
+</table>
+<p>Whole BEFE surface: Layer-1 <strong>3</strong> + Layer-2 <strong>4</strong> + Layer-3 <strong>6</strong> = <strong>13</strong> operations (was 19).</p>
+<h2>2. Envelope</h2>
+<p>Every response:</p>
+<pre><code class="language-json">{ &quot;data&quot;: { }, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
+  &quot;message&quot;: &quot;Protection status fetched&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200 }
+</code></pre>
+<p><code>status</code> is <code>SUCCESS</code>, <code>FAILURE</code>, or <strong><code>PARTIAL</code></strong> — new in v2.0, for a multi-section write where some sections applied and others did not. On <code>FAILURE</code>, <code>data</code> is null and <code>errors[]</code> carries <code>{code, message, field}</code>.</p>
+<p>Headers in: <code>Authorization: Bearer &lt;token&gt;</code>, <code>X-Request-Id</code> (echoed as <code>traceId</code>), <code>X-Idempotency-Key</code> on writes.</p>
+<hr>
+<h2>3. <code>GET /protection</code></h2>
+<h3>Request</h3>
+<table>
+<thead>
+<tr>
+<th>Param</th>
+<th>In</th>
+<th>Req</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>membershipId</code></td>
+<td>query</td>
+<td>—</td>
+<td>Omit for the family view. <strong>Required</strong> when <code>include</code> asks for FILTER, APPS or SCHEDULE</td>
+</tr>
+<tr>
+<td><code>include</code></td>
+<td>query (multi)</td>
+<td>—</td>
+<td><code>SERVICES</code> (default) <code>| FILTER | APPS | SCHEDULE | LISTS</code></td>
+</tr>
+<tr>
+<td><code>blockedOnly</code></td>
+<td>query</td>
+<td>—</td>
+<td>Omit the catalogues, return only what is blocked. For the post-save refresh</td>
+</tr>
+<tr>
+<td><code>If-None-Match</code></td>
+<td>header</td>
+<td>—</td>
+<td>ETag from a previous read → <code>304</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code>GET /protection                                                  → family view page
+GET /protection?membershipId=MEM-0002&amp;include=SERVICES&amp;include=FILTER&amp;include=APPS&amp;include=SCHEDULE
+                                                                 → member settings screen, ONE call
+GET /protection?include=LISTS                                    → family websites screen
+</code></pre>
+<blockquote>
+<p><strong>Guard.</strong> <code>include=FILTER|APPS|SCHEDULE</code> without <code>membershipId</code> is <strong><code>400 SH-40002</code></strong>. Those sections are per-device downstream, so a family-wide request is the 3n fan-out. Rejecting it makes the expensive call unrepresentable rather than merely discouraged.</p>
+</blockquote>
+<h3>Response — family view</h3>
+<pre><code class="language-json">{
+  &quot;data&quot;: {
+    &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;scope&quot;: &quot;FAMILY&quot;, &quot;source&quot;: &quot;SUMMARY_API&quot;,
+    &quot;catalogueVersion&quot;: &quot;2026-11-28&quot;, &quot;generatedAt&quot;: &quot;2026-12-07T11:02:00+05:30&quot;,
+    &quot;members&quot;: [
+      { &quot;membershipId&quot;: &quot;MEM-0001&quot;, &quot;name&quot;: &quot;Vaibhav&quot;, &quot;msisdn&quot;: &quot;9198123XXXXX&quot;,
+        &quot;relationship&quot;: &quot;SELF&quot;, &quot;provisioned&quot;: true, &quot;billable&quot;: true,
+        &quot;services&quot;: [
+          { &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;enabled&quot;: true,
+            &quot;enabledAt&quot;: &quot;2026-10-13T09:14:00+05:30&quot;,
+            &quot;enabledBy&quot;: { &quot;membershipId&quot;: &quot;MEM-0001&quot;, &quot;name&quot;: &quot;Vaibhav&quot; },
+            &quot;consent&quot;: { &quot;status&quot;: &quot;NOT_REQUIRED&quot;, &quot;requestedAt&quot;: null, &quot;respondedAt&quot;: null },
+            &quot;features&quot;: [
+              { &quot;feature&quot;: &quot;DANGEROUS_WEBSITES&quot;, &quot;status&quot;: &quot;ACTIVE&quot;,
+                &quot;inactivityReason&quot;: null, &quot;blockedCount30d&quot;: 8 } ] } ] },
+      { &quot;membershipId&quot;: &quot;MEM-0003&quot;, &quot;name&quot;: &quot;Aarav&quot;, &quot;provisioned&quot;: false, &quot;billable&quot;: false,
+        &quot;services&quot;: [
+          { &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;enabled&quot;: false, &quot;enabledAt&quot;: null, &quot;enabledBy&quot;: null,
+            &quot;consent&quot;: { &quot;status&quot;: &quot;PENDING&quot;, &quot;requestedAt&quot;: &quot;2026-12-06T10:00:00+05:30&quot;,
+                         &quot;respondedAt&quot;: null },
+            &quot;features&quot;: [
+              { &quot;feature&quot;: &quot;DANGEROUS_WEBSITES&quot;, &quot;status&quot;: &quot;DISABLED&quot;,
+                &quot;inactivityReason&quot;: &quot;CONSENT_PENDING&quot;, &quot;blockedCount30d&quot;: 0 } ] } ] }
+    ]
+  },
+  &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot;, &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Protection status fetched&quot;,
+  &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+}
+</code></pre>
+<p><strong>Field notes that matter to the app</strong></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Why it is here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td><code>SUMMARY_API</code> = 1 downstream call. <code>DEVICE_APIS</code> = the 1+3n fallback. <strong>Same contract either way</strong>, so the app ships once and the 16× improvement lands server-side.</td>
+</tr>
+<tr>
+<td><code>provisioned: false</code></td>
+<td>Nothing exists at Whalebone yet — the normal state before the first enable. Renders &quot;Not turned on&quot;. It is <strong>not</strong> an error.</td>
+</tr>
+<tr>
+<td><code>billable</code></td>
+<td>A device with <code>tags: []</code> is <strong>still billable</strong>. Only removing the member stops it.</td>
+</tr>
+<tr>
+<td><code>enabledAt</code>, <code>enabledBy</code></td>
+<td><strong>BEFE-owned</strong> — Whalebone stores no timestamp or actor. Drives &quot;Since 13 Oct&quot; and &quot;Turned on by Vaibhav&quot;.</td>
+</tr>
+<tr>
+<td><code>consent</code></td>
+<td><strong>BEFE-owned</strong> state machine. Whalebone has no consent concept.</td>
+</tr>
+<tr>
+<td><code>inactivityReason</code></td>
+<td>Why a feature is not ACTIVE. This is what tells the app to prompt for a permission or for app pairing instead of showing a broken toggle.</td>
+</tr>
+<tr>
+<td><code>catalogueVersion</code></td>
+<td>Changes when the category map or app catalogue changes — lets the app cache both.</td>
+</tr>
+</tbody>
+</table>
+<h3>Response — member settings (<code>include=...FILTER,APPS,SCHEDULE</code>)</h3>
+<p>Each member additionally carries:</p>
+<pre><code class="language-json">{
+  &quot;filter&quot;: {
+    &quot;threats&quot;: [ { &quot;threatType&quot;: &quot;MALWARE&quot;, &quot;blocked&quot;: true },
+                 { &quot;threatType&quot;: &quot;PHISHING&quot;, &quot;blocked&quot;: true } ],
+    &quot;categories&quot;: [
+      { &quot;category&quot;: &quot;ADULT_CONTENT&quot;, &quot;label&quot;: &quot;Adult content&quot;, &quot;blocked&quot;: true,
+        &quot;contentTypes&quot;: [&quot;porn&quot;, &quot;child-abuse&quot;], &quot;scheduled&quot;: false },
+      { &quot;category&quot;: &quot;GAMES_AND_STREAMING&quot;, &quot;label&quot;: &quot;Games and streaming&quot;, &quot;blocked&quot;: true,
+        &quot;contentTypes&quot;: [&quot;games&quot;, &quot;audio-video&quot;], &quot;scheduled&quot;: true } ]
+  },
+  &quot;apps&quot;: {
+    &quot;catalogueVersion&quot;: &quot;2026-11-28&quot;,
+    &quot;apps&quot;: [ { &quot;appId&quot;: &quot;tiktok&quot;, &quot;name&quot;: &quot;TikTok&quot;,
+                &quot;iconUrl&quot;: &quot;https://cdn.airtel.in/apps/tiktok.png&quot;, &quot;blocked&quot;: true } ]
+  },
+  &quot;schedule&quot;: {
+    &quot;entries&quot;: [ { &quot;category&quot;: &quot;GAMES_AND_STREAMING&quot;,
+                   &quot;days&quot;: [&quot;MON&quot;,&quot;TUE&quot;,&quot;WED&quot;,&quot;THU&quot;,&quot;FRI&quot;],
+                   &quot;startTime&quot;: &quot;20:00&quot;, &quot;endTime&quot;: &quot;23:00&quot; } ]
+  }
+}
+</code></pre>
+<p><code>contentTypes</code> is returned deliberately: the 7-category → 20-type map is a BEFE decision, and putting it in the payload makes it auditable from a response rather than only from config. <code>name</code> and <code>iconUrl</code> come from the BEFE catalogue — Whalebone's <code>/applications</code> response fields are undocumented and may return ids only.</p>
+<hr>
+<h2>4. <code>POST /protection/services</code></h2>
+<h3>Request</h3>
+<pre><code class="language-json">{ &quot;membershipId&quot;: &quot;MEM-0002&quot;,
+  &quot;services&quot;: [&quot;DEVICE_SAFETY&quot;, &quot;AD_BLOCKING&quot;],
+  &quot;action&quot;: &quot;ENABLE&quot;,
+  &quot;requestConsent&quot;: false }
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Req</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>membershipId</code></td>
+<td>—</td>
+<td>Omit to apply to <strong>every</strong> member — the &quot;disable all&quot; sheet</td>
+</tr>
+<tr>
+<td><code>services</code></td>
+<td>✓</td>
+<td>One or more. Applied as <strong>one</strong> read-modify-write on the tag array, so they cannot drift apart</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td>✓</td>
+<td><code>ENABLE</code> | <code>DISABLE</code></td>
+</tr>
+<tr>
+<td><code>requestConsent</code></td>
+<td>—</td>
+<td>ENABLE only. <code>true</code> sends the consent push and returns <code>PENDING_CONSENT</code> <strong>without touching Whalebone</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>Response</h3>
+<pre><code class="language-json">{ &quot;data&quot;: { &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;results&quot;: [
+    { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;action&quot;: &quot;ENABLE&quot;,
+      &quot;status&quot;: &quot;APPLIED&quot;, &quot;provisionedNow&quot;: true, &quot;billableNow&quot;: true,
+      &quot;enabledAt&quot;: &quot;2026-12-07T11:10:00+05:30&quot;, &quot;consentStatus&quot;: &quot;ACCEPTED&quot;,
+      &quot;message&quot;: &quot;Device created at Whalebone and tagged device-safety&quot;, &quot;errorCode&quot;: null },
+    { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;service&quot;: &quot;AD_BLOCKING&quot;, &quot;action&quot;: &quot;ENABLE&quot;,
+      &quot;status&quot;: &quot;APPLIED&quot;, &quot;provisionedNow&quot;: false, &quot;billableNow&quot;: true,
+      &quot;enabledAt&quot;: &quot;2026-12-07T11:10:00+05:30&quot;, &quot;consentStatus&quot;: &quot;ACCEPTED&quot;,
+      &quot;message&quot;: &quot;Tag ad-blocking added&quot;, &quot;errorCode&quot;: null } ] },
+  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Services updated&quot;, &quot;statusCode&quot;: 200, &quot;errors&quot;: null,
+  &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<p><strong>Three behaviours the app must handle</strong></p>
+<ul>
+<li><code>provisionedNow: true</code> means <strong>this call created the device and billing started.</strong> Not at pack purchase, not later.</li>
+<li><code>billableNow</code> stays <code>true</code> after <code>DISABLE</code>. By design — <code>tags: []</code> is still billable. Removing the member is a Layer-1 operation, deliberately not reachable from a protection toggle.</li>
+<li>Disabling <code>PARENTAL_CONTROL</code> returns <code>message: &quot;schedule cleared downstream&quot;</code>. Whalebone <strong>deletes</strong> the schedule and does not restore it on re-enable, so warn before the toggle rather than after.</li>
+</ul>
+<p><code>status: PARTIAL</code> is possible on multi-service and family-wide calls. Nothing is rolled back — Whalebone has no transaction — so read <code>results[]</code> per entry.</p>
+<hr>
+<h2>5. <code>POST /protection/settings</code></h2>
+<h3>Request — send the delta, never the state</h3>
+<pre><code class="language-json">{ &quot;membershipId&quot;: &quot;MEM-0002&quot;,
+  &quot;filter&quot;: { &quot;categories&quot;: [ { &quot;category&quot;: &quot;SOCIAL_MEDIA&quot;, &quot;blocked&quot;: true } ] },
+  &quot;apps&quot;:   { &quot;block&quot;: [&quot;tiktok&quot;], &quot;unblock&quot;: [&quot;instagram&quot;] },
+  &quot;schedule&quot;: { &quot;entries&quot;: [ { &quot;category&quot;: &quot;GAMES_AND_STREAMING&quot;,
+                               &quot;days&quot;: [&quot;MON&quot;,&quot;TUE&quot;,&quot;WED&quot;,&quot;THU&quot;,&quot;FRI&quot;],
+                               &quot;startTime&quot;: &quot;20:00&quot;, &quot;endTime&quot;: &quot;23:00&quot; } ] } }
+</code></pre>
+<p>Omitted sections are untouched. All three sections require <code>membershipId</code> — they are per-device downstream.</p>
+<blockquote>
+<p><strong>Why delta and not state.</strong> Every Whalebone PUT behind this endpoint is a <strong>full replacement</strong>. A pass-through of the two-entry <code>contents</code> array above would make Whalebone treat the other eighteen content types as <em>not blocked</em> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <strong>is</strong> ad blocking. One toggle would disable three services. BEFE pre-reads, merges and writes the complete object, so this is unreachable from the app.</p>
+</blockquote>
+<h3>Response</h3>
+<pre><code class="language-json">{ &quot;data&quot;: { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;catalogueVersion&quot;: &quot;2026-11-28&quot;, &quot;results&quot;: [
+    { &quot;section&quot;: &quot;FILTER&quot;,   &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;3 categories changed&quot;, &quot;errorCode&quot;: null },
+    { &quot;section&quot;: &quot;APPS&quot;,     &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;tiktok blocked, instagram unblocked&quot;, &quot;errorCode&quot;: null },
+    { &quot;section&quot;: &quot;SCHEDULE&quot;, &quot;status&quot;: &quot;FAILED&quot;,
+      &quot;message&quot;: &quot;Whalebone rejected the schedule: start/end must be whole hours&quot;,
+      &quot;errorCode&quot;: &quot;SH-50303&quot; } ] },
+  &quot;status&quot;: &quot;PARTIAL&quot;, &quot;message&quot;: &quot;2 of 3 sections applied&quot;, &quot;statusCode&quot;: 200,
+  &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<p>Validation BEFE does <strong>before</strong> any downstream write, so these come back as <code>400</code> not <code>502</code>: whole-hour times only; known categories only; a schedule only on a category that is actually blocked in <code>filter</code>.</p>
+<hr>
+<h2>6. <code>POST /protection/lists</code> — family-scoped, admin only</h2>
+<h3>Request</h3>
+<pre><code class="language-json">{ &quot;action&quot;: &quot;ADD&quot;, &quot;list&quot;: &quot;DENY&quot;, &quot;domains&quot;: [&quot;teenpatti-gold.co&quot;] }
+</code></pre>
+<p><code>ADD</code> / <code>REMOVE</code> are deltas merged by BEFE. <code>REPLACE</code> sets the list outright, for a manage-list screen that holds the whole list.</p>
+<h3>Response</h3>
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;scope&quot;: &quot;FAMILY&quot;,
+    &quot;appliesTo&quot;: &quot;EVERY member of the family - Whalebone has no per-device list&quot;,
+    &quot;allow&quot;: [ { &quot;domain&quot;: &quot;khanacademy.org&quot;, &quot;addedAt&quot;: &quot;2026-11-02T08:00:00+05:30&quot;,
+                 &quot;addedByMembershipId&quot;: &quot;MEM-0001&quot; } ],
+    &quot;deny&quot;:  [ { &quot;domain&quot;: &quot;teenpatti-gold.co&quot;, &quot;addedAt&quot;: &quot;2026-11-20T21:30:00+05:30&quot;,
+                 &quot;addedByMembershipId&quot;: &quot;MEM-0001&quot; } ] },
+  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Lists updated&quot;, &quot;statusCode&quot;: 200,
+  &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<blockquote>
+<p><strong>P-1, the one hard blocker.</strong> Whalebone's <code>/whitelist</code> and <code>/blacklist</code> hang off the subscription and take <strong>no <code>device_id</code></strong>. One list per family, applied to every device. The Figma shows these lists <strong>on Riya's member screen</strong> — BEFE cannot deliver that and, unlike every other gap here, cannot fake it: there is no per-device dimension to simulate against. Filtering a family list by member would show Riya a list that silently also applies to her parents. <code>appliesTo</code> is in the payload so a screen cannot imply otherwise. <strong>Product must decide:</strong> family-level screen (recommended) or per-member with explicit &quot;applies to everyone&quot; copy.</p>
+</blockquote>
+<p><code>addedAt</code> and <code>addedByMembershipId</code> are BEFE-owned — Whalebone stores bare domains.</p>
+<hr>
+<h2>7. <code>GET /protection/activity</code></h2>
+<h3>Request</h3>
+<table>
+<thead>
+<tr>
+<th>Param</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>membershipId</code></td>
+<td>Omit for the whole family</td>
+</tr>
+<tr>
+<td><code>category</code> (multi)</td>
+<td><code>THREATS | SCAM_LINKS | CONTENT | ADS</code> — omit for all four</td>
+</tr>
+<tr>
+<td><code>days</code></td>
+<td>Rolling window, max <strong>90</strong> (Whalebone's event horizon)</td>
+</tr>
+<tr>
+<td><code>countsOnly</code></td>
+<td>Counts without events — for the view-page badges</td>
+</tr>
+<tr>
+<td><code>limit</code>, <code>cursor</code></td>
+<td><code>cursor</code> wraps Whalebone's <code>scroll</code></td>
+</tr>
+</tbody>
+</table>
+<h3>Response</h3>
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;membershipId&quot;: &quot;MEM-0002&quot;,
+    &quot;range&quot;: { &quot;days&quot;: 30, &quot;from&quot;: &quot;2026-11-07T00:00:00+05:30&quot;,
+               &quot;to&quot;: &quot;2026-12-07T11:30:00+05:30&quot;, &quot;granularity&quot;: &quot;ROLLING_DAYS&quot; },
+    &quot;counts&quot;: { &quot;total&quot;: 44, &quot;threats&quot;: 14, &quot;scamLinks&quot;: 3, &quot;content&quot;: 27, &quot;ads&quot;: 0 },
+    &quot;events&quot;: [
+      { &quot;eventId&quot;: &quot;ev-91023&quot;, &quot;category&quot;: &quot;THREATS&quot;,
+        &quot;occurredAt&quot;: &quot;2026-12-06T19:44:00+05:30&quot;, &quot;domain&quot;: &quot;parcel-fee-refund.top&quot;,
+        &quot;threatType&quot;: &quot;PHISHING&quot;, &quot;contentCategory&quot;: null, &quot;appId&quot;: null, &quot;sourceChannel&quot;: null,
+        &quot;narrative&quot;: &quot;Tried to charge her card for a fake parcel fee&quot;, &quot;seen&quot;: false },
+      { &quot;eventId&quot;: &quot;ev-91018&quot;, &quot;category&quot;: &quot;SCAM_LINKS&quot;,
+        &quot;occurredAt&quot;: &quot;2026-12-05T13:02:00+05:30&quot;, &quot;domain&quot;: &quot;bit.ly/x9kd2&quot;,
+        &quot;threatType&quot;: &quot;PHISHING&quot;, &quot;sourceChannel&quot;: &quot;UNKNOWN&quot;, &quot;narrative&quot;: null, &quot;seen&quot;: true } ],
+    &quot;nextCursor&quot;: &quot;eyJvZmZzZXQiOjUwfQ==&quot; },
+  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Activity fetched&quot;, &quot;statusCode&quot;: 200,
+  &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<p><strong>Four limitations surfaced in the contract rather than hidden</strong></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Reality</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>range.granularity</code></td>
+<td><code>/events/search</code> and <code>/urlevents/search</code> take <strong><code>days=N</code> only</strong>. <strong>&quot;Blocked this month&quot; as a calendar month is not expressible.</strong> <code>ROLLING_DAYS</code> tells the UI to label it &quot;last 30 days&quot;. <code>CALENDAR</code> only when the data came solely from <code>/content/search</code>, which does take a real range.</td>
+</tr>
+<tr>
+<td><code>sourceChannel</code></td>
+<td>The SMS / WhatsApp / browser origin the Figma shows. Returns <code>UNKNOWN</code> until <code>url-events-api.yaml</code> arrives (<strong>W-1</strong>). The field exists now so no contract change is needed then.</td>
+</tr>
+<tr>
+<td><code>narrative</code></td>
+<td>&quot;What it tried&quot; — from the <strong>BEFE</strong> copy store (<strong>B-5 / P-2</strong>), not Whalebone. <code>null</code> when no template matches.</td>
+</tr>
+<tr>
+<td><code>counts.content</code> / <code>.ads</code></td>
+<td>From <code>/content/*</code>, <strong>unreleased</strong>. Returns <strong><code>501 SH-50100</code></strong>, not <code>0</code>. A zero would be indistinguishable from &quot;nothing was blocked&quot; and would ship a screen that confidently reports nothing happened.</td>
+</tr>
+</tbody>
+</table>
+<p>Whalebone counts a record once in <code>total</code> <strong>and</strong> once per content type, so per-type counts can legitimately exceed <code>total</code>.</p>
+<hr>
+<h2>8. <code>POST /protection/pairing</code></h2>
+<pre><code class="language-json">// request
+{ &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;action&quot;: &quot;PAIR&quot; }
+
+// response
+{ &quot;data&quot;: { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;action&quot;: &quot;PAIR&quot;, &quot;status&quot;: &quot;ISSUED&quot;,
+            &quot;pairingToken&quot;: &quot;wb-pair-7f3a9c2e-single-use&quot;,
+            &quot;expiresAt&quot;: &quot;2026-12-07T11:45:00+05:30&quot;, &quot;previousTokenInvalidated&quot;: true },
+  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Pairing token issued&quot;, &quot;statusCode&quot;: 200,
+  &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<blockquote>
+<p><strong>The Whalebone API key must never reach the handset.</strong> It is a family-wide credential — on a rooted device it would expose and allow changes to every family's settings. BEFE calls <code>pair-app</code> server-side and returns only the short-lived single-use token. <code>previousTokenInvalidated: true</code> lets the UI warn before reissuing to a device that may still be waiting.</p>
+</blockquote>
+<p>After <code>UNPAIR</code>, on-device features report through <code>inactivityReason</code>: <code>APP_NOT_PAIRED</code>, <code>DNS_NOT_RUNNING</code>, <code>VPN_NOT_ALLOWED</code>, <code>ACCESSIBILITY_NOT_RUNNING</code>.</p>
+<hr>
+<h2>9. Error codes</h2>
+<table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>Code</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td><code>SH-40001</code></td>
+<td>Validation — unknown category, non-whole-hour schedule, schedule on an unblocked category</td>
+</tr>
+<tr>
+<td>400</td>
+<td><code>SH-40002</code></td>
+<td><code>include=FILTER|APPS|SCHEDULE</code> without <code>membershipId</code></td>
+</tr>
+<tr>
+<td>401</td>
+<td><code>SH-40101</code></td>
+<td>Missing / invalid token</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>SH-40301</code></td>
+<td>UCM may-manage failed, or non-admin changing the lists</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>SH-40401</code></td>
+<td>Circle or member not found</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>SH-40402</code></td>
+<td>Member not provisioned at Whalebone — enable a service first</td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>SH-40901</code></td>
+<td>Service already in the requested state, or a concurrent write holds the device lock</td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>SH-40902</code></td>
+<td>Family device limit — Whalebone <code>TOO_MANY_RECORDS</code>. <strong>The number is undocumented (W-3)</strong></td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>SH-40903</code></td>
+<td>Domain already on the other list</td>
+</tr>
+<tr>
+<td>412</td>
+<td><code>SH-41201</code></td>
+<td>Consent not accepted — the member must accept on their own phone</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>SH-42901</code></td>
+<td>Per-MSISDN rate limit</td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>SH-50000</code></td>
+<td>Unexpected</td>
+</tr>
+<tr>
+<td>501</td>
+<td><code>SH-50100</code></td>
+<td>Content / ad counts not released yet</td>
+</tr>
+<tr>
+<td>502</td>
+<td><code>SH-50303</code></td>
+<td>Whalebone call failed</td>
+</tr>
+<tr>
+<td>504</td>
+<td><code>SH-50401</code></td>
+<td>Downstream timeout</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>404</code> from Whalebone on a <strong>read</strong> is never an error to the app — it means <code>provisioned: false</code>.</p>
+<hr>
+<h2>10. BEFE → Whalebone wiring</h2>
+<table>
+<thead>
+<tr>
+<th>BEFE operation</th>
+<th>Whalebone calls</th>
+<th>Collection</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /protection</code> (family)</td>
+<td><code>GET /subscriptions/{id}/devices/protection-status</code> <strong>or</strong> <code>GET /subscriptions/{id}/devices</code> + per-member <code>filter</code>/<code>applications</code>/<code>scheduled-filter</code></td>
+<td>5.1 · 5.2–5.5</td>
+</tr>
+<tr>
+<td><code>GET /protection</code> (member, FILTER/APPS/SCHEDULE)</td>
+<td>the three device reads, in parallel</td>
+<td>5.3, 5.4, 5.5</td>
+</tr>
+<tr>
+<td><code>GET /protection?include=LISTS</code></td>
+<td><code>GET .../whitelist</code> + <code>GET .../blacklist</code></td>
+<td>8.1, 8.2</td>
+</tr>
+<tr>
+<td><code>POST /protection/services</code> ENABLE</td>
+<td><code>GET</code>+<code>POST /subscriptions</code> → <code>GET</code>+<code>POST</code>/<code>PUT /devices</code></td>
+<td>1.1, 1.2, 2.1, 2.2, 3.1, 3.2</td>
+</tr>
+<tr>
+<td><code>POST /protection/services</code> DISABLE</td>
+<td><code>GET /devices/{id}</code> → <code>PUT /devices/{id}</code></td>
+<td>4.1, 4.2</td>
+</tr>
+<tr>
+<td><code>POST /protection/settings</code> filter</td>
+<td><code>GET .../filter</code> → <code>PUT .../filter</code></td>
+<td>6.7, 6.8</td>
+</tr>
+<tr>
+<td><code>POST /protection/settings</code> apps</td>
+<td><code>GET .../applications</code> → <code>PUT .../applications</code></td>
+<td>6.9, 6.10</td>
+</tr>
+<tr>
+<td><code>POST /protection/settings</code> schedule</td>
+<td><code>GET .../scheduled-filter</code> → <code>PUT .../scheduled-filter</code></td>
+<td>7.1, 7.2</td>
+</tr>
+<tr>
+<td><code>POST /protection/lists</code></td>
+<td><code>GET</code> → <code>PUT .../whitelist</code> or <code>.../blacklist</code></td>
+<td>8.1–8.4</td>
+</tr>
+<tr>
+<td><code>GET /protection/activity</code></td>
+<td><code>/events/search</code> · <code>/urlevents/search</code> · <code>/content/search</code> · <code>/content/stats</code></td>
+<td>6.1, 6.4, 6.11, 6.11b</td>
+</tr>
+<tr>
+<td><code>POST /protection/pairing</code></td>
+<td><code>POST .../pair-app</code> / <code>.../unpair-app</code></td>
+<td>11.1, 11.2</td>
+</tr>
+<tr>
+<td><em>(not Layer-3)</em> member removal</td>
+<td><code>DELETE /devices/{id}</code> — the only call that stops billing</td>
+<td>9.1</td>
+</tr>
+<tr>
+<td><em>(not app-facing)</em> pack cancellation</td>
+<td><code>DELETE /subscriptions/{id}</code> — irreversible</td>
+<td>10.1</td>
+</tr>
+</tbody>
+</table>
+<p>Every request in the Postman collection ends with a <code>BEFE v2.0 -&gt;</code> line naming the operation above it, so the mapping is readable from either side.</p>
+<hr>
+<h2>11. Open items</h2>
+<p>See <code>BEFE-Protection-HLD-LLD.md</code> §12 for the full table. The ones that change this contract:</p>
+<ul>
+<li><strong>P-1</strong> — per-member websites are impossible downstream. <strong>Blocker.</strong></li>
+<li><strong>P-3</strong> — Ad Blocking placement. No contract change either way: as its own toggle send one service, as a Device Safety sub-feature send <code>[&quot;DEVICE_SAFETY&quot;,&quot;AD_BLOCKING&quot;]</code> in one call.</li>
+<li><strong>D-1</strong> — category map sign-off, including moving &quot;Malware and scam sites&quot; to Device Safety where its downstream threat types actually live.</li>
+<li><strong>W-1/W-2/W-3</strong> — Whalebone owes the url-events spec, the <code>/events/search</code> field list, and the device limit number.</li>
+<li><strong>Device Management auth is unverified</strong> — <code>Wb-Access-Key</code>/<code>Wb-Secret-Key</code> is confirmed for Events/Content only and assumed for Device Management; <code>apidocs.whalebone.io</code> was unreachable from the build environment.</li>
+</ul>
+<h2>12. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.0</td>
+<td>2026-12-07</td>
+<td>Rewrite: 12 → 6 operations. Fixed the <code>include</code> schema defect; unified the three settings writes with <code>PARTIAL</code> per-section reporting; added BEFE-owned <code>enabledAt</code>/<code>enabledBy</code>/<code>consent</code>; added ETag + <code>blockedOnly</code>; added the <code>include</code>-requires-<code>membershipId</code> guard and <code>501</code> for unreleased content endpoints.</td>
+</tr>
+<tr>
+<td>1.0</td>
+<td>2026-12-04</td>
+<td>Initial Layer-3 contract — 12 operations.</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>

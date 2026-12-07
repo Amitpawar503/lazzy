@@ -1,0 +1,693 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>BEFE Protection — HLD &amp; LLD (Device Safety · Parental Control · Ad Blocking)</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Scope</strong></td>
+<td>BEFE Layer-3 — the app-facing APIs for Device Safety, Parental Control and Ad Blocking, and their wiring to Whalebone</td>
+</tr>
+<tr>
+<td><strong>Swagger</strong></td>
+<td><code>befe-layer3-swagger.json</code> — <strong>v2.0</strong>, 6 operations</td>
+</tr>
+<tr>
+<td><strong>Downstream</strong></td>
+<td>Whalebone Device Management <code>https://retail.apac-01.whalebone.io/3</code> · Whalebone Events/Content <code>https://api.apac-01.whalebone.io/whalebone/2</code> · Airtel UCM</td>
+</tr>
+<tr>
+<td><strong>Postman</strong></td>
+<td><code>whalebone-collection/</code> — 31 requests, every one annotated with the BEFE operation that makes it</td>
+</tr>
+<tr>
+<td><strong>Supersedes</strong></td>
+<td><code>BEFE-DeviceSafety-Parental-API-Contract-Confluence.md</code> and <code>BEFE-DeviceSafety-Parental-HLD-LLD.md</code> (Layer-3 v1.0)</td>
+</tr>
+<tr>
+<td><strong>Status</strong></td>
+<td>Ready for review. Two open decisions block build — <strong>P-1</strong> and <strong>P-3</strong>, §12</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. What changed from v1.0, and why it mattered</h2>
+<p>v1.0 had 12 operations. v2.0 has 6. The count is the symptom; these three were the disease.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>v1.0 defect</th>
+<th>Consequence</th>
+<th>v2.0 fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1</strong></td>
+<td><code>GET /protection</code> advertised <code>include=SERVICES|FILTER|APPS|SCHEDULE</code>, but <code>ProtectionStatusData</code> had <strong>no fields</strong> to carry filter, apps or schedule. Three of four enum values were accepted and silently ignored.</td>
+<td>The member settings screen could not be served by the endpoint built for it. The app had to call <code>/protection</code> + <code>/filter</code> + <code>/apps</code> + <code>/schedule</code> — <strong>4 round-trips</strong>, ~600 ms on a 150 ms RTT.</td>
+<td><code>MemberProtection</code> carries real <code>filter</code>, <code>apps</code>, <code>schedule</code> sections. <strong>1 round-trip, ~200 ms.</strong></td>
+</tr>
+<tr>
+<td><strong>2</strong></td>
+<td>Filter, apps and schedule were three separate POSTs.</td>
+<td>The settings screen saves them together. Filter could apply while apps failed — a half-saved screen with no transaction boundary and nothing to report it.</td>
+<td>One <code>POST /protection/settings</code> with a per-section <code>results[]</code> and <code>status: PARTIAL</code>.</td>
+</tr>
+<tr>
+<td><strong>3</strong></td>
+<td>Whalebone was treated as the system of record.</td>
+<td>It stores <strong>no Airtel lifecycle</strong>. &quot;Since 13 Oct&quot;, &quot;Turned on by Vaibhav&quot; and the whole consent flow were <strong>unrenderable</strong> — the Device Safety screen could not be built as designed even with every Whalebone API working perfectly.</td>
+<td><code>ServiceState</code> carries <code>enabledAt</code>, <code>enabledBy</code>, <code>consent</code>, served from a <strong>BEFE-owned store</strong> (§6).</td>
+</tr>
+</tbody>
+</table>
+<p>Defect 1 was found by checking the published swagger against its own response schema, not reported from the field. It would have surfaced as &quot;include doesn't work&quot; in integration week.</p>
+<hr>
+<h2>2. Block diagram</h2>
+<div class="mermaid" id="mmd_0">
+flowchart TB
+    subgraph CLIENT["Airtel Thanks app"]
+        UI["Protection screens<br/>view page · member detail<br/>settings · activity"]
+    end
+<pre><code>subgraph BEFE[&quot;BEFE — Guardian · Layer-3 Protection module&quot;]
+    direction TB
+    CTRL[&quot;ProtectionController&lt;br/&gt;6 operations&quot;]
+    subgraph HANDLERS[&quot;Handlers&quot;]
+        H1[&quot;ReadHandler&lt;br/&gt;GET /protection&quot;]
+        H2[&quot;ServicesHandler&lt;br/&gt;POST /protection/services&quot;]
+        H3[&quot;SettingsHandler&lt;br/&gt;POST /protection/settings&quot;]
+        H4[&quot;ListsHandler&lt;br/&gt;POST /protection/lists&quot;]
+        H5[&quot;ActivityHandler&lt;br/&gt;GET /protection/activity&quot;]
+        H6[&quot;PairingHandler&lt;br/&gt;POST /protection/pairing&quot;]
+    end
+    subgraph CORE[&quot;Core services&quot;]
+        RMW[&quot;Read-Modify-Write engine&lt;br/&gt;the full-replacement guard&quot;]
+        PROV[&quot;Provisioner&lt;br/&gt;ensure-subscription · ensure-device&quot;]
+        AUTHZ[&quot;Authorisation&lt;br/&gt;may-manage check&quot;]
+        NORM[&quot;Enum normaliser&lt;br/&gt;kebab-case to UPPER_SNAKE&quot;]
+        MAP[&quot;CategoryMap&lt;br/&gt;7 UI categories to 20 content types&quot;]
+    end
+    subgraph STORE[&quot;BEFE-owned persistence — NEW in v2.0&quot;]
+        LIFE[(&quot;protection_lifecycle&lt;br/&gt;enabledAt · enabledBy&quot;)]
+        CONS[(&quot;protection_consent&lt;br/&gt;state machine&quot;)]
+        SEEN[(&quot;alert_read_state&quot;)]
+        COPY[(&quot;threat_copy&lt;br/&gt;narrative templates&quot;)]
+        CAT[(&quot;category_map&lt;br/&gt;versioned&quot;)]
+    end
+    CACHE[(&quot;Redis&lt;br/&gt;catalogues · ETags&lt;br/&gt;idempotency keys&quot;)]
+    WBA[&quot;WhaleboneAdapter&lt;br/&gt;circuit breaker · retry · bulkhead&quot;]
+end
+
+UCM[&quot;Airtel UCM&lt;br/&gt;names · may-manage&quot;]
+
+subgraph CBE[&quot;Channel BE&quot;]
+    PROXY[&quot;Credential proxy&lt;br/&gt;holds Wb-Access-Key / Wb-Secret-Key&quot;]
+end
+
+subgraph WB[&quot;Whalebone&quot;]
+    DM[&quot;Device Management /3&lt;br/&gt;subscriptions · devices · filter&lt;br/&gt;applications · scheduled-filter&lt;br/&gt;whitelist · blacklist · pair-app&quot;]
+    EV[&quot;Events / Content /2&lt;br/&gt;events · urlevents&lt;br/&gt;content · stats&quot;]
+end
+
+UI --&gt;|&quot;HTTPS · Bearer&quot;| CTRL
+CTRL --&gt; HANDLERS
+HANDLERS --&gt; CORE
+HANDLERS --&gt; STORE
+HANDLERS --&gt; CACHE
+AUTHZ --&gt; UCM
+CORE --&gt; WBA
+WBA --&gt; PROXY
+PROXY --&gt; DM
+PROXY --&gt; EV
+
+classDef new fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+classDef ext fill:#fff3e0,stroke:#ef6c00
+class STORE,LIFE,CONS,SEEN,COPY,CAT new
+class WB,DM,EV,UCM,CBE,PROXY ext
+</code></pre>
+</div>
+<p><strong>Two things to read off this diagram.</strong></p>
+<p>The <strong>BEFE-owned store</strong> (green) does not exist today. It is not an optimisation; without it three of the Figma screens cannot render. It is small — five tables, no business logic — but it changes Layer-3 from a stateless adapter into a service with persistence, which affects deployment, backup and the migration plan.</p>
+<p>The <strong>credential proxy</strong> sits in Channel BE, not in BEFE and never in the app. The Whalebone key is a family-wide credential: on a handset it would let any rooted device read and change every family's settings. <code>POST /protection/pairing</code> exists precisely so the app can be given a single-use token instead.</p>
+<hr>
+<h2>3. Sequence — family view page (the one-call screen)</h2>
+<div class="mermaid" id="mmd_1">
+sequenceDiagram
+    autonumber
+    participant APP as App
+    participant BEFE as BEFE Layer-3
+    participant ST as BEFE store
+    participant UCM
+    participant WB as Whalebone DM
+<pre><code>APP-&gt;&gt;BEFE: GET /protection&lt;br/&gt;If-None-Match: &quot;v3-a91f&quot;
+BEFE-&gt;&gt;BEFE: ETag still valid?
+alt unchanged
+    BEFE--&gt;&gt;APP: 304 Not Modified
+else changed
+    BEFE-&gt;&gt;UCM: circle members + names
+    UCM--&gt;&gt;BEFE: members
+    alt Summary API live
+        BEFE-&gt;&gt;WB: GET /management/subscriptions/{familyId}/devices/protection-status
+        WB--&gt;&gt;BEFE: per-member services + feature status
+        Note over BEFE: source = SUMMARY_API — 1 downstream call
+    else Summary API not live yet
+        BEFE-&gt;&gt;WB: GET /management/subscriptions/{familyId}/devices
+        WB--&gt;&gt;BEFE: devices + tags
+        loop per provisioned member — parallel, bounded
+            BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/filter
+            BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/applications
+            BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/scheduled-filter
+        end
+        Note over BEFE: source = DEVICE_APIS — 1 + 3n calls
+    end
+    BEFE-&gt;&gt;ST: enabledAt · enabledBy · consent per member/service
+    ST--&gt;&gt;BEFE: lifecycle rows
+    BEFE-&gt;&gt;BEFE: normalise enums · derive FeatureState · merge lifecycle
+    BEFE--&gt;&gt;APP: 200 ProtectionApiResponse&lt;br/&gt;ETag: &quot;v3-b02c&quot;
+end
+</code></pre>
+</div>
+<p>The branch at step 5 is the single biggest optimisation available in the integration — <strong>16 downstream calls to 1</strong> for a five-member family — and <strong>it is not ours to build.</strong> It is gated on Whalebone shipping the Summary API. The contract is identical on both paths; only <code>source</code> changes, so the app ships once and the improvement lands server-side with no client release. Track it as a dependency, not as work.</p>
+<p>A member that returns <code>404</code> from <code>GET /management/devices/{msisdn}</code> is <strong>not an error</strong> — it has simply never had a service enabled. It renders as <code>provisioned: false</code>, &quot;Not turned on&quot;.</p>
+<hr>
+<h2>4. Sequence — first ENABLE (lazy provisioning + consent + billing)</h2>
+<div class="mermaid" id="mmd_2">
+sequenceDiagram
+    autonumber
+    participant APP as App · admin
+    participant BEFE as BEFE Layer-3
+    participant UCM
+    participant ST as BEFE store
+    participant WB as Whalebone DM
+    participant MEM as Member's phone
+<pre><code>APP-&gt;&gt;BEFE: POST /protection/services&lt;br/&gt;{membershipId, services:[DEVICE_SAFETY, AD_BLOCKING], action:ENABLE}
+BEFE-&gt;&gt;UCM: may caller manage this member?
+alt not allowed
+    UCM--&gt;&gt;BEFE: no
+    BEFE--&gt;&gt;APP: 403 SH-40301
+else allowed
+    UCM--&gt;&gt;BEFE: yes
+    BEFE-&gt;&gt;ST: consent status for member/service
+    alt consent required and not ACCEPTED
+        BEFE-&gt;&gt;ST: consent = PENDING
+        BEFE-&gt;&gt;MEM: push — &quot;Vaibhav wants to turn on Device Safety&quot;
+        BEFE--&gt;&gt;APP: 200 status PENDING_CONSENT&lt;br/&gt;no Whalebone call made
+        MEM-&gt;&gt;BEFE: accept
+        BEFE-&gt;&gt;ST: consent = ACCEPTED
+    end
+    Note over BEFE,WB: ensure-subscription
+    BEFE-&gt;&gt;WB: GET /management/subscriptions/{familyId}
+    WB--&gt;&gt;BEFE: 404
+    BEFE-&gt;&gt;WB: POST /management/subscriptions {subscription_id}
+    Note over BEFE,WB: ensure-device
+    BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}
+    WB--&gt;&gt;BEFE: 404
+    BEFE-&gt;&gt;WB: POST /management/devices&lt;br/&gt;{device_id, subscription_id, tags:[device-safety, ad-blocking]}
+    alt family device limit reached
+        WB--&gt;&gt;BEFE: TOO_MANY_RECORDS
+        BEFE--&gt;&gt;APP: 409 SH-40902
+    else created
+        WB--&gt;&gt;BEFE: 201 — BILLING STARTS HERE
+        BEFE-&gt;&gt;ST: enabledAt = now · enabledBy = caller
+        BEFE--&gt;&gt;APP: 200 results[] — provisionedNow true · billableNow true
+    end
+end
+</code></pre>
+</div>
+<p>Three things this flow settles.</p>
+<p><strong>Billing is a side effect of a toggle.</strong> The device becomes billable at step 16, not at pack purchase and not at some later confirmation. <code>billableNow</code> is in the response so the app can say so, and so that nobody later has to reverse-engineer when charging began.</p>
+<p><strong>Consent gates Whalebone, not the other way round.</strong> When consent is pending BEFE makes <strong>no</strong> Whalebone call at all and returns <code>PENDING_CONSENT</code>. Whalebone has no concept of consent, so if BEFE enabled first and asked after, protection would already be live on a member's phone before they agreed.</p>
+<p><strong>Two services, one write.</strong> <code>[DEVICE_SAFETY, AD_BLOCKING]</code> is one read-modify-write on the tag array. This is what makes open decision <strong>P-3</strong> — whether Ad Blocking is its own toggle or part of Device Safety — a UI choice with <strong>no contract change</strong>.</p>
+<hr>
+<h2>5. Sequence — member settings screen: one read, then one write</h2>
+<div class="mermaid" id="mmd_3">
+sequenceDiagram
+    autonumber
+    participant APP as App
+    participant BEFE as BEFE Layer-3
+    participant WB as Whalebone DM
+<pre><code>rect rgb(232,245,233)
+Note over APP,WB: READ — 1 app round-trip, 3 parallel downstream
+APP-&gt;&gt;BEFE: GET /protection?membershipId=MEM-0002&lt;br/&gt;&amp;include=SERVICES,FILTER,APPS,SCHEDULE
+par
+    BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/filter
+and
+    BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/applications
+and
+    BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}/scheduled-filter
+end
+BEFE-&gt;&gt;BEFE: map 20 content types to 7 UI categories
+BEFE--&gt;&gt;APP: 200 — services + filter + apps + schedule&lt;br/&gt;ETag · catalogueVersion
+end
+
+rect rgb(255,243,224)
+Note over APP,WB: WRITE — delta only, read-modify-write per section
+APP-&gt;&gt;BEFE: POST /protection/settings&lt;br/&gt;{filter:{categories:[{SOCIAL_MEDIA, blocked:true}]},&lt;br/&gt; apps:{block:[tiktok], unblock:[instagram]}}
+par filter
+    BEFE-&gt;&gt;WB: GET .../filter
+    WB--&gt;&gt;BEFE: complete current object
+    BEFE-&gt;&gt;BEFE: expand SOCIAL_MEDIA to social-networks + chat&lt;br/&gt;merge onto current
+    BEFE-&gt;&gt;WB: PUT .../filter — COMPLETE object
+and apps
+    BEFE-&gt;&gt;WB: GET .../applications
+    WB--&gt;&gt;BEFE: complete current list
+    BEFE-&gt;&gt;BEFE: merge block[] / unblock[]
+    BEFE-&gt;&gt;WB: PUT .../applications — COMPLETE list
+end
+BEFE--&gt;&gt;APP: 200 results[] per section&lt;br/&gt;status SUCCESS or PARTIAL
+end
+</code></pre>
+</div>
+<p><strong>Why the pre-read is not optional.</strong> Every Whalebone PUT here replaces the whole object. A pass-through of <code>{&quot;categories&quot;:[{&quot;SOCIAL_MEDIA&quot;:true}]}</code> would send a <code>contents</code> array of two entries and Whalebone would treat the other eighteen as <strong>not blocked</strong> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <em>is</em> ad blocking. One toggle would disable three services. That is the single highest-severity trap in this integration, and the read-modify-write engine exists to make it unreachable from the app.</p>
+<p><strong>Why one write endpoint.</strong> As two endpoints, the save above could leave filter applied and apps failed with no way to express it. Here <code>status: PARTIAL</code> and <code>results[]</code> name exactly which section failed and why. Nothing is rolled back — Whalebone has no transaction — so reporting precisely is the honest alternative to pretending.</p>
+<hr>
+<h2>6. Sequence — DISABLE, and the schedule side effect</h2>
+<div class="mermaid" id="mmd_4">
+sequenceDiagram
+    autonumber
+    participant APP as App
+    participant BEFE as BEFE Layer-3
+    participant ST as BEFE store
+    participant WB as Whalebone DM
+<pre><code>APP-&gt;&gt;BEFE: POST /protection/services&lt;br/&gt;{membershipId, services:[PARENTAL_CONTROL], action:DISABLE}
+BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}
+WB--&gt;&gt;BEFE: tags:[device-safety, parental-control], name, friendly_name
+BEFE-&gt;&gt;BEFE: remove parental-control&lt;br/&gt;KEEP name + friendly_name
+BEFE-&gt;&gt;WB: PUT /management/devices/{msisdn}&lt;br/&gt;{tags:[device-safety], name, friendly_name}
+WB--&gt;&gt;BEFE: 200
+Note over WB: Whalebone DELETES the schedule.&lt;br/&gt;It is NOT restored on re-enable.
+BEFE-&gt;&gt;ST: clear enabledAt/enabledBy for PARENTAL_CONTROL
+BEFE--&gt;&gt;APP: 200 — status APPLIED · billableNow STILL TRUE&lt;br/&gt;message &quot;schedule cleared downstream&quot;
+</code></pre>
+</div>
+<p><strong><code>billableNow</code> stays <code>true</code> and that is correct.</strong> A device with <code>tags: []</code> remains provisioned and remains billable. Only <code>DELETE /management/devices/{msisdn}</code> stops billing, and that is driven by <strong>removing the member from the circle</strong> — a Layer-1 operation, deliberately not reachable from a protection toggle. &quot;Turn everything off&quot; and &quot;remove this person&quot; must not be the same button.</p>
+<p><strong>The schedule loss is irreversible and must be said out loud.</strong> Whalebone deletes the blocking schedule when <code>parental-control</code> is removed and does not restore it. BEFE surfaces this as <code>message: &quot;schedule cleared downstream&quot;</code> so the UI can warn <em>before</em> the toggle, not apologise after. BEFE deliberately does <strong>not</strong> cache and replay the schedule: silently resurrecting a parental restriction the parent may have abandoned months ago is worse than making them set it again.</p>
+<hr>
+<h2>7. Sequence — allow / deny list, and why it is family-scoped</h2>
+<div class="mermaid" id="mmd_5">
+sequenceDiagram
+    autonumber
+    participant APP as App · admin
+    participant BEFE as BEFE Layer-3
+    participant UCM
+    participant WB as Whalebone DM
+<pre><code>APP-&gt;&gt;BEFE: POST /protection/lists&lt;br/&gt;{action:ADD, list:DENY, domains:[teenpatti-gold.co]}
+BEFE-&gt;&gt;UCM: is caller the family admin?
+alt not admin
+    UCM--&gt;&gt;BEFE: no
+    BEFE--&gt;&gt;APP: 403 SH-40301
+else admin
+    BEFE-&gt;&gt;WB: GET /management/subscriptions/{familyId}/blacklist
+    WB--&gt;&gt;BEFE: complete current list
+    BEFE-&gt;&gt;BEFE: merge — ADD is a delta, the PUT is not
+    BEFE-&gt;&gt;WB: PUT /management/subscriptions/{familyId}/blacklist&lt;br/&gt;COMPLETE list
+    BEFE--&gt;&gt;APP: 200 ListsSection&lt;br/&gt;appliesTo &quot;EVERY member of the family&quot;
+end
+</code></pre>
+</div>
+<p><strong>This is open decision P-1, the one hard blocker.</strong> Whalebone's <code>/whitelist</code> and <code>/blacklist</code> hang off the <em>subscription</em> and take <strong>no <code>device_id</code></strong>. There is one list per family.</p>
+<p>The Figma shows &quot;Blocked websites (3)&quot; and &quot;Always allowed — khanacademy.org&quot; <strong>on Riya's member screen</strong>. BEFE cannot deliver that, and — unlike every other gap in this integration — it cannot fake it either: there is no per-device dimension downstream to simulate against. Filtering a family list by member in BEFE would show Riya a list that silently also applies to her parents.</p>
+<p>So the contract returns <code>appliesTo</code> in every response, as payload rather than documentation, to make it hard for a screen to imply otherwise. Resolution is product's: move Websites to a family-level screen (recommended), or keep it per-member with explicit &quot;applies to everyone&quot; copy.</p>
+<hr>
+<h2>8. Device lifecycle and consent — state machines</h2>
+<div class="mermaid" id="mmd_6">
+stateDiagram-v2
+    direction LR
+    [*] --> NoFamily
+    NoFamily --> FamilyOnly: pack purchased<br/>nothing created at Whalebone
+    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST device + tags<br/>BILLING STARTS
+    DeviceTagged --> DeviceTagged: ENABLE / DISABLE another service<br/>PUT tags
+    DeviceTagged --> DeviceNoTags: last service off<br/>tags [] — STILL BILLABLE
+    DeviceNoTags --> DeviceTagged: re-enable<br/>settings NOT restored
+    DeviceNoTags --> Removed: member removed<br/>DELETE device — BILLING STOPS
+    DeviceTagged --> Removed: member removed<br/>DELETE device — BILLING STOPS
+    Removed --> FamilyOnly: re-add member
+    FamilyOnly --> Wiped: pack cancelled<br/>DELETE subscription — IRREVERSIBLE
+    Wiped --> [*]
+</div>
+<p><code>DeviceNoTags</code> is the state that costs money for nothing, and the one an implementer will get wrong. It is why <code>billable</code> is on <code>MemberProtection</code> and <code>billableNow</code> is on every service result.</p>
+<p><code>Wiped</code> deletes the family, every device, all settings, both lists and the whole blocking history. It is driven by pack cancellation in billing — never by a user action in the app — and is not reachable from any Layer-3 operation. The curl script gates it behind a typed confirmation for exactly this reason.</p>
+<div class="mermaid" id="mmd_7">
+stateDiagram-v2
+    direction LR
+    [*] --> NOT_REQUIRED: admin's own device
+    [*] --> NOT_REQUESTED: another member
+    NOT_REQUESTED --> PENDING: admin taps enable<br/>push sent · NO Whalebone call
+    PENDING --> ACCEPTED: member accepts on their phone
+    PENDING --> DECLINED: member declines
+    PENDING --> EXPIRED: 7 days
+    ACCEPTED --> NOT_REQUESTED: member revokes
+    DECLINED --> PENDING: admin asks again
+    EXPIRED --> PENDING: admin asks again
+    NOT_REQUIRED --> [*]
+    ACCEPTED --> [*]
+</div>
+<p>This machine lives entirely in BEFE. Whalebone has no consent concept, so if it were omitted, tapping enable would start filtering a family member's traffic before they ever agreed.</p>
+<hr>
+<h2>9. LLD — the read-modify-write engine</h2>
+<p>Every Whalebone write in this integration is a full replacement. One component handles all of them.</p>
+<div class="mermaid" id="mmd_8">
+flowchart TD
+    A["Write request with a DELTA"] --> B{"Idempotency key seen?"}
+    B -->|yes| B1["Return the stored result<br/>do not re-apply"]
+    B -->|no| C["Acquire per-device lock<br/>Redis, 5s TTL"]
+    C --> D{"Lock acquired?"}
+    D -->|no| D1["409 SH-40901<br/>another write in flight"]
+    D -->|yes| E["GET the current complete object"]
+    E --> F{"404?"}
+    F -->|"yes, and action is ENABLE"| G["Provision: POST subscription then device"]
+    F -->|"yes, and action is DISABLE or a settings write"| H["404 SH-40402<br/>nothing to change"]
+    F -->|no| I["Merge delta onto the complete object"]
+    G --> I
+    I --> J["Validate: whole hours · known categories<br/>schedule only on a blocked category"]
+    J --> K{"Valid?"}
+    K -->|no| K1["400 SH-40001 — before any write"]
+    K -->|yes| L["PUT the COMPLETE object<br/>never a fragment"]
+    L --> M{"2xx?"}
+    M -->|no| N["Map to SH-50303<br/>section status FAILED"]
+    M -->|yes| O["Write BEFE lifecycle rows"]
+    O --> P["Release lock · store idempotency result · invalidate ETag"]
+    N --> P
+    P --> Q["Return results[] per section"]
+<pre><code>classDef danger fill:#ffebee,stroke:#c62828
+class L danger
+</code></pre>
+</div>
+<p><strong>The per-device lock is not optional.</strong> Two concurrent writes to the same device — a parent on the settings screen while a scheduled job re-applies a policy — both pre-read the same state, both merge their own delta, and the second PUT silently discards the first's change. A 5-second Redis lock keyed on <code>msisdn</code> makes the lost update impossible; the loser gets <code>409</code> and retries against fresh state.</p>
+<hr>
+<h2>10. LLD — BEFE-owned data model</h2>
+<p>Five tables. No business logic lives here; they exist because Whalebone stores no Airtel lifecycle.</p>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Key</th>
+<th>Columns</th>
+<th>Written by</th>
+<th>Drives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>protection_lifecycle</code></td>
+<td><code>(membership_id, service)</code></td>
+<td><code>enabled_at</code>, <code>enabled_by_membership_id</code>, <code>disabled_at</code>, <code>updated_at</code></td>
+<td>every ENABLE / DISABLE</td>
+<td>&quot;Mom · Since 13 Oct&quot; · &quot;Turned on by Vaibhav&quot;</td>
+</tr>
+<tr>
+<td><code>protection_consent</code></td>
+<td><code>(membership_id, service)</code></td>
+<td><code>status</code>, <code>requested_at</code>, <code>requested_by</code>, <code>responded_at</code>, <code>expires_at</code></td>
+<td>consent flow</td>
+<td>&quot;Riya · Not turned on · Send request&quot;</td>
+</tr>
+<tr>
+<td><code>alert_read_state</code></td>
+<td><code>(membership_id, event_id)</code></td>
+<td><code>seen_at</code></td>
+<td>activity screen open</td>
+<td>unread badges</td>
+</tr>
+<tr>
+<td><code>threat_copy</code></td>
+<td><code>(threat_type, content_category, locale)</code></td>
+<td><code>template</code>, <code>version</code></td>
+<td>content management</td>
+<td>&quot;What it tried: Charge her card for a fake parcel fee&quot;</td>
+</tr>
+<tr>
+<td><code>category_map</code></td>
+<td><code>(version, category)</code></td>
+<td><code>content_types[]</code>, <code>label</code>, <code>active</code></td>
+<td>config release</td>
+<td>the 7 content toggles</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Retention.</strong> <code>alert_read_state</code> prunes at 90 days, matching Whalebone's event horizon — there is no point holding read state for events that no longer exist. The other four are retained for the life of the membership and deleted on circle deletion, with <code>protection_lifecycle</code> kept for the billing-dispute window because it is the only record of when charging began.</p>
+<p><strong>The category map is versioned, not constant.</strong> Changing which content types sit behind &quot;Social media&quot; changes what is filtered on every device in the estate. A version lets a change be rolled out, observed and reverted, and lets <code>catalogueVersion</code> tell an app its copy is stale.</p>
+<h3>Category map — the current proposal (needs sign-off, register item D-1)</h3>
+<table>
+<thead>
+<tr>
+<th>UI category</th>
+<th>Whalebone content types</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adult content</td>
+<td><code>porn</code>, <code>child-abuse</code></td>
+</tr>
+<tr>
+<td>Gambling</td>
+<td><code>gambling</code></td>
+</tr>
+<tr>
+<td>Violence and weapons</td>
+<td><code>violence</code>, <code>terrorism</code>, <code>racism</code>, <code>weapons</code></td>
+</tr>
+<tr>
+<td>Drugs and alcohol</td>
+<td><code>drugs</code></td>
+</tr>
+<tr>
+<td>Social media</td>
+<td><code>social-networks</code>, <code>chat</code></td>
+</tr>
+<tr>
+<td>Games and streaming</td>
+<td><code>games</code>, <code>audio-video</code></td>
+</tr>
+<tr>
+<td>Malware and scam sites</td>
+<td><em>(threat types, not content types — see below)</em></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Two problems in that table, both for product rather than engineering.</strong></p>
+<p><em>The grouping is lossy.</em> Seven categories over twenty types means a parent who wants to block <code>terrorism</code> but allow <code>racism</code>-classified news commentary cannot: both sit behind one toggle. Five types — <code>tracking</code>, <code>fakenews</code>, <code>coinminer</code>, <code>p2p</code>, <code>doh</code>, <code>vpn-proxies</code>, <code>freemail</code> — are reachable by <strong>no</strong> category, so they can never be switched on from the app.</p>
+<p><em>&quot;Malware and scam sites&quot; is in the wrong place.</em> It appears under Parental Control in the Figma, but downstream these are <strong>threat types</strong> on the device-safety side of <code>/filter</code>, not content types. Leaving it where the design puts it means a Parental Control toggle silently writing device-safety settings — and being wiped when Device Safety is disabled. It belongs under Device Safety.</p>
+<hr>
+<h2>11. LLD — cross-cutting</h2>
+<h3>Caching</h3>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Where</th>
+<th>TTL</th>
+<th>Invalidated by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>App catalogue (~18 KB)</td>
+<td>Redis, family-independent</td>
+<td>24 h</td>
+<td><code>catalogueVersion</code> change</td>
+</tr>
+<tr>
+<td>Content / threat type lists</td>
+<td>Redis</td>
+<td>24 h</td>
+<td>catalogue change</td>
+</tr>
+<tr>
+<td><code>GET /protection</code> response ETag</td>
+<td>Redis, per <code>(familyId, membershipId, include)</code></td>
+<td>30 s</td>
+<td>any write to that member</td>
+</tr>
+<tr>
+<td>Idempotency results</td>
+<td>Redis</td>
+<td>24 h</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>The ~18 KB app catalogue is re-downloaded on every settings-screen open in v1.0. <code>ETag</code> + <code>If-None-Match</code> turns the second and later opens into <code>304</code>, and <code>blockedOnly=true</code> serves the post-save refresh without catalogues at all. No contract change was needed for either.</p>
+<h3>Error mapping</h3>
+<table>
+<thead>
+<tr>
+<th>Downstream</th>
+<th>BEFE</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>404</code> on <code>GET subscription</code> / <code>GET device</code></td>
+<td><strong>not an error</strong> — <code>provisioned: false</code></td>
+<td>Lazy provisioning: nothing exists until the first enable</td>
+</tr>
+<tr>
+<td><code>404</code> on a settings write</td>
+<td><code>404 SH-40402</code></td>
+<td>Cannot configure what is not provisioned</td>
+</tr>
+<tr>
+<td><code>TOO_MANY_RECORDS</code></td>
+<td><code>409 SH-40902</code></td>
+<td>Family device limit — <strong>the number is undocumented</strong>, register item W-3</td>
+</tr>
+<tr>
+<td>Whalebone <code>4xx</code> on a write</td>
+<td><code>400 SH-40001</code> + section <code>FAILED</code></td>
+<td>Our payload was wrong; the app can act on it</td>
+</tr>
+<tr>
+<td>Whalebone <code>5xx</code> / breaker open</td>
+<td><code>502 SH-50303</code></td>
+<td>Downstream fault; retry is safe</td>
+</tr>
+<tr>
+<td>Whalebone timeout</td>
+<td><code>504 SH-50401</code></td>
+<td></td>
+</tr>
+<tr>
+<td>UCM may-manage = false</td>
+<td><code>403 SH-40301</code></td>
+<td>Checked <strong>before</strong> any Whalebone call</td>
+</tr>
+<tr>
+<td><code>include=FILTER</code> without <code>membershipId</code></td>
+<td><code>400 SH-40002</code></td>
+<td>Makes the 3n fan-out unrepresentable</td>
+</tr>
+<tr>
+<td><code>/content/*</code> not released</td>
+<td><code>501 SH-50100</code></td>
+<td>Honest &quot;not built yet&quot;, not an empty success</td>
+</tr>
+</tbody>
+</table>
+<p><code>501</code> matters. The alternative — returning <code>counts: {content: 0, ads: 0}</code> — is indistinguishable from &quot;nothing was blocked&quot;, and would ship a screen that confidently reports zero.</p>
+<h3>Resilience</h3>
+<p>Per-endpoint circuit breakers, because the Device Management and Events APIs are different hosts with different failure modes. A bulkhead caps the view-page fan-out so one large family cannot exhaust the connection pool. Reads degrade: if the per-member calls fail, the view page still renders from tags with <code>FeatureState.status: UNKNOWN</code> rather than failing the screen. Writes never retry blind — a retry after an unknown PUT outcome could re-apply a stale merge, so the idempotency key is checked first.</p>
+<h3>Observability</h3>
+<p>Trace every request with <code>X-Request-Id</code> through to the Whalebone call. Alert on: provisioning failure rate, <code>PARTIAL</code> write rate (a rising rate means a downstream contract drift), lock-contention <code>409</code>s, breaker state, and <code>source</code> distribution on <code>GET /protection</code> — the day <code>SUMMARY_API</code> appears in production is the day the 16× reduction lands, and it should be visible rather than inferred.</p>
+<h3>Security</h3>
+<p>The Whalebone key stays in the Channel BE credential proxy. The app receives only single-use pairing tokens. MSISDNs are masked in every response and never logged in full. Allow/deny list writes are admin-only and audited with actor and timestamp — a denied domain is a parenting decision with a record.</p>
+<hr>
+<h2>12. What blocks build</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Decision</th>
+<th>Needed from</th>
+<th>Impact if unresolved</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>P-1</strong></td>
+<td>Per-member websites — impossible downstream. Move to family screen, or keep per-member with &quot;applies to everyone&quot; copy.</td>
+<td>Product + Design</td>
+<td><strong>Blocker.</strong> The Websites screen cannot be built either way until this is settled.</td>
+</tr>
+<tr>
+<td><strong>P-3</strong></td>
+<td>Ad Blocking: own toggle, or sub-feature of Device Safety.</td>
+<td>Product</td>
+<td>Low — no contract change either way (§4). Needed for UI build.</td>
+</tr>
+<tr>
+<td><strong>D-1</strong></td>
+<td>Category map sign-off, including moving &quot;Malware and scam sites&quot; to Device Safety.</td>
+<td>Product</td>
+<td>Blocks the content-filter screen.</td>
+</tr>
+<tr>
+<td><strong>W-1</strong></td>
+<td><code>url-events-api.yaml</code>.</td>
+<td>Whalebone</td>
+<td><code>sourceChannel</code> returns <code>UNKNOWN</code>; the scam-link detail screen ships degraded.</td>
+</tr>
+<tr>
+<td><strong>W-2</strong></td>
+<td><code>/events/search</code> response field list.</td>
+<td>Whalebone</td>
+<td>Field mapping is inferred; risk of integration-week rework.</td>
+</tr>
+<tr>
+<td><strong>W-3</strong></td>
+<td>The family device limit number.</td>
+<td>Whalebone</td>
+<td><code>409 SH-40902</code> has no message a user can act on.</td>
+</tr>
+<tr>
+<td><strong>—</strong></td>
+<td>Summary API delivery date.</td>
+<td>Whalebone</td>
+<td>View page stays at 1+3n. No contract change when it lands.</td>
+</tr>
+<tr>
+<td><strong>—</strong></td>
+<td>Device Management auth scheme.</td>
+<td>Whalebone</td>
+<td><strong>Unverified</strong> — <code>Wb-Access-Key</code>/<code>Wb-Secret-Key</code> is confirmed for Events/Content only and assumed for Device Management. <code>apidocs.whalebone.io</code> was unreachable from the build environment.</td>
+</tr>
+</tbody>
+</table>
+<h2>13. Build order</h2>
+<ol>
+<li><strong>BEFE store + <code>GET /protection</code></strong> — unblocks the view page and the member screen; everything else reads through it.</li>
+<li><strong><code>POST /protection/services</code></strong> with provisioning and consent — the first write, and the one that starts billing.</li>
+<li><strong><code>POST /protection/settings</code></strong> with the read-modify-write engine — the highest-risk component, built once and used by every write.</li>
+<li><strong><code>GET /protection/activity</code></strong> — threats and scam links now, content and ads behind the <code>501</code> until Whalebone releases them.</li>
+<li><strong><code>POST /protection/pairing</code></strong> — needed before on-device features report anything but <code>APP_NOT_PAIRED</code>.</li>
+<li><strong><code>POST /protection/lists</code></strong> — last, because P-1 may move the screen it serves.</li>
+</ol>
+<h2>14. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.0</td>
+<td>2026-12-07</td>
+<td>Rewrite. 12 operations to 6. Fixed the <code>include</code> schema defect; unified the three settings writes with per-section <code>PARTIAL</code> reporting; added the BEFE-owned lifecycle, consent, alert-state, copy and category-map stores; added ETag and <code>blockedOnly</code>; added the <code>include</code>-requires-<code>membershipId</code> guard and <code>501</code> for unreleased content endpoints. Postman collection annotated with the BEFE operation behind every Whalebone call.</td>
+</tr>
+<tr>
+<td>1.0</td>
+<td>2026-12-04</td>
+<td>Initial Layer-3 — 12 operations across 8 paths.</td>
+</tr>
+</tbody>
+</table>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>

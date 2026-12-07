@@ -8,6 +8,24 @@ organised by the 10 documented flows plus app pairing. **31 requests.**
 | `Whalebone-Airtel-FamilySafety.postman_collection.json` | Postman v2.1 collection — import straight into Postman |
 | `whalebone-curl.sh` | same calls as curl — `./whalebone-curl.sh 2.1`, `./whalebone-curl.sh list` |
 
+## BEFE wiring
+
+Every request description ends with a **`BEFE v2.0 ->`** line naming the BEFE Layer-3 operation that
+makes that call, so the mapping is readable from either side. The six operations are:
+
+| BEFE operation | Whalebone requests it drives |
+|---|---|
+| `GET /protection` | 5.1 *(or)* 5.2–5.5 · 8.1–8.2 for `include=LISTS` |
+| `POST /protection/services` | 1.1, 1.2, 2.1, 2.2, 3.1, 3.2 (ENABLE) · 4.1, 4.2 (DISABLE) |
+| `POST /protection/settings` | 6.7+6.8 (filter) · 6.9+6.10 (apps) · 7.1+7.2 (schedule) |
+| `POST /protection/lists` | 8.1–8.4 |
+| `GET /protection/activity` | 6.1, 6.4, 6.11, 6.11b |
+| `POST /protection/pairing` | 11.1, 11.2 |
+| *(not Layer-3)* | 9.1 member removal — the only call that stops billing · 10.1 pack cancellation |
+
+Contract: `../befe-layer3-swagger.json` (v2.0) · `../BEFE-Protection-API-Contract-Confluence.md`
+Design: `../BEFE-Protection-HLD-LLD.md`
+
 ## Setup
 
 Postman — set the collection variables:

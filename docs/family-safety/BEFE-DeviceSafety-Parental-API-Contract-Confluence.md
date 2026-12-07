@@ -1,3 +1,5 @@
+> **SUPERSEDED — Layer-3 v1.0.** Replaced by `BEFE-Protection-API-Contract-Confluence.md` and `BEFE-Protection-HLD-LLD.md` (Layer-3 **v2.0**, 6 operations). Kept for history only; do not build from this page.
+
 # Family Safety — BEFE Device Safety & Parental Control API Contract (App → Channel BE → Whalebone)
 
 Diagrams on this page are Mermaid. Paste each block into a Mermaid Diagram macro (or type `/mermaid`) when you create the page.
