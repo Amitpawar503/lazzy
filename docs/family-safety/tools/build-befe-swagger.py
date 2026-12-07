@@ -72,141 +72,20 @@ INCLUDE = ["SERVICES", "FILTER", "APPS", "SCHEDULE", "LISTS"]
 ACT_CAT = ["THREATS", "SCAM_LINKS", "CONTENT", "ADS"]
 
 DESC = """App-facing BEFE (Guardian) APIs for **Device Safety**, **Parental Control** and
-**Ad Blocking** - the protection domain only. **6 operations.**
+**Ad Blocking**. Everything here is backed by Whalebone.
 
     App  ->  BEFE (Guardian)  ->  Channel BE  ->  WHALEBONE Device Management + Events/Content APIs
 
-## Scope
+Every write uses one idiom: an array of `{subject, desiredState}`. There are no
+`ENABLE`/`DISABLE`/`ADD`/`REMOVE` verbs - the desired state *is* the request. The flag is named for
+what it does: `enabled` for a service, `blocked` for something you block, `listed` for list membership.
 
-This spec covers **only** the three protection services. Everything in it is backed by Whalebone.
+`POST /protection` mirrors `GET /protection` - the same four sections go in that come out.
 
-| In scope | Out of scope - separate specs |
-|---|---|
-| Device Safety - dangerous websites, scam links | `befe-layer1-swagger.json` - Home, member detail, history |
-| Parental Control - content filter, app blocking, schedule | `befe-layer2-swagger.json` - Check-in, SOS |
-| Ad Blocking | |
-| Family allow / deny lists, blocked activity, app pairing | |
+## When is a feature ACTIVE?
 
-One deliberate overlap to be aware of, so nothing looks missing: Layer-1's `GET /home` and
-`GET /members/{membershipId}` also return a **read-only protection roll-up** (which services are on
-per member), so the Home and member screens need no call into this spec. Every protection **write**,
-and every protection **detail** - filter, apps, schedule, lists, activity, pairing - is here.
-
-## v3.0 - the write bodies, made one shape
-
-v2.0 cut the operation count. v3.0 fixes what the **bodies** were like to consume. Four POST bodies
-used four different idioms for the same idea - "set these flags on this member":
-
-| v2.0 | Idiom |
-|---|---|
-| `/protection/services` | `{services:[...], action:"ENABLE"}` - subjects plus one shared verb |
-| `/protection/settings` filter | `{categories:[{category, blocked:true}]}` - per-item boolean |
-| `/protection/settings` apps | `{block:[...], unblock:[...]}` - two parallel arrays |
-| `/protection/lists` | `{action:"ADD", list:"DENY", domains:[...]}` - verb plus which-list plus items |
-
-v3.0 uses **one** idiom everywhere: an array of `{subject, desiredState}`.
-
-```json
-"services": [ { "service": "DEVICE_SAFETY",  "enabled": true  } ],
-"apps":     [ { "appId":   "tiktok",         "blocked": true  } ],
-"allow":    [ { "domain":  "khanacademy.org","listed":  true  } ]
-```
-
-The flag is named for what it does - `enabled` for a service, `blocked` for something you block,
-`listed` for list membership - so one rule covers all of them with no false uniformity.
-
-**Three things that idiom fixes, beyond looking tidier:**
-
-1. **You can now enable one service and disable another in one call.** v2.0 had a single `action` for
-   the whole `services` array, so turning Ad Blocking on while turning Parental Control off took two
-   round-trips, and the two could interleave with a concurrent write.
-2. **`block` and `unblock` containing the same app id was undefined.** The boolean form makes that
-   state unrepresentable instead of leaving it to whoever implements the handler.
-3. **`ENABLE` / `DISABLE` / `ADD` / `REMOVE` verbs are gone.** The desired state *is* the request, so
-   there is no verb to disagree with the payload.
-
-**The writes also merge.** `POST /protection/services` and `POST /protection/settings` become one
-`POST /protection`, mirroring `GET /protection` - the same sections in, the same sections out. Beyond
-symmetry this removes a sequencing trap: in v2.0, enabling Parental Control and setting the content
-filter were two calls, and the second returned `404 SH-40402` if the first had not provisioned the
-device yet, so the app had to order them and handle the race. One call now provisions and applies in
-one pass, reporting per section.
-
-**Scope is an explicit list of members.** In v2.0, *omitting* `membershipId` meant "apply to every
-member of the family". A client that dropped the field - a null-stripping serialiser, an unset
-variable - silently disabled protection for the whole family instead of failing. v3.0 takes
-`membershipIds`, required with at least one entry.
-
-There is deliberately **no `scope: FAMILY` flag.** It would be meaningful for `services` and
-meaningless for the three per-device sections, producing a body that passes the schema and is then
-rejected at runtime - the thing a schema is supposed to prevent. An explicit list keeps **every
-section valid for every request**, and means a member added between the read and the write is never
-silently swept in.
-
-**Consent became its own operation.** v2.0 carried `requestConsent: true` beside `action: ENABLE` - a
-boolean that changed the verb, and which made the meaningless `{action: DISABLE, requestConsent: true}`
-a valid request. Requesting consent touches no settings, makes no Whalebone call and starts no billing,
-so it is a different operation: `POST /protection/consent`. The write returns `412 SH-41201` to point
-you at it.
-
-**Schema strictness.** Every request object now declares `required` and
-`additionalProperties: false`, every enum field has a description, and the whole-hour schedule
-constraint is a `pattern` rather than prose. Before this, `{"categories":[{}]}` was schema-valid and a
-`membershipID` typo was silently ignored; both are now `400`s the client can see at generation time.
-
-**Breaking change, taken deliberately now.** Layer-3 is not built yet - the build order starts with
-the BEFE store and `GET /protection`. Breaking the write bodies today costs nothing; breaking them in
-integration week costs a release.
-
-## v2.0 - what changed and why
-
-v1.0 had 12 operations. v2.0 has **6**, with every one of the ten documented Whalebone
-flows still covered. Three real problems were fixed, not just an endpoint count:
-
-| # | v1.0 problem | v2.0 fix |
-|---|---|---|
-| 1 | `GET /protection` advertised `include=FILTER\\|APPS\\|SCHEDULE` but the response had **no fields to carry them** - three of four enum values were silently ignored, and the app had to make 4 round-trips for one screen. | `MemberProtection` now carries real `filter`, `apps` and `schedule` sections. The member settings screen is **1 call, not 4**. |
-| 2 | Saving content filter and app blocking were separate POSTs, so filter could save while apps failed - a half-applied screen with no transaction boundary. | One `POST /protection/settings` with a per-section `results[]` and `status: PARTIAL`. |
-| 3 | Whalebone was treated as the system of record, but it stores **no Airtel lifecycle** - so "Since 13 Oct", "Turned on by Vaibhav" and the consent state were unrenderable. | `ServiceState` now carries `enabledAt`, `enabledBy` and `consent`, served from a **BEFE-owned store** (register items B-1, B-2, B-3). |
-
-## What BEFE absorbs (the app never sees any of this)
-
-1. **LAZY PROVISIONING** - Whalebone creates nothing at pack purchase. The first ENABLE runs
-   ensure-subscription (`GET sub` -> 404 -> `POST sub`) then ensure-device (`GET device` -> 404 ->
-   `POST device` with tags). A 404 downstream is a normal state, never an error to the app.
-2. **FULL-REPLACEMENT PUTs** - every Whalebone PUT (device tags, `/filter`, `/applications`,
-   `/scheduled-filter`, `/whitelist`, `/blacklist`) replaces the **whole object**, so anything omitted
-   is silently cleared - including `advertisement`, which is ad blocking. BEFE always does
-   **read-modify-write**, so the app sends only the delta and cannot wipe a sibling setting.
-3. **UCM AUTHORISATION** - Whalebone does no actor authorisation at all. For a member target BEFE
-   verifies in Airtel UCM that the caller may manage that member **before** any Whalebone call.
-4. **ENUM NORMALISATION** - Whalebone uses open-ended kebab-case (`device-safety`, `not-configured`);
-   BEFE exposes UPPER_SNAKE and maps any unrecognised downstream value to `UNKNOWN` rather than failing.
-5. **CATEGORY MAPPING** - the UI's 7 content categories are a BEFE-owned, versioned map onto
-   Whalebone's 20 content types (register item B-4). `catalogueVersion` tells the app when it changed.
-6. **BILLING SEMANTICS** - a Whalebone device is billable from creation, with or without tags.
-   `tags: []` stays billable; only `DELETE /management/devices/{msisdn}` stops it. So
-   "disable all services" and "remove member" are different operations and BEFE keeps them apart.
-
-## Nullability
-
-Swagger 2.0 has no `nullable` keyword. Several fields here are genuinely null in normal responses -
-`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when
-nothing failed, `sourceChannel` until the url-events spec arrives - and typing them `{"type":"string"}`
-means a strictly-validating generated client rejects the very response the API sends.
-
-Every such field carries **`x-nullable: true`**, the extension swagger-codegen, openapi-generator,
-NSwag and swagger-ui all honour, so clients emit a nullable type. The markings are derived from the
-response examples by the generator, not maintained by hand, so an example carrying a null cannot
-silently drift from the schema.
-
-This is the clearest remaining argument for moving to OpenAPI 3.0, where `nullable: true` is native
-rather than an extension - a separate decision with its own toolchain cost.
-
-## When is a feature ACTIVE? (Whalebone's rules, normalised)
-
-`enabled` on a service comes from the device tag. `ACTIVE` on a feature is a different question, and
-this is why a screen can show a service on and a feature not working:
+`enabled` on a service comes from the Whalebone device tag. `ACTIVE` on a feature is a different
+question, which is why a screen can show a service on and a feature not working:
 
 | Feature | ACTIVE requires |
 |---|---|
@@ -216,31 +95,38 @@ this is why a screen can show a service on and a feature not working:
 | `APPLICATION_BLOCKING` | DNS protection running, and at least one app blocked |
 | `AD_BLOCKING` | DNS protection running, and `advertisement` blocked |
 
-`SCAM_LINKS` needs **both layers**: DNS protection blocks known scam and phishing domains, URL
-inspection checks the full link the user opens. If either is off the feature is not active, which is
-worth saying in the UI rather than showing a single ambiguous toggle.
+`SCAM_LINKS` needs **both layers** - DNS protection blocks known scam and phishing domains, URL
+inspection checks the full link opened. If either is off the feature is not active.
 
-Status meanings, straight from Whalebone: `ACTIVE` working · `BLOCKED` enabled but the phone is not
-set up (permissions not granted, accessibility service not running, VPN not allowed) · `NOT_CONFIGURED`
-enabled and the phone is fine, but nothing has been selected to filter · `DISABLED` the whole service
-is off.
+Feature status: `ACTIVE` working · `BLOCKED` enabled but the phone is not set up (permissions not
+granted, accessibility service not running, VPN not allowed) · `NOT_CONFIGURED` enabled and the phone
+is fine, but nothing has been selected to filter · `DISABLED` the whole service is off.
 
-## Envelope
+## Nullability
 
-Every response is `{ data, traceId, status, message, errors, statusCode }`, as Layer-1 and Layer-2.
-`status` is `SUCCESS`, `FAILURE`, or `PARTIAL` when some sections of a multi-section write applied
-and others did not. On failure `data` is null and `errors[]` carries `{code, message, field}`.
+Swagger 2.0 has no `nullable` keyword, and several fields here are genuinely null in normal responses -
+`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when
+nothing failed. Each carries **`x-nullable: true`**, which swagger-codegen, openapi-generator, NSwag
+and swagger-ui honour, so generated clients emit a nullable type rather than rejecting the response
+the API actually sends.
 
-## Open decisions carried in this contract
+## Open decisions
 
-- **P-1 (blocker)** - Whalebone allow/deny lists are **family-level only**; there is no `device_id`
-  on `/whitelist` or `/blacklist`, so per-member website lists cannot be built *or simulated*.
-  `POST /protection/lists` is therefore family-scoped and admin-only, and `ListsSection.appliesTo`
-  states this in the payload so the UI cannot imply otherwise.
-- **P-3** - ad blocking placement. `AD_BLOCKING` is modelled as its own service value, which supports
-  both candidate designs with **no contract change**: as its own toggle, send one service; as a
-  sub-feature of Device Safety, send `["DEVICE_SAFETY","AD_BLOCKING"]` in one call, which the unified
-  multi-service write already handles atomically.
+- **P-1** - Whalebone's allow/deny lists are **family-level only**; there is no `device_id` on
+  `/whitelist` or `/blacklist`, so per-member website lists cannot be built *or simulated*.
+  `POST /protection/lists` is family-scoped and admin-only, and `ListsSection.appliesTo` states this
+  in the payload so a screen cannot imply otherwise.
+- **P-3** - ad blocking placement. `AD_BLOCKING` is its own service value, which supports both
+  candidate designs with no contract change: as its own toggle send one service, as a sub-feature of
+  Device Safety send `["DEVICE_SAFETY","AD_BLOCKING"]` in one call.
+
+---
+
+Design, wiring and change history live beside this spec, not in it:
+`BEFE-Protection-API-Contract-Confluence.md` (request/response detail, error codes, change log) ·
+`BEFE-Protection-HLD-LLD.md` (block diagram, sequence flows, LLD) ·
+`BEFE-Whalebone-Wiring-CrossCheck.md` (every downstream call verified) ·
+`BEFE-POST-Body-Consumability-Review.md` (why the bodies look like this).
 """
 
 spec = {
@@ -410,8 +296,7 @@ P["/protection"]["post"] = {
     "summary": "The single protection write - services, content filter, apps and schedule in one call",
     "operationId": "updateProtection",
     "description": (
-        "Mirrors `GET /protection`: the same four sections go in that come out. Replaces the v2.0 "
-        "`POST /protection/services` and `POST /protection/settings`.\n\n"
+        "Mirrors `GET /protection`: the same four sections go in that come out.\n\n"
         "**One idiom.** Every section is an array of `{subject, desiredState}`. There is no "
         "`ENABLE`/`DISABLE`/`ADD`/`REMOVE` verb - the desired state *is* the request, so nothing can "
         "disagree with the payload, and you can enable one service while disabling another in the "
@@ -426,14 +311,14 @@ P["/protection"]["post"] = {
         "entries have no id, so there is nothing stable to merge on. `[]` clears it. This asymmetry is "
         "in the data, not a design choice, so it is named here rather than hidden.\n\n"
         "**Provisioning is handled.** If the member has no Whalebone device, enabling a service in "
-        "this call creates it first - `provisionedNow` and `billableNow` say what happened. In v2.0 "
-        "this was two calls and the second failed with `404` if the app got the order wrong.\n\n"
+        "this call creates it first - `provisionedNow` and `billableNow` say what happened, so the "
+        "app never has to create a device before it can configure one.\n\n"
         "**Scope is an explicit list.** `membershipIds` is required with at least one entry. Apply "
         "one change to several members by listing them; 'turn everything off for the whole family' is "
         "that list with every member in it. There is deliberately no `scope: FAMILY` flag: it would "
         "be meaningful for `services` and meaningless for the three per-device sections, giving a body "
-        "that passes the schema and then fails at runtime. And in v2.0, *omitting* `membershipId` "
-        "meant the whole family, so a dropped field silently disabled protection for everyone.\n\n"
+        "that passes the schema and then fails at runtime. Nor does an omitted field mean the whole "
+        "family: a dropped `membershipIds` is a `400`, never a family-wide write.\n\n"
         "**Partial application.** Nothing is rolled back - Whalebone has no transaction - so `status` "
         "is `PARTIAL` and every entry in `results[]` names its own section, subject and outcome."),
     "parameters": [P_IDEM, P_TRACE,
@@ -474,11 +359,10 @@ P["/protection/consent"] = {"post": {
         "Sends the consent request to each member's own phone. **No Whalebone call is made** - nothing "
         "is enabled and nothing becomes billable until the member accepts. Whalebone has no concept of "
         "consent, so this is entirely BEFE state.\n\n"
-        "This is a **separate operation, not a flag on the write**, which is the point. In v2.0 it was "
-        "`requestConsent: true` sitting beside `action: ENABLE` - a boolean that changed the verb, and "
-        "which also made the meaningless `{action: DISABLE, requestConsent: true}` a valid request. "
-        "Requesting consent touches no settings, makes no downstream call and starts no billing, so it "
-        "is a different operation and gets its own endpoint.\n\n"
+        "This is a **separate operation, not a flag on the write**, which is the point. Requesting "
+        "consent touches no settings, makes no downstream call and starts no billing - it does none of "
+        "the things `POST /protection` does - so it is a different operation and gets its own "
+        "endpoint rather than a boolean that changes what the write means.\n\n"
         "Call it when `POST /protection` returns **`412 SH-41201`**. A member who has already accepted "
         "is returned as `ACCEPTED` with no request sent, so this is safe to call without checking "
         "first. Requests expire after 7 days; sending again to a `PENDING` member re-sends and resets "
@@ -518,10 +402,10 @@ P["/protection/lists"] = {"post": {
         "**Same idiom as every other write:** `{domain, listed}`. `listed: true` puts a domain on the "
         "list, `false` takes it off, and BEFE merges onto the current list - a raw PUT would drop every "
         "other domain, since Whalebone replaces the whole list.\n\n"
-        "v2.0 also had a `REPLACE` action. It is **removed**, not renamed. On a list shared by the whole "
-        "family, replace is a lost update waiting to happen: the admin reads the list, another change "
-        "lands, and the replace silently deletes it. The delta form is both simpler and safer, and a "
-        "manage-list screen already holds the current list from the read, so it can send the difference."),
+        "**There is no way to replace the whole list.** On a list shared by the whole family, replace is "
+        "a lost update waiting to happen: the admin reads the list, another change lands, and the replace "
+        "silently deletes it. The delta form is both simpler and safer, and a manage-list screen already "
+        "holds the current list from the read, so it can send the difference."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
                     "schema": {"$ref": "#/definitions/ListsWriteRequest"}}],
@@ -798,8 +682,8 @@ D["CategoryToggle"] = strict("CategoryToggle",
     ["category", "blocked"])
 
 D["AppToggle"] = strict("AppToggle",
-    "Desired state of one app. Replaces v2.0's `block[]` / `unblock[]` pair, where the same id in "
-    "both arrays was undefined - here that state cannot be expressed.",
+    "Desired state of one app. One entry carries both the app and what should happen to it, so an app "
+    "cannot be asked to be blocked and unblocked in the same body.",
     {"appId": s("string", "App id from the catalogue returned by `GET /protection?include=APPS`.",
                 example="tiktok"),
      "blocked": s("boolean", "true blocks it.")},
@@ -905,8 +789,8 @@ D["DomainToggle"] = strict("DomainToggle",
 
 D["ListsWriteRequest"] = strict("ListsWriteRequest",
     "Family allow / deny list changes. Always family-scoped - the path says so, and Whalebone has no "
-    "per-device list - so there is no `target`. Merged onto the current lists; v2.0's `REPLACE` is "
-    "removed because replace on a family-shared list is a lost update waiting to happen.",
+    "per-device list - so there is no `target`. Merged onto the current lists; there is no replace "
+    "form, because replace on a family-shared list is a lost update waiting to happen.",
     {"allow": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
                "description": "Always-allowed domains."},
      "deny": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
