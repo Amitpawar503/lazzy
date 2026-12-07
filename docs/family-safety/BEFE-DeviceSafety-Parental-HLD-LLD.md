@@ -7,7 +7,7 @@ Diagrams on this page are Mermaid. Paste each block into a Mermaid Diagram macro
 | | |
 |---|---|
 | **Scope** | BEFE Layer-3 — Device Safety, Parental Control, Ad Blocking |
-| **Swagger** | Family Safety — BEFE Layer-3, v1.0 (`befe-layer3-swagger.json`) |
+| **Swagger** | Family Safety — BEFE Layer-3, v1.0 — *file retired; see `befe-swagger.json` v2.0* |
 | **Contract page** | BEFE Device Safety & Parental Control API Contract |
 | **Owner** | Amit Pawar, Channel BE / Family Safety Orchestrator |
 | **Page version** | 1.0 · **Last updated** 4 Dec 2026 |

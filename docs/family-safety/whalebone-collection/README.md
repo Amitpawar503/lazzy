@@ -23,7 +23,7 @@ makes that call, so the mapping is readable from either side. The six operations
 | `POST /protection/pairing` | 11.1, 11.2 |
 | *(not Layer-3)* | 9.1 member removal — the only call that stops billing · 10.1 pack cancellation |
 
-Contract: `../befe-layer3-swagger.json` (v2.0) · `../BEFE-Protection-API-Contract-Confluence.md`
+Contract: `../befe-swagger.json` (v2.0) · `../BEFE-Protection-API-Contract-Confluence.md`
 Design: `../BEFE-Protection-HLD-LLD.md`
 
 ## Setup

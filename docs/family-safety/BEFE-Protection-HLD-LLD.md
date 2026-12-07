@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Scope** | BEFE Layer-3 — the app-facing APIs for Device Safety, Parental Control and Ad Blocking, and their wiring to Whalebone |
-| **Swagger** | `befe-layer3-swagger.json` — **v2.0**, 6 operations |
+| **Swagger** | `befe-swagger.json` — **v2.0**, 6 operations |
 | **Downstream** | Whalebone Device Management `https://retail.apac-01.whalebone.io/3` · Whalebone Events/Content `https://api.apac-01.whalebone.io/whalebone/2` · Airtel UCM |
 | **Postman** | `whalebone-collection/` — 31 requests, every one annotated with the BEFE operation that makes it |
 | **Supersedes** | `BEFE-DeviceSafety-Parental-API-Contract-Confluence.md` and `BEFE-DeviceSafety-Parental-HLD-LLD.md` (Layer-3 v1.0) |

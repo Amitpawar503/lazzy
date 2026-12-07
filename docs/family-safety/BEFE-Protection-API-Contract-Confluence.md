@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Swagger** | `befe-layer3-swagger.json` — **v2.0** · `https://befe.airtel.in/befe/fsc/v1` |
+| **Swagger** | `befe-swagger.json` — **v2.0** · `https://guardian.airtel.com/befe/fsc/v1` |
 | **Operations** | 6 (was 12 in v1.0) |
 | **Downstream** | Whalebone Device Management `/3` · Whalebone Events/Content `/2` · Airtel UCM |
 | **Design** | `BEFE-Protection-HLD-LLD.md` — block diagram, 9 sequence/state diagrams, LLD |
