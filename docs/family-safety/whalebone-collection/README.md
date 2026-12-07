@@ -16,14 +16,15 @@ makes that call, so the mapping is readable from either side. The six operations
 | BEFE operation | Whalebone requests it drives |
 |---|---|
 | `GET /protection` | 5.1 *(or)* 5.2–5.5 · 8.1–8.2 for `include=LISTS` |
-| `POST /protection/services` | 1.1, 1.2, 2.1, 2.2, 3.1, 3.2 (ENABLE) · 4.1, 4.2 (DISABLE) |
-| `POST /protection/settings` | 6.7+6.8 (filter) · 6.9+6.10 (apps) · 7.1+7.2 (schedule) |
+| `POST /protection` `services` | 1.1, 1.2, 2.1, 2.2, 3.1, 3.2 (enabled true) · 4.1, 4.2 (enabled false) |
+| `POST /protection` `filter` / `apps` / `schedule` | 6.7+6.8 · 6.9+6.10 · 7.1+7.2 |
 | `POST /protection/lists` | 8.1–8.4 |
 | `GET /protection/activity` | 6.1, 6.4, 6.11, 6.11b |
+| `POST /protection/consent` | *(no Whalebone call — BEFE state only)* |
 | `POST /protection/pairing` | 11.1, 11.2 |
 | *(not Layer-3)* | 9.1 member removal — the only call that stops billing · 10.1 pack cancellation |
 
-Contract: `../befe-swagger.json` (v2.0) · `../BEFE-Protection-API-Contract-Confluence.md`
+Contract: `../befe-swagger.json` (v3.0) · `../BEFE-Protection-API-Contract-Confluence.md`
 Design: `../BEFE-Protection-HLD-LLD.md`
 
 ## Setup

@@ -30,7 +30,11 @@
 </tr>
 <tr>
 <td><strong>Swagger</strong></td>
-<td><code>befe-swagger.json</code> — <strong>v2.0</strong>, 6 operations</td>
+<td><code>befe-swagger.json</code> — <strong>v3.0</strong>, 6 operations</td>
+</tr>
+<tr>
+<td><strong>Body review</strong></td>
+<td><code>BEFE-POST-Body-Consumability-Review.md</code> — 10 findings, 7 fixed in v3.0</td>
 </tr>
 <tr>
 <td><strong>Downstream</strong></td>
@@ -73,7 +77,7 @@
 <td><strong>2</strong></td>
 <td>Filter, apps and schedule were three separate POSTs.</td>
 <td>The settings screen saves them together. Filter could apply while apps failed — a half-saved screen with no transaction boundary and nothing to report it.</td>
-<td>One <code>POST /protection/settings</code> with a per-section <code>results[]</code> and <code>status: PARTIAL</code>.</td>
+<td>One write with a per-subject <code>results[]</code> and <code>status: PARTIAL</code> — <code>POST /protection</code> as of v3.0.</td>
 </tr>
 <tr>
 <td><strong>3</strong></td>
@@ -96,11 +100,11 @@ flowchart TB
     CTRL[&quot;ProtectionController&lt;br/&gt;6 operations&quot;]
     subgraph HANDLERS[&quot;Handlers&quot;]
         H1[&quot;ReadHandler&lt;br/&gt;GET /protection&quot;]
-        H2[&quot;ServicesHandler&lt;br/&gt;POST /protection/services&quot;]
-        H3[&quot;SettingsHandler&lt;br/&gt;POST /protection/settings&quot;]
-        H4[&quot;ListsHandler&lt;br/&gt;POST /protection/lists&quot;]
-        H5[&quot;ActivityHandler&lt;br/&gt;GET /protection/activity&quot;]
-        H6[&quot;PairingHandler&lt;br/&gt;POST /protection/pairing&quot;]
+        H2[&quot;WriteHandler&lt;br/&gt;POST /protection&quot;]
+        H2b[&quot;ConsentHandler&lt;br/&gt;POST /protection/consent&quot;]
+        H3[&quot;ListsHandler&lt;br/&gt;POST /protection/lists&quot;]
+        H4[&quot;ActivityHandler&lt;br/&gt;GET /protection/activity&quot;]
+        H5[&quot;PairingHandler&lt;br/&gt;POST /protection/pairing&quot;]
     end
     subgraph CORE[&quot;Core services&quot;]
         RMW[&quot;Read-Modify-Write engine&lt;br/&gt;the full-replacement guard&quot;]
@@ -202,7 +206,7 @@ sequenceDiagram
     participant ST as BEFE store
     participant WB as Whalebone DM
     participant MEM as Member's phone
-<pre><code>APP-&gt;&gt;BEFE: POST /protection/services&lt;br/&gt;{membershipId, services:[DEVICE_SAFETY, AD_BLOCKING], action:ENABLE}
+<pre><code>APP-&gt;&gt;BEFE: POST /protection&lt;br/&gt;{membershipIds:[MEM-0002],&lt;br/&gt; services:[{DEVICE_SAFETY, enabled:true},&lt;br/&gt; {AD_BLOCKING, enabled:true}]}
 BEFE-&gt;&gt;UCM: may caller manage this member?
 alt not allowed
     UCM--&gt;&gt;BEFE: no
@@ -238,7 +242,7 @@ end
 </div>
 <p>Three things this flow settles.</p>
 <p><strong>Billing is a side effect of a toggle.</strong> The device becomes billable at step 16, not at pack purchase and not at some later confirmation. <code>billableNow</code> is in the response so the app can say so, and so that nobody later has to reverse-engineer when charging began.</p>
-<p><strong>Consent gates Whalebone, not the other way round.</strong> When consent is pending BEFE makes <strong>no</strong> Whalebone call at all and returns <code>PENDING_CONSENT</code>. Whalebone has no concept of consent, so if BEFE enabled first and asked after, protection would already be live on a member's phone before they agreed.</p>
+<p><strong>Consent gates Whalebone, not the other way round.</strong> The write returns <code>412 SH-41201</code> and makes <strong>no</strong> Whalebone call; the app then calls <code>POST /protection/consent</code>, which sends the push and still touches no downstream state. Whalebone has no concept of consent, so if BEFE enabled first and asked after, protection would already be live on a member's phone before they agreed. Consent is its own operation rather than a flag on the write precisely because it changes nothing and bills nothing.</p>
 <p><strong>Two services, one write.</strong> <code>[DEVICE_SAFETY, AD_BLOCKING]</code> is one read-modify-write on the tag array. This is what makes open decision <strong>P-3</strong> — whether Ad Blocking is its own toggle or part of Device Safety — a UI choice with <strong>no contract change</strong>.</p>
 <hr>
 <h2>5. Sequence — member settings screen: one read, then one write</h2>
@@ -264,7 +268,7 @@ end
 
 rect rgb(255,243,224)
 Note over APP,WB: WRITE — delta only, read-modify-write per section
-APP-&gt;&gt;BEFE: POST /protection/settings&lt;br/&gt;{filter:{categories:[{SOCIAL_MEDIA, blocked:true}]},&lt;br/&gt; apps:{block:[tiktok], unblock:[instagram]}}
+APP-&gt;&gt;BEFE: POST /protection&lt;br/&gt;{membershipIds, filter:{categories:[{SOCIAL_MEDIA, blocked:true}]},&lt;br/&gt; apps:[{tiktok, blocked:true}, {instagram, blocked:false}]}
 par filter
     BEFE-&gt;&gt;WB: GET .../filter
     WB--&gt;&gt;BEFE: complete current object
@@ -291,7 +295,7 @@ sequenceDiagram
     participant BEFE as BEFE Layer-3
     participant ST as BEFE store
     participant WB as Whalebone DM
-<pre><code>APP-&gt;&gt;BEFE: POST /protection/services&lt;br/&gt;{membershipId, services:[PARENTAL_CONTROL], action:DISABLE}
+<pre><code>APP-&gt;&gt;BEFE: POST /protection&lt;br/&gt;{membershipIds, services:[{PARENTAL_CONTROL, enabled:false}]}
 BEFE-&gt;&gt;WB: GET /management/devices/{msisdn}
 WB--&gt;&gt;BEFE: tags:[device-safety, parental-control], name, friendly_name
 BEFE-&gt;&gt;BEFE: remove parental-control&lt;br/&gt;KEEP name + friendly_name
@@ -660,8 +664,7 @@ class L danger
 <h2>13. Build order</h2>
 <ol>
 <li><strong>BEFE store + <code>GET /protection</code></strong> — unblocks the view page and the member screen; everything else reads through it.</li>
-<li><strong><code>POST /protection/services</code></strong> with provisioning and consent — the first write, and the one that starts billing.</li>
-<li><strong><code>POST /protection/settings</code></strong> with the read-modify-write engine — the highest-risk component, built once and used by every write.</li>
+<li><strong><code>POST /protection</code></strong> + <strong><code>POST /protection/consent</code></strong> — one write handler built in two steps: first <code>services</code> with provisioning (the write that starts billing) alongside the consent endpoint that gates it, then <code>filter</code>/<code>apps</code>/<code>schedule</code> on the read-modify-write engine (the highest-risk component, used by every section).</li>
 <li><strong><code>GET /protection/activity</code></strong> — threats and scam links now, content and ads behind the <code>501</code> until Whalebone releases them.</li>
 <li><strong><code>POST /protection/pairing</code></strong> — needed before on-device features report anything but <code>APP_NOT_PAIRED</code>.</li>
 <li><strong><code>POST /protection/lists</code></strong> — last, because P-1 may move the screen it serves.</li>
@@ -676,6 +679,11 @@ class L danger
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>3.0</td>
+<td>2026-12-07</td>
+<td>Write bodies rewritten to one idiom (array of <code>{subject, desiredState}</code>); the two protection writes merged into <code>POST /protection</code>, mirroring the read; <code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> verbs removed; scope is an explicit <code>membershipIds</code> list rather than a <code>scope</code> enum, so no write has a field combination that passes the schema and then fails; consent split out into <code>POST /protection/consent</code>; <code>REPLACE</code> removed from the lists; every request object made strict. Still 6 operations. Implements 7 of the 10 findings in <code>BEFE-POST-Body-Consumability-Review.md</code>.</td>
+</tr>
 <tr>
 <td>2.0</td>
 <td>2026-12-07</td>

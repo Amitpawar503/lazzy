@@ -26,11 +26,11 @@
 <tbody>
 <tr>
 <td><strong>Swagger</strong></td>
-<td><code>befe-swagger.json</code> — <strong>v2.0</strong> · <code>https://guardian.airtel.com/befe/fsc/v1</code></td>
+<td><code>befe-swagger.json</code> — <strong>v3.0</strong> · <code>https://guardian.airtel.com/befe/fsc/v1</code></td>
 </tr>
 <tr>
 <td><strong>Operations</strong></td>
-<td>6 (was 12 in v1.0)</td>
+<td>6 (12 in v1.0, 6 in v2.0)</td>
 </tr>
 <tr>
 <td><strong>Downstream</strong></td>
@@ -39,6 +39,10 @@
 <tr>
 <td><strong>Design</strong></td>
 <td><code>BEFE-Protection-HLD-LLD.md</code> — block diagram, 9 sequence/state diagrams, LLD</td>
+</tr>
+<tr>
+<td><strong>Body review</strong></td>
+<td><code>BEFE-POST-Body-Consumability-Review.md</code> — 10 findings, 7 fixed here</td>
 </tr>
 <tr>
 <td><strong>Downstream collection</strong></td>
@@ -70,21 +74,21 @@
 </tr>
 <tr>
 <td>2</td>
-<td><code>POST /protection/services</code></td>
-<td>Turn services ON/OFF, one member or the whole family</td>
-<td>unchanged</td>
+<td><code>POST /protection</code></td>
+<td>The single protection write — services, filter, apps, schedule</td>
+<td><code>POST /protection/services</code> + <code>POST /protection/settings</code> — <strong>2 → 1</strong> (v3.0)</td>
 </tr>
 <tr>
 <td>3</td>
-<td><code>POST /protection/settings</code></td>
-<td>Save content filter + apps + schedule, delta only</td>
-<td><code>/filter</code>, <code>/apps</code>, <code>/schedule</code> POSTs — <strong>3 → 1</strong></td>
+<td><code>POST /protection/consent</code></td>
+<td>Ask members to consent to a service being turned on</td>
+<td>split out of <code>requestConsent</code> (v3.0)</td>
 </tr>
 <tr>
 <td>4</td>
 <td><code>POST /protection/lists</code></td>
 <td>Family allow / deny list (admin only)</td>
-<td>unchanged</td>
+<td>body re-shaped in v3.0; <code>REPLACE</code> removed</td>
 </tr>
 <tr>
 <td>5</td>
@@ -100,7 +104,9 @@
 </tr>
 </tbody>
 </table>
-<p>Whole BEFE surface: Layer-1 <strong>3</strong> + Layer-2 <strong>4</strong> + Layer-3 <strong>6</strong> = <strong>13</strong> operations (was 19).</p>
+<p>Whole BEFE surface: Layer-1 <strong>3</strong> + Layer-2 <strong>4</strong> + Protection <strong>6</strong> = <strong>13</strong> operations.</p>
+<p>Every write body uses <strong>one idiom</strong> — an array of <code>{subject, desiredState}</code>. There are no
+<code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> verbs: the desired state <em>is</em> the request.</p>
 <h2>2. Envelope</h2>
 <p>Every response:</p>
 <pre><code class="language-json">{ &quot;data&quot;: { }, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
@@ -250,12 +256,19 @@ GET /protection?include=LISTS                                    → family webs
 </code></pre>
 <p><code>contentTypes</code> is returned deliberately: the 7-category → 20-type map is a BEFE decision, and putting it in the payload makes it auditable from a response rather than only from config. <code>name</code> and <code>iconUrl</code> come from the BEFE catalogue — Whalebone's <code>/applications</code> response fields are undocumented and may return ids only.</p>
 <hr>
-<h2>4. <code>POST /protection/services</code></h2>
+<h2>4. <code>POST /protection</code> — the single write</h2>
+<p>Mirrors the read: the same four sections go in that come out. Omitted sections are untouched.</p>
 <h3>Request</h3>
-<pre><code class="language-json">{ &quot;membershipId&quot;: &quot;MEM-0002&quot;,
-  &quot;services&quot;: [&quot;DEVICE_SAFETY&quot;, &quot;AD_BLOCKING&quot;],
-  &quot;action&quot;: &quot;ENABLE&quot;,
-  &quot;requestConsent&quot;: false }
+<pre><code class="language-json">{ &quot;membershipIds&quot;: [&quot;MEM-0002&quot;],
+  &quot;services&quot;: [ { &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;enabled&quot;: true },
+                { &quot;service&quot;: &quot;AD_BLOCKING&quot;,   &quot;enabled&quot;: true } ],
+  &quot;filter&quot;:   { &quot;threats&quot;:    [ { &quot;threatType&quot;: &quot;PHISHING&quot;,     &quot;blocked&quot;: true } ],
+                &quot;categories&quot;: [ { &quot;category&quot;:   &quot;SOCIAL_MEDIA&quot;, &quot;blocked&quot;: true } ] },
+  &quot;apps&quot;:     [ { &quot;appId&quot;: &quot;tiktok&quot;,    &quot;blocked&quot;: true  },
+                { &quot;appId&quot;: &quot;instagram&quot;, &quot;blocked&quot;: false } ],
+  &quot;schedule&quot;: [ { &quot;category&quot;: &quot;GAMES_AND_STREAMING&quot;,
+                  &quot;days&quot;: [&quot;MON&quot;,&quot;TUE&quot;,&quot;WED&quot;,&quot;THU&quot;,&quot;FRI&quot;],
+                  &quot;startTime&quot;: &quot;20:00&quot;, &quot;endTime&quot;: &quot;23:00&quot; } ] }
 </code></pre>
 <table>
 <thead>
@@ -267,78 +280,98 @@ GET /protection?include=LISTS                                    → family webs
 </thead>
 <tbody>
 <tr>
-<td><code>membershipId</code></td>
-<td>—</td>
-<td>Omit to apply to <strong>every</strong> member — the &quot;disable all&quot; sheet</td>
+<td><code>membershipIds</code></td>
+<td>✓</td>
+<td>Which members this applies to, minimum one. Several members get the same change. &quot;Turn everything off for the whole family&quot; is this list with every member in it — which the app already holds from the read. Caller must be allowed to manage each</td>
 </tr>
 <tr>
 <td><code>services</code></td>
-<td>✓</td>
-<td>One or more. Applied as <strong>one</strong> read-modify-write on the tag array, so they cannot drift apart</td>
-</tr>
-<tr>
-<td><code>action</code></td>
-<td>✓</td>
-<td><code>ENABLE</code> | <code>DISABLE</code></td>
-</tr>
-<tr>
-<td><code>requestConsent</code></td>
 <td>—</td>
-<td>ENABLE only. <code>true</code> sends the consent push and returns <code>PENDING_CONSENT</code> <strong>without touching Whalebone</strong></td>
+<td>One read-modify-write on the tag array, so two services cannot drift. <strong>Mixing <code>true</code> and <code>false</code> in one call is allowed and atomic</strong></td>
+</tr>
+<tr>
+<td><code>filter.threats</code> / <code>.categories</code></td>
+<td>—</td>
+<td>Merged. Send only what changes</td>
+</tr>
+<tr>
+<td><code>apps</code></td>
+<td>—</td>
+<td>Merged onto the current blocked set</td>
+</tr>
+<tr>
+<td><code>schedule</code></td>
+<td>—</td>
+<td><strong>Replaces the whole schedule</strong> — see the note below. <code>[]</code> clears it</td>
 </tr>
 </tbody>
 </table>
-<h3>Response</h3>
-<pre><code class="language-json">{ &quot;data&quot;: { &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;results&quot;: [
-    { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;action&quot;: &quot;ENABLE&quot;,
-      &quot;status&quot;: &quot;APPLIED&quot;, &quot;provisionedNow&quot;: true, &quot;billableNow&quot;: true,
-      &quot;enabledAt&quot;: &quot;2026-12-07T11:10:00+05:30&quot;, &quot;consentStatus&quot;: &quot;ACCEPTED&quot;,
-      &quot;message&quot;: &quot;Device created at Whalebone and tagged device-safety&quot;, &quot;errorCode&quot;: null },
-    { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;service&quot;: &quot;AD_BLOCKING&quot;, &quot;action&quot;: &quot;ENABLE&quot;,
-      &quot;status&quot;: &quot;APPLIED&quot;, &quot;provisionedNow&quot;: false, &quot;billableNow&quot;: true,
-      &quot;enabledAt&quot;: &quot;2026-12-07T11:10:00+05:30&quot;, &quot;consentStatus&quot;: &quot;ACCEPTED&quot;,
-      &quot;message&quot;: &quot;Tag ad-blocking added&quot;, &quot;errorCode&quot;: null } ] },
-  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Services updated&quot;, &quot;statusCode&quot;: 200, &quot;errors&quot;: null,
-  &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
-</code></pre>
-<p><strong>Three behaviours the app must handle</strong></p>
-<ul>
-<li><code>provisionedNow: true</code> means <strong>this call created the device and billing started.</strong> Not at pack purchase, not later.</li>
-<li><code>billableNow</code> stays <code>true</code> after <code>DISABLE</code>. By design — <code>tags: []</code> is still billable. Removing the member is a Layer-1 operation, deliberately not reachable from a protection toggle.</li>
-<li>Disabling <code>PARENTAL_CONTROL</code> returns <code>message: &quot;schedule cleared downstream&quot;</code>. Whalebone <strong>deletes</strong> the schedule and does not restore it on re-enable, so warn before the toggle rather than after.</li>
-</ul>
-<p><code>status: PARTIAL</code> is possible on multi-service and family-wide calls. Nothing is rolled back — Whalebone has no transaction — so read <code>results[]</code> per entry.</p>
-<hr>
-<h2>5. <code>POST /protection/settings</code></h2>
-<h3>Request — send the delta, never the state</h3>
-<pre><code class="language-json">{ &quot;membershipId&quot;: &quot;MEM-0002&quot;,
-  &quot;filter&quot;: { &quot;categories&quot;: [ { &quot;category&quot;: &quot;SOCIAL_MEDIA&quot;, &quot;blocked&quot;: true } ] },
-  &quot;apps&quot;:   { &quot;block&quot;: [&quot;tiktok&quot;], &quot;unblock&quot;: [&quot;instagram&quot;] },
-  &quot;schedule&quot;: { &quot;entries&quot;: [ { &quot;category&quot;: &quot;GAMES_AND_STREAMING&quot;,
-                               &quot;days&quot;: [&quot;MON&quot;,&quot;TUE&quot;,&quot;WED&quot;,&quot;THU&quot;,&quot;FRI&quot;],
-                               &quot;startTime&quot;: &quot;20:00&quot;, &quot;endTime&quot;: &quot;23:00&quot; } ] } }
-</code></pre>
-<p>Omitted sections are untouched. All three sections require <code>membershipId</code> — they are per-device downstream.</p>
+<p>Unknown fields are rejected (<code>additionalProperties: false</code>), so a <code>membershipID</code> typo is a <code>400</code> rather than a silent no-op.</p>
 <blockquote>
-<p><strong>Why delta and not state.</strong> Every Whalebone PUT behind this endpoint is a <strong>full replacement</strong>. A pass-through of the two-entry <code>contents</code> array above would make Whalebone treat the other eighteen content types as <em>not blocked</em> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <strong>is</strong> ad blocking. One toggle would disable three services. BEFE pre-reads, merges and writes the complete object, so this is unreachable from the app.</p>
+<p><strong>There is deliberately no <code>scope: FAMILY</code> flag.</strong> It would be meaningful for <code>services</code> and meaningless for the three per-device sections, giving a body that passes the schema and is then rejected at runtime — the thing a schema should prevent. An explicit list keeps <strong>every section valid for every request</strong>, and means a member added between the read and the write is never silently swept in.</p>
+</blockquote>
+<blockquote>
+<p><strong>Send the delta, never the state.</strong> Every Whalebone PUT behind this endpoint is a <strong>full replacement</strong>. A pass-through of the two-entry <code>categories</code> array above would make Whalebone treat the other eighteen content types as <em>not blocked</em> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <strong>is</strong> ad blocking. One toggle would disable three services. BEFE pre-reads, merges and writes the complete object, so this is unreachable from the app.</p>
+</blockquote>
+<blockquote>
+<p><strong><code>schedule</code> is the one section that replaces rather than merges.</strong> Whalebone schedule entries carry no id, so there is nothing stable to merge on. This asymmetry is in the downstream data model, not a design choice.</p>
 </blockquote>
 <h3>Response</h3>
-<pre><code class="language-json">{ &quot;data&quot;: { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;catalogueVersion&quot;: &quot;2026-11-28&quot;, &quot;results&quot;: [
-    { &quot;section&quot;: &quot;FILTER&quot;,   &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;3 categories changed&quot;, &quot;errorCode&quot;: null },
-    { &quot;section&quot;: &quot;APPS&quot;,     &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;tiktok blocked, instagram unblocked&quot;, &quot;errorCode&quot;: null },
-    { &quot;section&quot;: &quot;SCHEDULE&quot;, &quot;status&quot;: &quot;FAILED&quot;,
-      &quot;message&quot;: &quot;Whalebone rejected the schedule: start/end must be whole hours&quot;,
-      &quot;errorCode&quot;: &quot;SH-50303&quot; } ] },
-  &quot;status&quot;: &quot;PARTIAL&quot;, &quot;message&quot;: &quot;2 of 3 sections applied&quot;, &quot;statusCode&quot;: 200,
+<pre><code class="language-json">{ &quot;data&quot;: {
+    &quot;catalogueVersion&quot;: &quot;2026-11-28&quot;,
+    &quot;members&quot;: [
+      { &quot;membershipId&quot;: &quot;MEM-0002&quot;, &quot;provisionedNow&quot;: true, &quot;billableNow&quot;: true,
+        &quot;results&quot;: [
+          { &quot;section&quot;: &quot;SERVICES&quot;, &quot;subject&quot;: &quot;DEVICE_SAFETY&quot;, &quot;status&quot;: &quot;APPLIED&quot;,
+            &quot;message&quot;: &quot;Device created at Whalebone and tagged device-safety&quot;, &quot;errorCode&quot;: null },
+          { &quot;section&quot;: &quot;SERVICES&quot;, &quot;subject&quot;: &quot;AD_BLOCKING&quot;, &quot;status&quot;: &quot;APPLIED&quot;,
+            &quot;message&quot;: &quot;Tag ad-blocking added&quot;, &quot;errorCode&quot;: null },
+          { &quot;section&quot;: &quot;APPS&quot;, &quot;subject&quot;: &quot;tiktok&quot;, &quot;status&quot;: &quot;APPLIED&quot;,
+            &quot;message&quot;: &quot;blocked&quot;, &quot;errorCode&quot;: null },
+          { &quot;section&quot;: &quot;SCHEDULE&quot;, &quot;subject&quot;: &quot;GAMES_AND_STREAMING&quot;, &quot;status&quot;: &quot;FAILED&quot;,
+            &quot;message&quot;: &quot;Whalebone rejected the schedule: start/end must be whole hours&quot;,
+            &quot;errorCode&quot;: &quot;SH-50303&quot; } ] } ] },
+  &quot;status&quot;: &quot;PARTIAL&quot;, &quot;message&quot;: &quot;4 of 5 changes applied&quot;, &quot;statusCode&quot;: 200,
   &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
 </code></pre>
-<p>Validation BEFE does <strong>before</strong> any downstream write, so these come back as <code>400</code> not <code>502</code>: whole-hour times only; known categories only; a schedule only on a category that is actually blocked in <code>filter</code>.</p>
+<p><code>members[]</code> mirrors the read's <code>members[]</code>, so write outcomes line up with status. Each <code>results[]</code> entry names its own <code>section</code> <strong>and</strong> <code>subject</code> — the same value you sent — so outcomes match back without positional guessing.</p>
+<p><strong>Three behaviours the app must handle</strong></p>
+<ul>
+<li><code>provisionedNow: true</code> means <strong>this call created the device and billing started.</strong> Enabling a service on a member with no Whalebone device provisions it first, in the same call. In v2.0 this was two calls and the second failed with <code>404</code> if the app got the order wrong.</li>
+<li><code>billableNow</code> stays <code>true</code> after turning everything off. By design — <code>tags: []</code> is still billable. Removing the member is a Layer-1 operation, deliberately not reachable from a protection toggle.</li>
+<li>Turning <code>PARENTAL_CONTROL</code> off returns <code>message: &quot;schedule cleared downstream&quot;</code>. Whalebone <strong>deletes</strong> the schedule and does not restore it on re-enable, so warn before the toggle rather than after.</li>
+</ul>
+<p><code>status: PARTIAL</code> is normal. Nothing is rolled back — Whalebone has no transaction — so read <code>results[]</code> per entry.</p>
+<h3>Validation done before any downstream write</h3>
+<p>So these come back as <code>400</code>, not <code>502</code>: whole-hour times (enforced by <code>pattern</code> in the schema, so a generated client catches it first); known subjects only; a schedule only on a category that is actually blocked in <code>filter</code>.</p>
+<hr>
+<h2>5. <code>POST /protection/consent</code></h2>
+<pre><code class="language-json">// request
+{ &quot;membershipIds&quot;: [&quot;MEM-0003&quot;], &quot;services&quot;: [&quot;DEVICE_SAFETY&quot;] }
+
+// response
+{ &quot;data&quot;: { &quot;results&quot;: [
+    { &quot;membershipId&quot;: &quot;MEM-0003&quot;, &quot;service&quot;: &quot;DEVICE_SAFETY&quot;, &quot;consentStatus&quot;: &quot;PENDING&quot;,
+      &quot;requestedAt&quot;: &quot;2026-12-07T11:20:00+05:30&quot;, &quot;expiresAt&quot;: &quot;2026-12-14T11:20:00+05:30&quot;,
+      &quot;message&quot;: &quot;Request sent to the member's phone&quot;, &quot;errorCode&quot;: null } ] },
+  &quot;status&quot;: &quot;SUCCESS&quot;, &quot;message&quot;: &quot;Consent requests sent&quot;, &quot;statusCode&quot;: 200,
+  &quot;errors&quot;: null, &quot;traceId&quot;: &quot;a1f2c3d4-5e6f&quot; }
+</code></pre>
+<p>Sends the request to each member's own phone. <strong>No Whalebone call is made</strong> — nothing is enabled and nothing becomes billable until the member accepts. Whalebone has no concept of consent, so this is entirely BEFE state.</p>
+<p>Call it when <code>POST /protection</code> returns <strong><code>412 SH-41201</code></strong>. A member who has already accepted comes back <code>ACCEPTED</code> with no request sent, so it is safe to call without checking first. Requests expire after 7 days; sending again to a <code>PENDING</code> member re-sends and resets the clock. The admin's own device returns <code>NOT_REQUIRED</code>.</p>
+<blockquote>
+<p><strong>Why its own endpoint.</strong> In v2.0 this was <code>requestConsent: true</code> sitting beside <code>action: ENABLE</code> — a boolean that changed the verb, and which also made the meaningless <code>{action: &quot;DISABLE&quot;, requestConsent: true}</code> a valid request. Requesting consent touches no settings, makes no downstream call and starts no billing. It is a different operation, so it has a different endpoint.</p>
+</blockquote>
 <hr>
 <h2>6. <code>POST /protection/lists</code> — family-scoped, admin only</h2>
 <h3>Request</h3>
-<pre><code class="language-json">{ &quot;action&quot;: &quot;ADD&quot;, &quot;list&quot;: &quot;DENY&quot;, &quot;domains&quot;: [&quot;teenpatti-gold.co&quot;] }
+<pre><code class="language-json">{ &quot;deny&quot;:  [ { &quot;domain&quot;: &quot;teenpatti-gold.co&quot;, &quot;listed&quot;: true  } ],
+  &quot;allow&quot;: [ { &quot;domain&quot;: &quot;oldsite.example&quot;,   &quot;listed&quot;: false } ] }
 </code></pre>
-<p><code>ADD</code> / <code>REMOVE</code> are deltas merged by BEFE. <code>REPLACE</code> sets the list outright, for a manage-list screen that holds the whole list.</p>
+<p>Same idiom as every other write: <code>{domain, listed}</code>. <code>listed: true</code> puts a domain on the list, <code>false</code> takes it off; BEFE merges onto the current list. No <code>target</code> — the path already says family, and Whalebone has no per-device list.</p>
+<blockquote>
+<p>v2.0's <code>REPLACE</code> action is <strong>removed, not renamed.</strong> On a list shared by the whole family, replace is a lost update waiting to happen: the admin reads the list, another change lands, and the replace silently deletes it. A manage-list screen already holds the current list from the read, so it can send the difference.</p>
+</blockquote>
 <h3>Response</h3>
 <pre><code class="language-json">{ &quot;data&quot;: {
     &quot;scope&quot;: &quot;FAMILY&quot;,
@@ -468,7 +501,7 @@ GET /protection?include=LISTS                                    → family webs
 <tr>
 <td>400</td>
 <td><code>SH-40002</code></td>
-<td><code>include=FILTER|APPS|SCHEDULE</code> without <code>membershipId</code></td>
+<td><code>include=FILTER|APPS|SCHEDULE</code> without <code>membershipId</code> (read only — no write has a conditionally-valid field)</td>
 </tr>
 <tr>
 <td>401</td>
@@ -508,7 +541,7 @@ GET /protection?include=LISTS                                    → family webs
 <tr>
 <td>412</td>
 <td><code>SH-41201</code></td>
-<td>Consent not accepted — the member must accept on their own phone</td>
+<td>Consent not accepted — call <code>POST /protection/consent</code>, then retry once the member accepts</td>
 </tr>
 <tr>
 <td>429</td>
@@ -565,27 +598,27 @@ GET /protection?include=LISTS                                    → family webs
 <td>8.1, 8.2</td>
 </tr>
 <tr>
-<td><code>POST /protection/services</code> ENABLE</td>
+<td><code>POST /protection</code> <code>services</code> (enable)</td>
 <td><code>GET</code>+<code>POST /subscriptions</code> → <code>GET</code>+<code>POST</code>/<code>PUT /devices</code></td>
 <td>1.1, 1.2, 2.1, 2.2, 3.1, 3.2</td>
 </tr>
 <tr>
-<td><code>POST /protection/services</code> DISABLE</td>
+<td><code>POST /protection</code> <code>services</code> (disable)</td>
 <td><code>GET /devices/{id}</code> → <code>PUT /devices/{id}</code></td>
 <td>4.1, 4.2</td>
 </tr>
 <tr>
-<td><code>POST /protection/settings</code> filter</td>
+<td><code>POST /protection</code> <code>filter</code></td>
 <td><code>GET .../filter</code> → <code>PUT .../filter</code></td>
 <td>6.7, 6.8</td>
 </tr>
 <tr>
-<td><code>POST /protection/settings</code> apps</td>
+<td><code>POST /protection</code> <code>apps</code></td>
 <td><code>GET .../applications</code> → <code>PUT .../applications</code></td>
 <td>6.9, 6.10</td>
 </tr>
 <tr>
-<td><code>POST /protection/settings</code> schedule</td>
+<td><code>POST /protection</code> <code>schedule</code></td>
 <td><code>GET .../scheduled-filter</code> → <code>PUT .../scheduled-filter</code></td>
 <td>7.1, 7.2</td>
 </tr>
@@ -637,6 +670,11 @@ GET /protection?include=LISTS                                    → family webs
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>3.0</td>
+<td>2026-12-07</td>
+<td>Write bodies rewritten to one idiom — an array of <code>{subject, desiredState}</code> — and <code>POST /protection/services</code> + <code>POST /protection/settings</code> merged into <code>POST /protection</code>, mirroring the read. Removed the <code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> verbs, so mixing on and off in one call is now possible. Scope is an explicit <code>membershipIds</code> list, replacing &quot;omit <code>membershipId</code> for the whole family&quot; — and chosen over a <code>scope</code> enum so that no write has a field combination that passes the schema and then fails at runtime. Consent split out of <code>requestConsent</code> into <code>POST /protection/consent</code>. Removed <code>REPLACE</code> on the lists; moving a domain between lists is now one call. Every request object declares <code>required</code> and rejects unknown fields; every enum documented; whole-hour schedule times enforced by <code>pattern</code>. Still 6 operations. Implements 7 of the 10 findings in <code>BEFE-POST-Body-Consumability-Review.md</code>.</td>
+</tr>
 <tr>
 <td>2.0</td>
 <td>2026-12-07</td>

@@ -16,6 +16,11 @@
 </style>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 </head><body><h1>BEFE POST bodies — consumability review</h1>
+<blockquote>
+<p><strong>Status: 7 of 10 findings implemented as protection v3.0.</strong> See <em>Resolution</em> below. One rejection in
+this review was <strong>reversed</strong> — merging the two protection writes — and the reasoning is recorded
+there rather than quietly dropped. F-5, F-9 and F-10 remain open and are Layer-2.</p>
+</blockquote>
 <table>
 <thead>
 <tr>
@@ -51,6 +56,7 @@
 <th>Finding</th>
 <th>Severity</th>
 <th>Breaking</th>
+<th>Resolution</th>
 </tr>
 </thead>
 <tbody>
@@ -59,60 +65,70 @@
 <td><strong>Three different identifiers for one person across the layer</strong> — a read gives you an id neither write layer accepts</td>
 <td><strong>High</strong></td>
 <td>Yes</td>
+<td><strong>Fixed for protection</strong> in v3.0 (<code>membershipIds</code>, same id the read returns). Layer-2 open</td>
 </tr>
 <tr>
 <td><strong>F-2</strong></td>
 <td><code>schedule</code> replaces while <code>filter</code> and <code>apps</code> merge — <strong>in the same body</strong>, with the difference stated only in prose</td>
 <td><strong>High</strong></td>
 <td>No (additive)</td>
+<td><strong>Fixed</strong> — the replace semantics are now in the field description in the schema, not prose. Asymmetry kept; see §Resolution</td>
 </tr>
 <tr>
 <td><strong>F-3</strong></td>
 <td><code>{block:[x], unblock:[x]}</code> has <strong>no defined outcome</strong></td>
 <td><strong>High</strong></td>
 <td>Yes (narrow)</td>
+<td><strong>Fixed</strong> — <code>AppToggle {appId, blocked}</code>; the state cannot be expressed</td>
 </tr>
 <tr>
 <td><strong>F-4</strong></td>
 <td><code>membershipId</code> optional on <code>/protection/services</code>, where omitting it means <strong>the whole family</strong></td>
 <td><strong>High</strong></td>
 <td>Yes (narrow)</td>
+<td><strong>Fixed</strong> — <code>membershipIds</code> required, <code>minItems: 1</code></td>
 </tr>
 <tr>
 <td><strong>F-5</strong></td>
 <td><code>CheckinActionRequest</code> — 12 fields, 1 required, 5 actions; <code>DISMISS</code> uses 2 and must ignore 10</td>
 <td>Medium</td>
 <td>Yes</td>
+<td>Open — Layer-2</td>
 </tr>
 <tr>
 <td><strong>F-6</strong></td>
 <td>Two idioms for &quot;set a flag&quot; in one body: <code>[{id, blocked}]</code> and <code>block[]</code>/<code>unblock[]</code></td>
 <td>Medium</td>
 <td>Yes (narrow)</td>
+<td><strong>Fixed</strong> — one idiom, <code>{subject, desiredState}</code>, everywhere</td>
 </tr>
 <tr>
 <td><strong>F-7</strong></td>
 <td><code>requestConsent</code> is a boolean that changes what <code>ENABLE</code> does</td>
 <td>Medium</td>
 <td>Yes (narrow)</td>
+<td><strong>Fixed</strong> — consent is now its own operation, <code>POST /protection/consent</code></td>
 </tr>
 <tr>
 <td><strong>F-8</strong></td>
 <td>Moving a domain between allow and deny is <strong>not expressible</strong> in one call</td>
 <td>Medium</td>
 <td>No (additive)</td>
+<td><strong>Fixed</strong> — one call: <code>{allow:[{d,listed:false}], deny:[{d,listed:true}]}</code></td>
 </tr>
 <tr>
 <td><strong>F-9</strong></td>
 <td>SOS location is a <strong>string</strong> <code>&quot;19.0760,72.8777&quot;</code> while the rest of the product uses typed lat/long</td>
 <td>Medium</td>
 <td>Yes</td>
+<td>Open — Layer-2</td>
 </tr>
 <tr>
 <td><strong>F-10</strong></td>
 <td>Two idempotency mechanisms — header in Layer-3, in-body client id in Layer-2</td>
 <td>Low</td>
 <td>No</td>
+<td>Open — Layer-2 in-body client id unchanged</td>
 </tr>
 </tbody>
 </table>
@@ -301,6 +317,8 @@
   &quot;services&quot;: [&quot;DEVICE_SAFETY&quot;], &quot;action&quot;: &quot;REQUEST_CONSENT&quot; }
 </code></pre>
 <p><code>action</code> becomes <code>ENABLE | DISABLE | REQUEST_CONSENT</code> — one switch, three values, no invalid pairs.</p>
+<p><strong>Resolved differently in v3.0.</strong> The <code>action</code> enum itself is gone — the desired state <em>is</em> the request — so there was no enum to fold the flag into. Requesting consent touches no settings, makes no Whalebone call and starts no billing, so it is a different operation and got its own endpoint: <strong><code>POST /protection/consent</code></strong>, taking <code>{membershipIds, services}</code>. The write returns <code>412 SH-41201</code> to point at it.</p>
+<p>Worth recording that the first cut of v3.0 dropped <code>requestConsent</code> and added nothing in its place, leaving a <code>412</code> that told you consent was needed with no way to request it. The regression was caught by re-reading this finding.</p>
 <hr>
 <h2>F-8 — Moving a domain between lists takes two calls</h2>
 <p><code>{action, list, domains}</code> addresses one list per call. Moving <code>x.co</code> from deny to allow is therefore two requests, and between them the domain is on both lists or neither. The spec already carries <code>409 SH-40903 — &quot;Domain is already on the other list&quot;</code>, which exists only because the body cannot express the move.</p>
@@ -410,9 +428,13 @@
 <p>Three concepts cover every protection write afterwards: <strong><code>scope</code>/<code>membershipId</code></strong>, <strong><code>mode: MERGE\|REPLACE</code></strong>, and <strong>a list of items with a desired state</strong>.</p>
 <hr>
 <h2>Considered and rejected</h2>
-<p><strong>Merge <code>/protection/services</code> into <code>/protection/settings</code>.</strong> Tempting — first-run setup (&quot;turn on Parental Control, block adult content, block TikTok, 8–11pm&quot;) is two calls today, with a window where billing has started and nothing is configured. Rejected because <code>services</code> legitimately accepts <code>scope: FAMILY</code> and the settings sections cannot: merging them creates a body where one section is valid family-wide and three are not. That is precisely the conditional-validity problem F-5 is about. Reducing the endpoint count by reintroducing the defect is not a win.</p>
+<p><strong><s>Merge <code>/protection/services</code> into <code>/protection/settings</code>.</s> — REVERSED, and done in v3.0.</strong></p>
+<p>The original rejection was right about the cost and wrong about it being unavoidable. It read: <em>&quot;<code>services</code> legitimately accepts <code>scope: FAMILY</code> and the settings sections cannot: merging them creates a body where one section is valid family-wide and three are not.&quot;</em> True — <strong>if scope is an enum.</strong> The merge was attempted with <code>target: {scope, membershipId}</code> and immediately reproduced exactly that defect: <code>{&quot;scope&quot;:&quot;FAMILY&quot;}</code> plus <code>filter</code> passed the schema and was rejected at runtime with a <code>400</code>.</p>
+<p>Replacing the enum with an explicit <code>membershipIds</code> list dissolves it. Applying one filter change to three members is perfectly well defined, so <strong>every section is valid for every request</strong> — there is no combination that passes the schema and then fails. &quot;Turn everything off for the whole family&quot; becomes that list with every member in it, which the app already holds from the read.</p>
+<p>That also made F-4 moot in a stronger way than the original fix: not only is the field required, there is no longer a form of the request that means &quot;everyone&quot; without naming them. A member added between the read and the write is never silently swept in.</p>
+<p><strong>What the merge buys</strong> is what the original note already conceded: first-run setup was two calls with a window where billing had started and nothing was configured, and the second call returned <code>404 SH-40402</code> if the app got the order wrong. One call now provisions and applies in one pass.</p>
 <p><strong><code>oneOf</code> + <code>discriminator</code> for the action bodies.</strong> The correct expression of F-5, and unavailable: these are Swagger 2.0 specs. Worth revisiting only as part of a move to OpenAPI 3.0, which is a separate decision with its own toolchain cost.</p>
-<p><strong>A shared <code>target</code> object on every write.</strong> Symmetrical, but <code>settings</code> and <code>pairing</code> genuinely take exactly one member while <code>services</code> takes many or the family. Forcing one shape would make <code>{&quot;target&quot;:{&quot;scope&quot;:&quot;FAMILY&quot;}}</code> structurally valid on <code>settings</code>, where it means nothing. The asymmetry is real, so the schemas should show it.</p>
+<p><strong>A shared <code>target</code> object on every write.</strong> Still rejected, and v3.0 follows it: there is no <code>target</code> wrapper. The protection write takes <code>membershipIds</code> (one or many), pairing takes a single <code>membershipId</code> because there is no multi-member pairing, and the lists take neither because the path already says family and Whalebone has no per-device list. Each body carries exactly the scope information it needs — the asymmetry is real, so the schemas show it.</p>
 <p><strong><code>dryRun</code> on destructive writes.</strong> The <code>results[]</code> response already reports per-item outcomes, and a preview that cannot bind the subsequent write is a second source of truth. Not worth it.</p>
 <p><strong>Flattening <code>filter</code>/<code>apps</code>/<code>schedule</code> to the top level of the settings body.</strong> Fewer levels, but it would put ~6 sibling collections in one object with no grouping — and reintroduce the question of which fields go together that F-5 is about.</p>
 <hr>
@@ -422,6 +444,70 @@
 <p><strong>F-5, F-9, F-10 as Layer-2 v1.5</strong>, whenever Layer-2 is next opened.</p>
 <p><strong>Breaking-change assessment.</strong> F-2 and F-8 are additive — <code>mode</code> defaults to the current behaviour and the new <code>domains</code> shape can be accepted alongside the old one. F-3, F-4, F-6, F-7 are breaking but narrow: each removes a form that is either undefined, dangerous, or redundant, and all four can be served by accepting both shapes for one release with the old form logged as deprecated. F-1, F-5 and F-9 are genuinely breaking and need a client release.</p>
 <p>Before any of it: <strong>confirm whether Layer-2 is live against shipped app builds.</strong> Layer-1 is, which is why its envelope was left alone in the unified spec. If Layer-2 is too, F-5 and F-9 move behind a version boundary and the recommendation above reorders.</p>
+<h2>Resolution — implemented as protection v3.0</h2>
+<p>Seven of the ten findings are fixed in <code>befe-swagger.json</code> <strong>v3.0</strong> (<code>BEFE-Protection-API-Contract-Confluence.md</code>). The three that remain — <strong>F-5</strong>, <strong>F-9</strong>, <strong>F-10</strong> — are all Layer-2 and wait for Layer-2 to be opened.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>v2.0</th>
+<th>v3.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Protection operations</td>
+<td>6</td>
+<td><strong>6</strong> (2 writes merged, consent split out)</td>
+</tr>
+<tr>
+<td>Write body idioms</td>
+<td>4</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Request objects declaring <code>required</code></td>
+<td>4 of 9</td>
+<td><strong>13 of 13</strong></td>
+</tr>
+<tr>
+<td>Request objects rejecting unknown fields</td>
+<td>0</td>
+<td><strong>12 of 13</strong></td>
+</tr>
+<tr>
+<td>Enum fields with no description</td>
+<td>6</td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>Whole-hour rule enforced by schema</td>
+<td>no</td>
+<td><strong>yes</strong> (<code>pattern</code>)</td>
+</tr>
+<tr>
+<td>Calls to enable a service <em>and</em> configure it</td>
+<td>2, ordered, racy</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Calls to move a domain between lists</td>
+<td>2</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Field combinations valid in schema, rejected at runtime</td>
+<td>1 (<code>include</code> on the read)</td>
+<td><strong>1</strong> (<code>include</code> on the read; none on any write)</td>
+</tr>
+</tbody>
+</table>
+<p>Two things v3.0 changed that this review had not asked for:</p>
+<ul>
+<li><strong>The verbs are gone.</strong> <code>ENABLE</code>/<code>DISABLE</code>/<code>ADD</code>/<code>REMOVE</code> no longer exist; the desired state is the request. Besides removing a value that can disagree with its payload, this made mixing on and off in one call possible — v2.0 had a single <code>action</code> for the whole <code>services</code> array, so turning Ad Blocking on while turning Parental Control off took two round-trips.</li>
+<li><strong><code>REPLACE</code> on the lists was removed rather than kept behind a <code>mode</code>.</strong> On a list shared by the whole family, replace is a lost update waiting to happen: the admin reads, another change lands, the replace silently deletes it. F-2's <code>mode</code> proposal was for the <em>settings</em> body; for the lists the delta form is both simpler and safer.</li>
+</ul>
+<p><code>ScheduleEntry</code> is the one object without <code>additionalProperties: false</code>, because it is shared by the read and the write, and strictness on a response object breaks a client the first time BEFE adds a field.</p>
 <h2>14. Change log</h2>
 <table>
 <thead>

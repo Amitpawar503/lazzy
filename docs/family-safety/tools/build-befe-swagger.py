@@ -88,6 +88,72 @@ One deliberate overlap to be aware of, so nothing looks missing: Layer-1's `GET 
 per member), so the Home and member screens need no call into this spec. Every protection **write**,
 and every protection **detail** - filter, apps, schedule, lists, activity, pairing - is here.
 
+## v3.0 - the write bodies, made one shape
+
+v2.0 cut the operation count. v3.0 fixes what the **bodies** were like to consume. Four POST bodies
+used four different idioms for the same idea - "set these flags on this member":
+
+| v2.0 | Idiom |
+|---|---|
+| `/protection/services` | `{services:[...], action:"ENABLE"}` - subjects plus one shared verb |
+| `/protection/settings` filter | `{categories:[{category, blocked:true}]}` - per-item boolean |
+| `/protection/settings` apps | `{block:[...], unblock:[...]}` - two parallel arrays |
+| `/protection/lists` | `{action:"ADD", list:"DENY", domains:[...]}` - verb plus which-list plus items |
+
+v3.0 uses **one** idiom everywhere: an array of `{subject, desiredState}`.
+
+```json
+"services": [ { "service": "DEVICE_SAFETY",  "enabled": true  } ],
+"apps":     [ { "appId":   "tiktok",         "blocked": true  } ],
+"allow":    [ { "domain":  "khanacademy.org","listed":  true  } ]
+```
+
+The flag is named for what it does - `enabled` for a service, `blocked` for something you block,
+`listed` for list membership - so one rule covers all of them with no false uniformity.
+
+**Three things that idiom fixes, beyond looking tidier:**
+
+1. **You can now enable one service and disable another in one call.** v2.0 had a single `action` for
+   the whole `services` array, so turning Ad Blocking on while turning Parental Control off took two
+   round-trips, and the two could interleave with a concurrent write.
+2. **`block` and `unblock` containing the same app id was undefined.** The boolean form makes that
+   state unrepresentable instead of leaving it to whoever implements the handler.
+3. **`ENABLE` / `DISABLE` / `ADD` / `REMOVE` verbs are gone.** The desired state *is* the request, so
+   there is no verb to disagree with the payload.
+
+**The writes also merge.** `POST /protection/services` and `POST /protection/settings` become one
+`POST /protection`, mirroring `GET /protection` - the same sections in, the same sections out. Beyond
+symmetry this removes a sequencing trap: in v2.0, enabling Parental Control and setting the content
+filter were two calls, and the second returned `404 SH-40402` if the first had not provisioned the
+device yet, so the app had to order them and handle the race. One call now provisions and applies in
+one pass, reporting per section.
+
+**Scope is an explicit list of members.** In v2.0, *omitting* `membershipId` meant "apply to every
+member of the family". A client that dropped the field - a null-stripping serialiser, an unset
+variable - silently disabled protection for the whole family instead of failing. v3.0 takes
+`membershipIds`, required with at least one entry.
+
+There is deliberately **no `scope: FAMILY` flag.** It would be meaningful for `services` and
+meaningless for the three per-device sections, producing a body that passes the schema and is then
+rejected at runtime - the thing a schema is supposed to prevent. An explicit list keeps **every
+section valid for every request**, and means a member added between the read and the write is never
+silently swept in.
+
+**Consent became its own operation.** v2.0 carried `requestConsent: true` beside `action: ENABLE` - a
+boolean that changed the verb, and which made the meaningless `{action: DISABLE, requestConsent: true}`
+a valid request. Requesting consent touches no settings, makes no Whalebone call and starts no billing,
+so it is a different operation: `POST /protection/consent`. The write returns `412 SH-41201` to point
+you at it.
+
+**Schema strictness.** Every request object now declares `required` and
+`additionalProperties: false`, every enum field has a description, and the whole-hour schedule
+constraint is a `pattern` rather than prose. Before this, `{"categories":[{}]}` was schema-valid and a
+`membershipID` typo was silently ignored; both are now `400`s the client can see at generation time.
+
+**Breaking change, taken deliberately now.** Layer-3 is not built yet - the build order starts with
+the BEFE store and `GET /protection`. Breaking the write bodies today costs nothing; breaking them in
+integration week costs a release.
+
 ## v2.0 - what changed and why
 
 v1.0 had 12 operations. v2.0 has **6**, with every one of the ten documented Whalebone
@@ -139,7 +205,7 @@ and others did not. On failure `data` is null and `errors[]` carries `{code, mes
 spec = {
     "swagger": "2.0",
     "info": {"title": "Airtel Family Safety - BEFE (Guardian) Protection API",
-             "version": "2.0", "description": DESC},
+             "version": "3.0", "description": DESC},
     "host": "guardian.airtel.com",
     "basePath": "/befe/fsc/v1",
     "schemes": ["https"],
@@ -282,90 +348,109 @@ P["/protection"] = {"get": {
     )}}
 P["/protection"]["get"]["responses"]["200"]["examples"]["application/json (member, include=SERVICES,FILTER,APPS,SCHEDULE)"] = EX_MEMBER
 
-# ================= 2. POST /protection/services =================
-EX_SVC = ok_env({"familyId": "FAM1024", "results": [
-    {"membershipId": "MEM-0002", "service": "DEVICE_SAFETY", "action": "ENABLE", "status": "APPLIED",
-     "provisionedNow": True, "billableNow": True, "enabledAt": "2026-12-07T11:10:00+05:30",
-     "consentStatus": "ACCEPTED", "message": "Device created at Whalebone and tagged device-safety"},
-    {"membershipId": "MEM-0002", "service": "AD_BLOCKING", "action": "ENABLE", "status": "APPLIED",
-     "provisionedNow": False, "billableNow": True, "enabledAt": "2026-12-07T11:10:00+05:30",
-     "consentStatus": "ACCEPTED", "message": "Tag ad-blocking added"}]},
-    "Services updated")
+# ================= 2. POST /protection (unified member write) =================
+EX_WRITE = {"data": {"catalogueVersion": "2026-11-28", "members": [
+    {"membershipId": "MEM-0002", "provisionedNow": True, "billableNow": True, "results": [
+        {"section": "SERVICES", "subject": "DEVICE_SAFETY", "status": "APPLIED",
+         "message": "Device created at Whalebone and tagged device-safety", "errorCode": None},
+        {"section": "SERVICES", "subject": "AD_BLOCKING", "status": "APPLIED",
+         "message": "Tag ad-blocking added", "errorCode": None},
+        {"section": "FILTER", "subject": "SOCIAL_MEDIA", "status": "APPLIED",
+         "message": "Expanded to social-networks, chat", "errorCode": None},
+        {"section": "APPS", "subject": "tiktok", "status": "APPLIED", "message": "blocked", "errorCode": None},
+        {"section": "SCHEDULE", "subject": "GAMES_AND_STREAMING", "status": "FAILED",
+         "message": "Whalebone rejected the schedule: start/end must be whole hours",
+         "errorCode": "SH-50303"}]}]},
+    "traceId": "a1f2c3d4-5e6f", "status": "PARTIAL", "message": "4 of 5 changes applied",
+    "errors": None, "statusCode": 200}
 
-P["/protection/services"] = {"post": {
+P["/protection"]["post"] = {
     "tags": ["Protection - write"],
-    "summary": "Turn one or more services ON or OFF, for one member or the whole family",
-    "operationId": "updateProtectionServices",
+    "summary": "The single protection write - services, content filter, apps and schedule in one call",
+    "operationId": "updateProtection",
     "description": (
-        "The single write behind every toggle in the journey: admin turning a service on for a member, a "
-        "member turning their own off, and the 'disable all' sheet.\n\n"
-        "**One call, many services.** `services: [\"DEVICE_SAFETY\",\"AD_BLOCKING\"]` is applied as one "
-        "read-modify-write on the device tag array, so the two cannot drift apart. This is what makes "
-        "open decision **P-3** a UI choice with no contract change.\n\n"
-        "**ENABLE** runs ensure-subscription then ensure-device, adds the tags, and records `enabledAt` and "
-        "`enabledBy` in the BEFE store. If the device does not exist it is **created, and billing starts** - "
-        "`billableNow` says so explicitly.\n\n"
-        "**DISABLE** removes the tags only. The device stays provisioned and **stays billable**; "
-        "`billableNow` stays `true` and that is not a bug. Removing the member is `DELETE` on the member, "
-        "a different operation. Whalebone also **deletes the schedule** when PARENTAL_CONTROL goes off and "
-        "does **not** restore it on re-enable, so BEFE returns "
-        "`message: \"schedule cleared downstream\"` for that case.\n\n"
-        "**Partial application.** Multi-service and family-wide calls can part-succeed: `status` is "
-        "`PARTIAL`, every entry in `results[]` carries its own `status`, and nothing is rolled back."),
+        "Mirrors `GET /protection`: the same four sections go in that come out. Replaces the v2.0 "
+        "`POST /protection/services` and `POST /protection/settings`.\n\n"
+        "**One idiom.** Every section is an array of `{subject, desiredState}`. There is no "
+        "`ENABLE`/`DISABLE`/`ADD`/`REMOVE` verb - the desired state *is* the request, so nothing can "
+        "disagree with the payload, and you can enable one service while disabling another in the "
+        "same call.\n\n"
+        "**Send only what changes.** Every Whalebone PUT behind this endpoint is a full replacement, "
+        "so BEFE pre-reads the current object, merges your change and writes the complete object "
+        "back. Send `{\"categories\":[{\"category\":\"SOCIAL_MEDIA\",\"blocked\":true}]}` and the "
+        "other nineteen content types are untouched. A naive pass-through would have marked them all "
+        "*not blocked* - silently switching off adult-content filtering, the device-safety threat "
+        "types and `advertisement`, which **is** ad blocking. One toggle, three services off.\n\n"
+        "**`schedule` is the one exception: it replaces the whole schedule.** Whalebone schedule "
+        "entries have no id, so there is nothing stable to merge on. `[]` clears it. This asymmetry is "
+        "in the data, not a design choice, so it is named here rather than hidden.\n\n"
+        "**Provisioning is handled.** If the member has no Whalebone device, enabling a service in "
+        "this call creates it first - `provisionedNow` and `billableNow` say what happened. In v2.0 "
+        "this was two calls and the second failed with `404` if the app got the order wrong.\n\n"
+        "**Scope is an explicit list.** `membershipIds` is required with at least one entry. Apply "
+        "one change to several members by listing them; 'turn everything off for the whole family' is "
+        "that list with every member in it. There is deliberately no `scope: FAMILY` flag: it would "
+        "be meaningful for `services` and meaningless for the three per-device sections, giving a body "
+        "that passes the schema and then fails at runtime. And in v2.0, *omitting* `membershipId` "
+        "meant the whole family, so a dropped field silently disabled protection for everyone.\n\n"
+        "**Partial application.** Nothing is rolled back - Whalebone has no transaction - so `status` "
+        "is `PARTIAL` and every entry in `results[]` names its own section, subject and outcome."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
-                    "schema": {"$ref": "#/definitions/ServicesActionRequest"}}],
+                    "schema": {"$ref": "#/definitions/ProtectionWriteRequest"}}],
     "responses": dict(
-        ok("Services updated (see results[] for per-service outcome)", "ServicesActionApiResponse", EX_SVC),
-        **errors(extra={"403": ("SH-40301", "Caller may not manage this member (UCM may-manage check failed)"),
-                        "409": ("SH-40901", "Service is already in the requested state"),
-                        "412": ("SH-41201", "Consent not accepted - member must accept on their own phone first")}),
-    )}}
-P["/protection/services"]["post"]["responses"]["409"] = {
-    "description": "Conflict - service already in the requested state, or the family device limit is reached",
+        ok("Applied. `status` is PARTIAL when some changes failed - read results[].",
+           "ProtectionWriteApiResponse", EX_WRITE),
+        **errors(extra={
+            "400": ("SH-40001", "Validation failed - unknown subject, non-whole-hour schedule, a "
+                                "schedule on a category that is not blocked, or an unexpected field"),
+            "403": ("SH-40301", "Caller may not manage this member (UCM may-manage check failed)"),
+            "404": ("SH-40402", "Member is not provisioned and the call enables nothing"),
+            "412": ("SH-41201", "Consent not accepted - call POST /protection/consent, then retry once the member accepts")}),
+    )}
+P["/protection"]["post"]["responses"]["409"] = {
+    "description": "Conflict - the family device limit is reached, or a concurrent write holds the device lock",
     "schema": {"$ref": "#/definitions/ErrorResponse"},
     "examples": {"application/json": err("SH-40902",
         "Family device limit reached (Whalebone TOO_MANY_RECORDS) - the limit itself is undocumented, "
-        "register item W-3", 409, "membershipId")}}
+        "register item W-3", 409, "membershipIds")}}
 
-# ================= 3. POST /protection/settings =================
-EX_SET = {"data": {"membershipId": "MEM-0002", "results": [
-    {"section": "FILTER", "status": "APPLIED", "message": "3 categories changed", "errorCode": None},
-    {"section": "APPS", "status": "APPLIED", "message": "tiktok blocked, instagram unblocked", "errorCode": None},
-    {"section": "SCHEDULE", "status": "FAILED",
-     "message": "Whalebone rejected the schedule: start/end must be whole hours", "errorCode": "SH-50303"}],
-    "catalogueVersion": "2026-11-28"},
-    "traceId": "a1f2c3d4-5e6f", "status": "PARTIAL",
-    "message": "2 of 3 sections applied", "errors": None, "statusCode": 200}
+# ================= 3. POST /protection/consent =================
+EX_CONSENT = ok_env({"results": [
+    {"membershipId": "MEM-0003", "service": "DEVICE_SAFETY", "consentStatus": "PENDING",
+     "requestedAt": "2026-12-07T11:20:00+05:30", "expiresAt": "2026-12-14T11:20:00+05:30",
+     "message": "Request sent to the member's phone", "errorCode": None},
+    {"membershipId": "MEM-0002", "service": "DEVICE_SAFETY", "consentStatus": "ACCEPTED",
+     "requestedAt": None, "expiresAt": None,
+     "message": "Already accepted - no request sent", "errorCode": None}]},
+    "Consent requests sent")
 
-P["/protection/settings"] = {"post": {
+P["/protection/consent"] = {"post": {
     "tags": ["Protection - write"],
-    "summary": "Save content filter, app blocking and schedule in one call - delta only",
-    "operationId": "updateProtectionSettings",
+    "summary": "Ask one or more members to consent to a service being turned on",
+    "operationId": "requestProtectionConsent",
     "description": (
-        "Replaces the three v1.0 writes (`/filter`, `/apps`, `/schedule`). Send any combination of the "
-        "three sections; omitted sections are untouched.\n\n"
-        "**Send the delta, not the state.** Every Whalebone PUT here is a full replacement, so BEFE "
-        "pre-reads the current object, merges the delta and writes the complete object back. The app sends "
-        "`{\"categories\":[{\"category\":\"SOCIAL_MEDIA\",\"blocked\":true}]}` and cannot accidentally "
-        "un-block `advertisement`, the device-safety threat types, or a sibling category - which is exactly "
-        "what a naive pass-through would do.\n\n"
-        "**Why one endpoint.** The settings screen saves filter and apps together. As two endpoints, filter "
-        "could apply while apps failed, leaving the screen half-saved with nothing to report it. Here there "
-        "is one `results[]` and one `status: PARTIAL`.\n\n"
-        "**Categories, not content types.** The app sends the 7 UI categories; BEFE expands them through the "
-        "versioned category map (register item B-4) onto Whalebone's 20 content types. `catalogueVersion` in "
-        "the response tells the app whether its copy of the map is current.\n\n"
-        "**Schedule.** Whole hours only (`HH:00`), and a schedule only bites on a category that is blocked in "
-        "`filter` - BEFE validates both before calling downstream rather than letting Whalebone 400."),
+        "Sends the consent request to each member's own phone. **No Whalebone call is made** - nothing "
+        "is enabled and nothing becomes billable until the member accepts. Whalebone has no concept of "
+        "consent, so this is entirely BEFE state.\n\n"
+        "This is a **separate operation, not a flag on the write**, which is the point. In v2.0 it was "
+        "`requestConsent: true` sitting beside `action: ENABLE` - a boolean that changed the verb, and "
+        "which also made the meaningless `{action: DISABLE, requestConsent: true}` a valid request. "
+        "Requesting consent touches no settings, makes no downstream call and starts no billing, so it "
+        "is a different operation and gets its own endpoint.\n\n"
+        "Call it when `POST /protection` returns **`412 SH-41201`**. A member who has already accepted "
+        "is returned as `ACCEPTED` with no request sent, so this is safe to call without checking "
+        "first. Requests expire after 7 days; sending again to a `PENDING` member re-sends and resets "
+        "the clock.\n\n"
+        "Consent is not required for the admin's own device - that returns `NOT_REQUIRED`."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
-                    "schema": {"$ref": "#/definitions/SettingsUpdateRequest"}}],
+                    "schema": {"$ref": "#/definitions/ConsentRequest"}}],
     "responses": dict(
-        ok("Settings applied (status PARTIAL when some sections failed)", "SettingsActionApiResponse", EX_SET),
-        **errors(extra={"400": ("SH-40001", "Validation failed - unknown category, non-whole-hour schedule, "
-                                            "or a schedule on a category that is not blocked"),
-                        "404": ("SH-40402", "Member is not provisioned at Whalebone - enable a service first")}),
+        ok("Per member and service: the consent state after the call", "ConsentApiResponse", EX_CONSENT),
+        **errors(extra={"400": ("SH-40001", "Validation failed - unknown member or service, or an "
+                                            "unexpected field"),
+                        "403": ("SH-40301", "Caller may not manage one of these members")}),
     )}}
 
 # ================= 4. POST /protection/lists =================
@@ -378,7 +463,7 @@ EX_LISTS = ok_env({"familyId": "FAM1024", "scope": "FAMILY",
 
 P["/protection/lists"] = {"post": {
     "tags": ["Protection - lists"],
-    "summary": "Add, remove or replace domains on the family allow / deny list (admin only)",
+    "summary": "Set domains on the family allow / deny list (admin only)",
     "operationId": "updateProtectionLists",
     "description": (
         "**Family-scoped and admin-only, by downstream constraint.** Whalebone's `/whitelist` and "
@@ -389,15 +474,20 @@ P["/protection/lists"] = {"post": {
         "and cannot fake it - there is no per-device dimension to simulate with. The response therefore "
         "always states `appliesTo` so the UI cannot imply otherwise. Resolving P-1 means moving Websites to "
         "a family-level screen, or keeping it per-member with explicit 'applies to everyone' copy.\n\n"
-        "`ADD` and `REMOVE` are deltas, merged by BEFE onto the current list (read-modify-write again - a "
-        "raw PUT would drop every other domain). `REPLACE` sets the list outright and is meant for a "
-        "manage-list screen that holds the whole list in hand."),
+        "**Same idiom as every other write:** `{domain, listed}`. `listed: true` puts a domain on the "
+        "list, `false` takes it off, and BEFE merges onto the current list - a raw PUT would drop every "
+        "other domain, since Whalebone replaces the whole list.\n\n"
+        "v2.0 also had a `REPLACE` action. It is **removed**, not renamed. On a list shared by the whole "
+        "family, replace is a lost update waiting to happen: the admin reads the list, another change "
+        "lands, and the replace silently deletes it. The delta form is both simpler and safer, and a "
+        "manage-list screen already holds the current list from the read, so it can send the difference."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
-                    "schema": {"$ref": "#/definitions/ListsUpdateRequest"}}],
+                    "schema": {"$ref": "#/definitions/ListsWriteRequest"}}],
     "responses": dict(
         ok("The complete lists after the change", "ListsApiResponse", EX_LISTS),
-        **errors(extra={"403": ("SH-40301", "Only the family admin may change the allow / deny lists"),
+        **errors(extra={"400": ("SH-40001", "Validation failed - malformed domain, or an unexpected field"),
+                        "403": ("SH-40301", "Only the family admin may change the allow / deny lists"),
                         "409": ("SH-40903", "Domain is already on the other list")}),
     )}}
 
@@ -553,11 +643,18 @@ D["AppsSection"] = {"type": "object", "properties": {
     "catalogueVersion": s("string", "Changes when the catalogue changes; lets the app cache it"),
     "apps": {"type": "array", "items": {"$ref": "#/definitions/AppSetting"}}}}
 
-D["ScheduleEntry"] = {"type": "object", "properties": {
-    "category": s("string", enum=CATEGORIES),
-    "days": {"type": "array", "items": s("string", enum=DAYS)},
-    "startTime": s("string", "Whole hours only, `HH:00`", example="20:00"),
-    "endTime": s("string", "Whole hours only, `HH:00`", example="23:00")}}
+HOUR_PATTERN = "^([01][0-9]|2[0-3]):00$"
+D["ScheduleEntry"] = {"type": "object", "title": "ScheduleEntry",
+    "description": "One blocking window. Used in both directions.",
+    "properties": {
+        "category": s("string", "Which content category this window applies to.", enum=CATEGORIES),
+        "days": {"type": "array", "minItems": 1, "items": s("string", "Day of week.", enum=DAYS),
+                 "description": "Days the window applies on."},
+        "startTime": s("string", "Whole hours only - the pattern enforces it, so a bad value fails in "
+                                 "the client rather than as a 400 from Whalebone.",
+                       example="20:00", pattern=HOUR_PATTERN),
+        "endTime": s("string", "Whole hours only.", example="23:00", pattern=HOUR_PATTERN)},
+    "required": ["category", "days", "startTime", "endTime"]}
 D["ScheduleSection"] = {"type": "object", "properties": {
     "entries": {"type": "array", "items": {"$ref": "#/definitions/ScheduleEntry"}}}}
 
@@ -597,57 +694,154 @@ D["ProtectionData"] = {"type": "object", "properties": {
     "lists": {"$ref": "#/definitions/ListsSection"}}}
 D["ProtectionApiResponse"] = api_wrap("ProtectionApiResponse", "ProtectionData")
 
-D["ServicesActionRequest"] = {"type": "object", "required": ["services", "action"], "properties": {
-    "membershipId": s("string", "Target member. Omit to apply to every member of the family (the "
-                                "'disable all' sheet). Caller must be allowed to manage each target."),
-    "services": {"type": "array", "minItems": 1, "items": s("string", enum=SERVICES),
-                 "description": "Applied as ONE read-modify-write on the device tags, so they cannot drift."},
-    "action": s("string", enum=["ENABLE", "DISABLE"]),
-    "requestConsent": s("boolean", "ENABLE only. True sends a consent request and returns "
-                                   "`consentStatus: PENDING` without touching Whalebone, rather than "
-                                   "enabling immediately.")}}
-D["ServiceActionResult"] = {"type": "object", "properties": {
-    "membershipId": s("string"), "service": s("string", enum=SERVICES),
-    "action": s("string", enum=["ENABLE", "DISABLE"]),
-    "status": s("string", enum=["APPLIED", "UNCHANGED", "PENDING_CONSENT", "FAILED"]),
-    "provisionedNow": s("boolean", "True when this call created the Whalebone device"),
-    "billableNow": s("boolean", "Billing state after the call. Stays true after DISABLE - by design."),
-    "enabledAt": s("string", format="date-time"),
-    "consentStatus": s("string", enum=CONSENT),
-    "message": s("string", "Including side effects, e.g. 'schedule cleared downstream'"),
-    "errorCode": s("string")}}
-D["ServicesActionData"] = {"type": "object", "properties": {
-    "familyId": s("string"),
-    "results": {"type": "array", "items": {"$ref": "#/definitions/ServiceActionResult"}}}}
-D["ServicesActionApiResponse"] = api_wrap("ServicesActionApiResponse", "ServicesActionData")
+# ---------- request bodies: one idiom, strict schemas ----------
+# Every request object: `required` declared, additionalProperties false (so a typo is a 400, not a
+# silent no-op), every enum described, every format constraint machine-checkable.
 
-D["FilterDelta"] = {"type": "object", "description": "Only what changed.", "properties": {
-    "threats": {"type": "array", "items": {"$ref": "#/definitions/ThreatSetting"}},
-    "categories": {"type": "array", "items": {"type": "object",
-        "required": ["category", "blocked"],
-        "properties": {"category": s("string", enum=CATEGORIES), "blocked": s("boolean")}}}}}
-D["AppsDelta"] = {"type": "object", "description": "Only what changed.", "properties": {
-    "block": {"type": "array", "items": s("string"), "description": "App ids to block"},
-    "unblock": {"type": "array", "items": s("string"), "description": "App ids to unblock"}}}
-D["SettingsUpdateRequest"] = {"type": "object", "required": ["membershipId"], "properties": {
-    "membershipId": s("string", "Required - all three sections are per-device downstream."),
-    "filter": {"$ref": "#/definitions/FilterDelta"},
-    "apps": {"$ref": "#/definitions/AppsDelta"},
-    "schedule": {"$ref": "#/definitions/ScheduleSection",
-                 "description": "Full set of entries for the categories named; an empty `entries` clears them."}}}
-D["SectionResult"] = {"type": "object", "properties": {
-    "section": s("string", enum=["FILTER", "APPS", "SCHEDULE"]),
-    "status": s("string", enum=["APPLIED", "UNCHANGED", "FAILED"]),
-    "message": s("string"), "errorCode": s("string")}}
-D["SettingsActionData"] = {"type": "object", "properties": {
-    "membershipId": s("string"), "catalogueVersion": s("string"),
-    "results": {"type": "array", "items": {"$ref": "#/definitions/SectionResult"}}}}
-D["SettingsActionApiResponse"] = api_wrap("SettingsActionApiResponse", "SettingsActionData")
+def strict(title, desc, props, required):
+    return {"type": "object", "title": title, "description": desc, "properties": props,
+            "required": required, "additionalProperties": False}
 
-D["ListsUpdateRequest"] = {"type": "object", "required": ["action", "list", "domains"], "properties": {
-    "action": s("string", enum=["ADD", "REMOVE", "REPLACE"]),
-    "list": s("string", enum=["ALLOW", "DENY"]),
-    "domains": {"type": "array", "minItems": 1, "items": s("string", example="khanacademy.org")}}}
+FLAG_RULE = ("The flag is named for what it does - `enabled` for a service, `blocked` for something "
+             "you block, `listed` for list membership.")
+
+D["ServiceToggle"] = strict("ServiceToggle",
+    "Desired state of one service. " + FLAG_RULE,
+    {"service": s("string", "Which service.", enum=SERVICES),
+     "enabled": s("boolean", "true turns it on - provisioning the Whalebone device if needed, which "
+                             "starts billing. false removes the tag; the device stays provisioned and "
+                             "**stays billable**.")},
+    ["service", "enabled"])
+
+D["ThreatToggle"] = strict("ThreatToggle",
+    "Desired state of one device-safety threat type.",
+    {"threatType": s("string", "Which threat type. Whalebone's list is open-ended; an unrecognised "
+                               "value is rejected rather than silently dropped.", enum=THREAT_TYPES),
+     "blocked": s("boolean", "true blocks it.")},
+    ["threatType", "blocked"])
+
+D["CategoryToggle"] = strict("CategoryToggle",
+    "Desired state of one content category. BEFE expands the category to Whalebone content types "
+    "through the versioned category map, so the app never names a content type.",
+    {"category": s("string", "Which of the 7 UI content categories.", enum=CATEGORIES),
+     "blocked": s("boolean", "true blocks every content type the category maps to.")},
+    ["category", "blocked"])
+
+D["AppToggle"] = strict("AppToggle",
+    "Desired state of one app. Replaces v2.0's `block[]` / `unblock[]` pair, where the same id in "
+    "both arrays was undefined - here that state cannot be expressed.",
+    {"appId": s("string", "App id from the catalogue returned by `GET /protection?include=APPS`.",
+                example="tiktok"),
+     "blocked": s("boolean", "true blocks it.")},
+    ["appId", "blocked"])
+
+D["FilterWrite"] = strict("FilterWrite",
+    "Content filter and device-safety threat changes. Send only what changes; BEFE merges.",
+    {"threats": {"type": "array", "minItems": 1,
+                 "items": {"$ref": "#/definitions/ThreatToggle"},
+                 "description": "Device-safety threat types."},
+     "categories": {"type": "array", "minItems": 1,
+                    "items": {"$ref": "#/definitions/CategoryToggle"},
+                    "description": "Content categories."}},
+    [])
+
+D["ProtectionWriteRequest"] = strict("ProtectionWriteRequest",
+    "The single protection write. Same four sections as `GET /protection` returns. Every section is "
+    "an array of `{subject, desiredState}`; omitted sections are untouched. " + FLAG_RULE + "\n\n"
+    "Scope is an explicit list of members, so **every section is valid for every request** - there is "
+    "no field combination that passes the schema and then fails at runtime, and no missing field that "
+    "means 'everyone'.",
+    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string"),
+        "description": "Which members this write applies to. **Required, minimum one.** Apply the "
+                       "same change to several members by listing them; 'turn everything off for the "
+                       "whole family' is this list with every member in it, which the app already has "
+                       "from `GET /protection`. Stating the members explicitly also means a member "
+                       "added between the read and the write is never silently included. The caller "
+                       "must be allowed to manage every member listed."},
+     "services": {"type": "array", "minItems": 1,
+                  "items": {"$ref": "#/definitions/ServiceToggle"},
+                  "description": "Applied as ONE read-modify-write on the device tag array, so two "
+                                 "services cannot drift apart. Mixing true and false in one call is "
+                                 "allowed and atomic."},
+     "filter": {"$ref": "#/definitions/FilterWrite"},
+     "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/AppToggle"},
+              "description": "Merged onto the current blocked set."},
+     "schedule": {"type": "array", "items": {"$ref": "#/definitions/ScheduleEntry"},
+                  "description": "**REPLACES the whole schedule** - the one section that is not a "
+                                 "merge, because Whalebone schedule entries carry no id to merge on. "
+                                 "`[]` clears it. A schedule only bites on a category that is blocked "
+                                 "in `filter`; BEFE validates that before writing."}},
+    ["membershipIds"])
+
+D["WriteResult"] = {"type": "object", "title": "WriteResult", "properties": {
+    "section": s("string", "Which section this outcome belongs to.",
+                 enum=["SERVICES", "FILTER", "APPS", "SCHEDULE"]),
+    "subject": s("string", "The service, threat type, category or app id this outcome is about - the "
+                           "same value you sent, so results can be matched back without positional "
+                           "guessing.", example="DEVICE_SAFETY"),
+    "status": s("string", "APPLIED = changed. UNCHANGED = already in that state, no downstream write. "
+                          "FAILED = see message and errorCode.",
+                enum=["APPLIED", "UNCHANGED", "FAILED"]),
+    "message": s("string", "Including side effects, e.g. 'schedule cleared downstream' when "
+                           "PARENTAL_CONTROL is turned off."),
+    "errorCode": s("string", "SH-xxxxx when status is FAILED, else null.")}}
+
+D["MemberWriteOutcome"] = {"type": "object", "title": "MemberWriteOutcome", "properties": {
+    "membershipId": s("string"),
+    "provisionedNow": s("boolean", "True when this call created the member's Whalebone device - the "
+                                   "moment billing starts."),
+    "billableNow": s("boolean", "Billing state after the call. Stays true after turning everything "
+                                "off; only removing the member stops it."),
+    "results": {"type": "array", "items": {"$ref": "#/definitions/WriteResult"},
+                "description": "One entry per subject you sent, for this member."}}}
+
+D["ProtectionWriteData"] = {"type": "object", "title": "ProtectionWriteData", "properties": {
+    "catalogueVersion": s("string", "Tells the app whether its copy of the category and app "
+                                    "catalogues is current."),
+    "members": {"type": "array", "items": {"$ref": "#/definitions/MemberWriteOutcome"},
+                "description": "One entry per member you listed - the same shape as the read's "
+                               "`members[]`, so outcomes line up with status."}}}
+D["ProtectionWriteApiResponse"] = api_wrap("ProtectionWriteApiResponse", "ProtectionWriteData")
+
+D["ConsentRequest"] = strict("ConsentRequest",
+    "Which members to ask, and for which services. Both required - there is no form of this request "
+    "that means 'everyone' or 'everything'.",
+    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string"),
+        "description": "Members to ask. The caller must be allowed to manage each one."},
+     "services": {"type": "array", "minItems": 1, "items": s("string", "Service.", enum=SERVICES),
+        "description": "Services to ask about. No `enabled` flag here: requesting consent has only "
+                       "one direction, so a boolean would have nothing to express."}},
+    ["membershipIds", "services"])
+
+D["ConsentResult"] = {"type": "object", "title": "ConsentResult", "properties": {
+    "membershipId": s("string"),
+    "service": s("string", "Which service this consent covers.", enum=SERVICES),
+    "consentStatus": s("string", "State after the call.", enum=CONSENT),
+    "requestedAt": s("string", "When the request was sent, or null if none was needed.",
+                     format="date-time"),
+    "expiresAt": s("string", "Requests expire after 7 days.", format="date-time"),
+    "message": s("string"),
+    "errorCode": s("string", "SH-xxxxx when this entry failed, else null.")}}
+D["ConsentData"] = {"type": "object", "title": "ConsentData", "properties": {
+    "results": {"type": "array", "items": {"$ref": "#/definitions/ConsentResult"},
+                "description": "One entry per member x service combination requested."}}}
+D["ConsentApiResponse"] = api_wrap("ConsentApiResponse", "ConsentData")
+
+D["DomainToggle"] = strict("DomainToggle",
+    "Desired list membership of one domain. " + FLAG_RULE,
+    {"domain": s("string", "Bare domain, no scheme or path.", example="khanacademy.org"),
+     "listed": s("boolean", "true puts it on the list, false takes it off.")},
+    ["domain", "listed"])
+
+D["ListsWriteRequest"] = strict("ListsWriteRequest",
+    "Family allow / deny list changes. Always family-scoped - the path says so, and Whalebone has no "
+    "per-device list - so there is no `target`. Merged onto the current lists; v2.0's `REPLACE` is "
+    "removed because replace on a family-shared list is a lost update waiting to happen.",
+    {"allow": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
+               "description": "Always-allowed domains."},
+     "deny": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
+              "description": "Always-blocked domains."}},
+    [])
 D["ListsApiResponse"] = api_wrap("ListsApiResponse", "ListsSection")
 
 D["ActivityCounts"] = {"type": "object", "properties": {
@@ -678,8 +872,13 @@ D["ActivityData"] = {"type": "object", "properties": {
     "nextCursor": s("string", "Null when there is no more")}}
 D["ActivityApiResponse"] = api_wrap("ActivityApiResponse", "ActivityData")
 
-D["PairingRequest"] = {"type": "object", "required": ["membershipId", "action"], "properties": {
-    "membershipId": s("string"), "action": s("string", enum=["PAIR", "UNPAIR"])}}
+D["PairingRequest"] = strict("PairingRequest",
+    "Pairing is always for exactly one member, so it takes a single `membershipId` rather than the "
+    "`membershipIds` list the protection write uses - there is no multi-member pairing.",
+    {"membershipId": s("string", "The member whose app is being paired."),
+     "action": s("string", "PAIR issues a single-use token. UNPAIR revokes at Whalebone.",
+                 enum=["PAIR", "UNPAIR"])},
+    ["membershipId", "action"])
 D["PairingData"] = {"type": "object", "properties": {
     "membershipId": s("string"), "action": s("string", enum=["PAIR", "UNPAIR"]),
     "status": s("string", enum=["ISSUED", "REVOKED"]),

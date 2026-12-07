@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "da136698-be63-409b-ab1a-880bfbbfc8f2",
     "name": "Whalebone — Airtel Family Safety (flows 1–11)",
-    "description": "Every Whalebone call in the Airtel Family Safety integration, organised by the 10 documented flows plus app pairing.\n\nSETUP\n1. Set the collection variables: wbAccessKey, wbSecretKey, familyId, msisdn.\n2. Device Management base URL: https://retail.apac-01.whalebone.io/3\n   Events / Content base URL:  https://api.apac-01.whalebone.io/whalebone/2\n\nAUTH: Wb-Access-Key + Wb-Secret-Key headers are CONFIRMED for the Events/Content API. The Device Management API auth scheme must be confirmed against https://apidocs.whalebone.io/devicemanagement/ - if it differs, change it once at collection level.\n\nTHREE TRAPS THIS COLLECTION ENCODES\n1. FULL REPLACEMENT - PUT on /devices/{id}, /filter, /applications and the allow/deny lists replaces the WHOLE object. Anything omitted is silently cleared. Always run the GET first; the test scripts capture the current state into collection variables for you.\n2. BILLING - a device is billable from creation, with or without tags. tags:[] does NOT stop billing; only DELETE /management/devices/{id} does.\n3. 404 IS NORMAL - on the subscription and device GETs, 404 means 'not provisioned yet', which is the signal to POST. It is not an error.\n\nNOT AVAILABLE YET: 5.1 Summary API (in development), 6.11 blocked count & history.\n\nBEFE WIRING: every request description ends with a 'BEFE v2.0 ->' line naming the BEFE Layer-3 v2.0 operation that makes this call. The six BEFE operations are GET /protection, POST /protection/services, POST /protection/settings, POST /protection/lists, GET /protection/activity and POST /protection/pairing. See befe-swagger.json and BEFE-Protection-HLD-LLD.md.",
+    "description": "Every Whalebone call in the Airtel Family Safety integration, organised by the 10 documented flows plus app pairing.\n\nSETUP\n1. Set the collection variables: wbAccessKey, wbSecretKey, familyId, msisdn.\n2. Device Management base URL: https://retail.apac-01.whalebone.io/3\n   Events / Content base URL:  https://api.apac-01.whalebone.io/whalebone/2\n\nAUTH: Wb-Access-Key + Wb-Secret-Key headers are CONFIRMED for the Events/Content API. The Device Management API auth scheme must be confirmed against https://apidocs.whalebone.io/devicemanagement/ - if it differs, change it once at collection level.\n\nTHREE TRAPS THIS COLLECTION ENCODES\n1. FULL REPLACEMENT - PUT on /devices/{id}, /filter, /applications and the allow/deny lists replaces the WHOLE object. Anything omitted is silently cleared. Always run the GET first; the test scripts capture the current state into collection variables for you.\n2. BILLING - a device is billable from creation, with or without tags. tags:[] does NOT stop billing; only DELETE /management/devices/{id} does.\n3. 404 IS NORMAL - on the subscription and device GETs, 404 means 'not provisioned yet', which is the signal to POST. It is not an error.\n\nNOT AVAILABLE YET: 5.1 Summary API (in development), 6.11 blocked count & history.\n\nBEFE WIRING: every request description ends with a 'BEFE v3.0 ->' line naming the BEFE Layer-3 v2.0 operation that makes this call. The six BEFE operations are GET /protection, POST /protection, POST /protection/consent, POST /protection/lists, GET /protection/activity and POST /protection/pairing. /protection/consent makes no Whalebone call - consent is BEFE state only. See befe-swagger.json and BEFE-Protection-HLD-LLD.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "36838060"
   },
@@ -58,7 +58,7 @@
                 "{{familyId}}"
               ]
             },
-            "description": "404 = the family does not exist yet -> run 1.2.\n200 = found, nothing more to do.\n\nThe test script sets {{familyExists}}.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - step 1 of ensure-subscription"
+            "description": "404 = the family does not exist yet -> run 1.2.\n200 = found, nothing more to do.\n\nThe test script sets {{familyExists}}.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - step 1 of ensure-subscription"
           },
           "response": []
         },
@@ -113,7 +113,7 @@
                 "subscriptions"
               ]
             },
-            "description": "Creates the family ONLY - no devices, no tags. The family itself is not billed.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - step 2 of ensure-subscription, on 404"
+            "description": "Creates the family ONLY - no devices, no tags. The family itself is not billed.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - step 2 of ensure-subscription, on 404"
           },
           "response": []
         }
@@ -175,7 +175,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "404 = this member has no device yet -> run 2.2.\n200 = the device already exists -> use Flow 3 instead.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - step 1 of ensure-device"
+            "description": "404 = this member has no device yet -> run 2.2.\n200 = the device already exists -> use Flow 3 instead.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - step 1 of ensure-device"
           },
           "response": []
         },
@@ -235,7 +235,7 @@
                 "devices"
               ]
             },
-            "description": "Creates the member's device WITH the service turned on. The admin is a device like every other member.\n\nBILLING starts here. TOO_MANY_RECORDS if the family is full.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - step 2 of ensure-device, on 404. Sets result.provisionedNow=true, billableNow=true"
+            "description": "Creates the member's device WITH the service turned on. The admin is a device like every other member.\n\nBILLING starts here. TOO_MANY_RECORDS if the family is full.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - step 2 of ensure-device, on 404. Sets result.provisionedNow=true, billableNow=true"
           },
           "response": []
         }
@@ -297,7 +297,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "Read the current tags, name and friendly_name. The test script captures them into collection variables so 3.2 can resend them.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - read half of the read-modify-write on tags"
+            "description": "Read the current tags, name and friendly_name. The test script captures them into collection variables so 3.2 can resend them.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - read half of the read-modify-write on tags"
           },
           "response": []
         },
@@ -353,7 +353,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "Everything read in 3.1, WITH the new tag added.\n\nFULL REPLACEMENT - name and friendly_name must be resent or they are cleared.\nEdit the tags array to match what 3.1 returned plus the new service.\n\nBEFE v2.0 -> POST /protection/services (ENABLE) - write half. One BEFE call can add several tags here at once"
+            "description": "Everything read in 3.1, WITH the new tag added.\n\nFULL REPLACEMENT - name and friendly_name must be resent or they are cleared.\nEdit the tags array to match what 3.1 returned plus the new service.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:true}]} - write half. One BEFE call can add several tags here at once"
           },
           "response": []
         }
@@ -415,7 +415,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "Read the current device before removing a tag.\n\nBEFE v2.0 -> POST /protection/services (DISABLE) - read half of the read-modify-write on tags"
+            "description": "Read the current device before removing a tag.\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:false}]} - read half of the read-modify-write on tags"
           },
           "response": []
         },
@@ -471,7 +471,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "Everything read in 4.1, WITHOUT the removed tag. Send \"tags\": [] if no service is left.\n\nThe device stays provisioned and stays BILLABLE with tags: [].\n\nBEFE v2.0 -> POST /protection/services (DISABLE) - write half. billableNow stays true by design"
+            "description": "Everything read in 4.1, WITHOUT the removed tag. Send \"tags\": [] if no service is left.\n\nThe device stays provisioned and stays BILLABLE with tags: [].\n\nBEFE v3.0 -> POST /protection {services:[{...,enabled:false}]} - write half. billableNow stays true by design"
           },
           "response": []
         }
@@ -524,7 +524,7 @@
                 "protection-status"
               ]
             },
-            "description": "IN DEVELOPMENT - expect 404 until Whalebone ships it.\n\nOne call per family returning, for each member: the services that are on, the features under each service and each feature's status (active / blocked / not-configured / disabled) + inactivity_reason.\n\nPath taken from the Summary API note; CONFIRM with Whalebone when delivered.\n\nBEFE v2.0 -> GET /protection (no params) - the preferred path; response source=SUMMARY_API"
+            "description": "IN DEVELOPMENT - expect 404 until Whalebone ships it.\n\nOne call per family returning, for each member: the services that are on, the features under each service and each feature's status (active / blocked / not-configured / disabled) + inactivity_reason.\n\nPath taken from the Summary API note; CONFIRM with Whalebone when delivered.\n\nBEFE v3.0 -> GET /protection (no params) - the preferred path; response source=SUMMARY_API"
           },
           "response": []
         },
@@ -567,7 +567,7 @@
                 "devices"
               ]
             },
-            "description": "Members and their tags, which tell which services are ON.\nDoes NOT return the features under each service - use 5.3-5.5 per member.\n\nBEFE v2.0 -> GET /protection (no params) - fallback path; response source=DEVICE_APIS"
+            "description": "Members and their tags, which tell which services are ON.\nDoes NOT return the features under each service - use 5.3-5.5 per member.\n\nBEFE v3.0 -> GET /protection (no params) - fallback path; response source=DEVICE_APIS"
           },
           "response": []
         },
@@ -617,7 +617,7 @@
                 "filter"
               ]
             },
-            "description": "Blocked threat types (Device safety), content types (Content filtering) and advertisement (Ad blocking).\n\nBEFE v2.0 -> GET /protection?membershipId&include=FILTER"
+            "description": "Blocked threat types (Device safety), content types (Content filtering) and advertisement (Ad blocking).\n\nBEFE v3.0 -> GET /protection?membershipId&include=FILTER"
           },
           "response": []
         },
@@ -665,7 +665,7 @@
                 "applications"
               ]
             },
-            "description": "Blocked apps.\n\nBEFE v2.0 -> GET /protection?membershipId&include=APPS"
+            "description": "Blocked apps.\n\nBEFE v3.0 -> GET /protection?membershipId&include=APPS"
           },
           "response": []
         },
@@ -708,7 +708,7 @@
                 "scheduled-filter"
               ]
             },
-            "description": "Content filter schedules.\n\nBEFE v2.0 -> GET /protection?membershipId&include=SCHEDULE"
+            "description": "Content filter schedules.\n\nBEFE v3.0 -> GET /protection?membershipId&include=SCHEDULE"
           },
           "response": []
         }
@@ -769,7 +769,7 @@
                 }
               ]
             },
-            "description": "List of blocked dangerous websites. Use scroll=true for more than one page.\nSwap device_id for subscription_id={{familyId}} for the whole family.\n\nGAP: only `days=N` is documented - there is no timestamp_from/timestamp_to, so a CALENDAR MONTH ('Blocked this month') cannot be expressed. Response schema is also undocumented.\n\nBEFE v2.0 -> GET /protection/activity?category=THREATS -> ActivityEvent.category=THREATS"
+            "description": "List of blocked dangerous websites. Use scroll=true for more than one page.\nSwap device_id for subscription_id={{familyId}} for the whole family.\n\nGAP: only `days=N` is documented - there is no timestamp_from/timestamp_to, so a CALENDAR MONTH ('Blocked this month') cannot be expressed. Response schema is also undocumented.\n\nBEFE v3.0 -> GET /protection/activity?category=THREATS -> ActivityEvent.category=THREATS"
           },
           "response": []
         },
@@ -820,7 +820,7 @@
                 }
               ]
             },
-            "description": "List of links blocked by URL inspection, up to 90 days back. Repeat device_id for up to 50 members.\n\nGAP: the specification (url-events-api.yaml) was never supplied, so neither the response schema nor the source channel (SMS / WhatsApp / browser) can be confirmed.\n\nBEFE v2.0 -> GET /protection/activity?category=SCAM_LINKS -> ActivityEvent.sourceChannel (UNKNOWN until W-1)"
+            "description": "List of links blocked by URL inspection, up to 90 days back. Repeat device_id for up to 50 members.\n\nGAP: the specification (url-events-api.yaml) was never supplied, so neither the response schema nor the source channel (SMS / WhatsApp / browser) can be confirmed.\n\nBEFE v3.0 -> GET /protection/activity?category=SCAM_LINKS -> ActivityEvent.sourceChannel (UNKNOWN until W-1)"
           },
           "response": []
         },
@@ -870,7 +870,7 @@
                 "filter"
               ]
             },
-            "description": "Returns the COMPLETE lists of threat types and content types with their blocked status.\n\nBEFE v2.0 -> GET /protection?include=FILTER, and the pre-read inside POST /protection/settings {filter}"
+            "description": "Returns the COMPLETE lists of threat types and content types with their blocked status.\n\nBEFE v3.0 -> GET /protection?include=FILTER, and the pre-read inside POST /protection {filter}"
           },
           "response": []
         },
@@ -927,7 +927,7 @@
                 "filter"
               ]
             },
-            "description": "Send the COMPLETE threats and contents lists from 6.7, with your changes applied.\n\nFULL REPLACEMENT: any threat or content type left out becomes NOT blocked - including the device-safety threat types and `advertisement` (ad blocking). Always send both complete lists.\n\nThe body below is a MINIMAL EXAMPLE. Replace it with {{currentThreats}} / {{currentContents}} captured by 6.7, edited.\n\nBEFE v2.0 -> POST /protection/settings {filter} - BEFE expands UI categories to content types and merges"
+            "description": "Send the COMPLETE threats and contents lists from 6.7, with your changes applied.\n\nFULL REPLACEMENT: any threat or content type left out becomes NOT blocked - including the device-safety threat types and `advertisement` (ad blocking). Always send both complete lists.\n\nThe body below is a MINIMAL EXAMPLE. Replace it with {{currentThreats}} / {{currentContents}} captured by 6.7, edited.\n\nBEFE v3.0 -> POST /protection {filter} - BEFE expands UI categories to content types and merges"
           },
           "response": []
         },
@@ -975,7 +975,7 @@
                 "applications"
               ]
             },
-            "description": "Returns the WHOLE app catalogue with each app's blocked status.\n\nGAP: the response field list is undocumented - unknown whether app display names / icons are returned or only ids. No paging or search on a large catalogue.\n\nBEFE v2.0 -> GET /protection?include=APPS, and the pre-read inside POST /protection/settings {apps}"
+            "description": "Returns the WHOLE app catalogue with each app's blocked status.\n\nGAP: the response field list is undocumented - unknown whether app display names / icons are returned or only ids. No paging or search on a large catalogue.\n\nBEFE v3.0 -> GET /protection?include=APPS, and the pre-read inside POST /protection {apps}"
           },
           "response": []
         },
@@ -1032,7 +1032,7 @@
                 "applications"
               ]
             },
-            "description": "Send EVERY app that should be blocked.\n\nApps NOT listed become UNBLOCKED. App IDs must exist in the catalogue returned by 6.9.\n\nBEFE v2.0 -> POST /protection/settings {apps} - BEFE merges block[]/unblock[] onto the current list"
+            "description": "Send EVERY app that should be blocked.\n\nApps NOT listed become UNBLOCKED. App IDs must exist in the catalogue returned by 6.9.\n\nBEFE v3.0 -> POST /protection {apps} - BEFE merges block[]/unblock[] onto the current list"
           },
           "response": []
         },
@@ -1089,7 +1089,7 @@
                 }
               ]
             },
-            "description": "NOT AVAILABLE YET (Requirements No. 12).\n\nDISCREPANCY TO RESOLVE: the latest flow table says only 'New endpoint - not available yet', while the earlier Content API tab specified GET /content/search and GET /content/stats with full parameters and a response schema, available by Fri 18 Dec 2026. This request is built from that earlier spec and is expected to fail until Whalebone confirms which is correct.\n\nBEFE v2.0 -> GET /protection/activity?category=CONTENT,ADS -> 501 SH-50100 until released"
+            "description": "NOT AVAILABLE YET (Requirements No. 12).\n\nDISCREPANCY TO RESOLVE: the latest flow table says only 'New endpoint - not available yet', while the earlier Content API tab specified GET /content/search and GET /content/stats with full parameters and a response schema, available by Fri 18 Dec 2026. This request is built from that earlier spec and is expected to fail until Whalebone confirms which is correct.\n\nBEFE v3.0 -> GET /protection/activity?category=CONTENT,ADS -> 501 SH-50100 until released"
           },
           "response": []
         },
@@ -1144,7 +1144,7 @@
                 }
               ]
             },
-            "description": "NOT AVAILABLE YET. From the earlier Content API tab: counts per content type and per app.\ncontent_types=advertisement gives the AD BLOCKING count; other types give content filtering.\n\nCounting rule: a record counts once in `total` and once under EACH of its content types and apps, so per-type counts can exceed total.\n\nBEFE v2.0 -> GET /protection/activity?countsOnly=true -> ActivityCounts.content / .ads"
+            "description": "NOT AVAILABLE YET. From the earlier Content API tab: counts per content type and per app.\ncontent_types=advertisement gives the AD BLOCKING count; other types give content filtering.\n\nCounting rule: a record counts once in `total` and once under EACH of its content types and apps, so per-type counts can exceed total.\n\nBEFE v3.0 -> GET /protection/activity?countsOnly=true -> ActivityCounts.content / .ads"
           },
           "response": []
         }
@@ -1193,7 +1193,7 @@
                 "scheduled-filter"
               ]
             },
-            "description": "Current schedules per content type.\n\nBEFE v2.0 -> GET /protection?include=SCHEDULE, and the pre-read inside POST /protection/settings {schedule}"
+            "description": "Current schedules per content type.\n\nBEFE v3.0 -> GET /protection?include=SCHEDULE, and the pre-read inside POST /protection {schedule}"
           },
           "response": []
         },
@@ -1250,7 +1250,7 @@
                 "scheduled-filter"
               ]
             },
-            "description": "Whole hours only (HH:00). A schedule applies only to content types switched ON in /filter.\nTurning Parental control off deletes the schedules - they are NOT restored on re-enable.\n\nBEFE v2.0 -> POST /protection/settings {schedule} - BEFE validates whole hours and category-is-blocked first"
+            "description": "Whole hours only (HH:00). A schedule applies only to content types switched ON in /filter.\nTurning Parental control off deletes the schedules - they are NOT restored on re-enable.\n\nBEFE v3.0 -> POST /protection {schedule} - BEFE validates whole hours and category-is-blocked first"
           },
           "response": []
         }
@@ -1299,7 +1299,7 @@
                 "whitelist"
               ]
             },
-            "description": "Family-level allow list. Applies to every device in the family.\n\nBEFE v2.0 -> GET /protection?include=LISTS -> ListsSection.allow"
+            "description": "Family-level allow list. Applies to every device in the family.\n\nBEFE v3.0 -> GET /protection?include=LISTS -> ListsSection.allow"
           },
           "response": []
         },
@@ -1342,7 +1342,7 @@
                 "blacklist"
               ]
             },
-            "description": "Family-level deny list. Applies to every device in the family.\n\nBEFE v2.0 -> GET /protection?include=LISTS -> ListsSection.deny"
+            "description": "Family-level deny list. Applies to every device in the family.\n\nBEFE v3.0 -> GET /protection?include=LISTS -> ListsSection.deny"
           },
           "response": []
         },
@@ -1399,7 +1399,7 @@
                 "whitelist"
               ]
             },
-            "description": "Send the COMPLETE list - read 8.1 first and merge, or entries are lost.\n\nBEFE v2.0 -> POST /protection/lists {list:ALLOW} - ADD/REMOVE merged by BEFE, REPLACE sent as-is"
+            "description": "Send the COMPLETE list - read 8.1 first and merge, or entries are lost.\n\nBEFE v3.0 -> POST /protection/lists {allow:[{domain,listed}]} - ADD/REMOVE merged by BEFE, REPLACE sent as-is"
           },
           "response": []
         },
@@ -1456,7 +1456,7 @@
                 "blacklist"
               ]
             },
-            "description": "Send the COMPLETE list - read 8.2 first and merge, or entries are lost.\n\nBEFE v2.0 -> POST /protection/lists {list:DENY} - ADD/REMOVE merged by BEFE, REPLACE sent as-is"
+            "description": "Send the COMPLETE list - read 8.2 first and merge, or entries are lost.\n\nBEFE v3.0 -> POST /protection/lists {deny:[{domain,listed}]} - ADD/REMOVE merged by BEFE, REPLACE sent as-is"
           },
           "response": []
         }
@@ -1504,7 +1504,7 @@
                 "{{msisdn}}"
               ]
             },
-            "description": "When the admin removes the member, or the number leaves Airtel.\n\nRemoves the device and all its settings. Billing for this device stops.\nNOTE: this is the ONLY way to stop billing - 'disable all services' (Flow 4) does NOT.\n\nBEFE v2.0 -> NOT Layer-3. Driven by circle member removal (Layer-1). The only call that stops billing"
+            "description": "When the admin removes the member, or the number leaves Airtel.\n\nRemoves the device and all its settings. Billing for this device stops.\nNOTE: this is the ONLY way to stop billing - 'disable all services' (Flow 4) does NOT.\n\nBEFE v3.0 -> NOT Layer-3. Driven by circle member removal (Layer-1). The only call that stops billing"
           },
           "response": []
         }
@@ -1552,7 +1552,7 @@
                 "{{familyId}}"
               ]
             },
-            "description": "*** DESTRUCTIVE AND IRREVERSIBLE ***\n\nDeletes the family and all its data: every member's device, settings, allow/deny lists and blocking history. Re-subscribing starts from scratch.\n\nNever call this to 'reset' a family. Gate behind explicit confirmation.\n\nBEFE v2.0 -> NOT app-facing. Driven by pack cancellation in billing/CRM, never by a user action in the app"
+            "description": "*** DESTRUCTIVE AND IRREVERSIBLE ***\n\nDeletes the family and all its data: every member's device, settings, allow/deny lists and blocking history. Re-subscribing starts from scratch.\n\nNever call this to 'reset' a family. Gate behind explicit confirmation.\n\nBEFE v3.0 -> NOT app-facing. Driven by pack cancellation in billing/CRM, never by a user action in the app"
           },
           "response": []
         }
@@ -1622,7 +1622,7 @@
                 "pair-app"
               ]
             },
-            "description": "Returns pairing_response.token for this device. Single use - a new PAIR invalidates the previous token.\n\nCalled from the Airtel backend so the API key never reaches the handset.\n\nBEFE v2.0 -> POST /protection/pairing {action:PAIR} - BEFE returns only the token, never the API key"
+            "description": "Returns pairing_response.token for this device. Single use - a new PAIR invalidates the previous token.\n\nCalled from the Airtel backend so the API key never reaches the handset.\n\nBEFE v3.0 -> POST /protection/pairing {action:PAIR} - BEFE returns only the token, never the API key"
           },
           "response": []
         },
@@ -1679,7 +1679,7 @@
                 "unpair-app"
               ]
             },
-            "description": "Removes the app pairing for this device at Whalebone.\n\nBEFE v2.0 -> POST /protection/pairing {action:UNPAIR}"
+            "description": "Removes the app pairing for this device at Whalebone.\n\nBEFE v3.0 -> POST /protection/pairing {action:UNPAIR}"
           },
           "response": []
         }

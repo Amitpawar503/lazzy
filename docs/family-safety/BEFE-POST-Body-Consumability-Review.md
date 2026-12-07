@@ -1,5 +1,9 @@
 # BEFE POST bodies — consumability review
 
+> **Status: 7 of 10 findings implemented as protection v3.0.** See *Resolution* below. One rejection in
+> this review was **reversed** — merging the two protection writes — and the reasoning is recorded
+> there rather than quietly dropped. F-5, F-9 and F-10 remain open and are Layer-2.
+
 | | |
 |---|---|
 | **Scope** | Every write body in the BEFE layer — 4 in `befe-swagger.json` v2.0 (protection), 2 in `befe-layer2-swagger.json` v1.4 (check-in, SOS). Layer-1 is read-only. |
@@ -11,18 +15,18 @@
 
 ## Findings
 
-| # | Finding | Severity | Breaking |
-|---|---|---|---|
-| **F-1** | **Three different identifiers for one person across the layer** — a read gives you an id neither write layer accepts | **High** | Yes |
-| **F-2** | `schedule` replaces while `filter` and `apps` merge — **in the same body**, with the difference stated only in prose | **High** | No (additive) |
-| **F-3** | `{block:[x], unblock:[x]}` has **no defined outcome** | **High** | Yes (narrow) |
-| **F-4** | `membershipId` optional on `/protection/services`, where omitting it means **the whole family** | **High** | Yes (narrow) |
-| **F-5** | `CheckinActionRequest` — 12 fields, 1 required, 5 actions; `DISMISS` uses 2 and must ignore 10 | Medium | Yes |
-| **F-6** | Two idioms for "set a flag" in one body: `[{id, blocked}]` and `block[]`/`unblock[]` | Medium | Yes (narrow) |
-| **F-7** | `requestConsent` is a boolean that changes what `ENABLE` does | Medium | Yes (narrow) |
-| **F-8** | Moving a domain between allow and deny is **not expressible** in one call | Medium | No (additive) |
-| **F-9** | SOS location is a **string** `"19.0760,72.8777"` while the rest of the product uses typed lat/long | Medium | Yes |
-| **F-10** | Two idempotency mechanisms — header in Layer-3, in-body client id in Layer-2 | Low | No |
+| # | Finding | Severity | Breaking | Resolution |
+|---|---|---|---|---|
+| **F-1** | **Three different identifiers for one person across the layer** — a read gives you an id neither write layer accepts | **High** | Yes | **Fixed for protection** in v3.0 (`membershipIds`, same id the read returns). Layer-2 open |
+| **F-2** | `schedule` replaces while `filter` and `apps` merge — **in the same body**, with the difference stated only in prose | **High** | No (additive) | **Fixed** — the replace semantics are now in the field description in the schema, not prose. Asymmetry kept; see §Resolution |
+| **F-3** | `{block:[x], unblock:[x]}` has **no defined outcome** | **High** | Yes (narrow) | **Fixed** — `AppToggle {appId, blocked}`; the state cannot be expressed |
+| **F-4** | `membershipId` optional on `/protection/services`, where omitting it means **the whole family** | **High** | Yes (narrow) | **Fixed** — `membershipIds` required, `minItems: 1` |
+| **F-5** | `CheckinActionRequest` — 12 fields, 1 required, 5 actions; `DISMISS` uses 2 and must ignore 10 | Medium | Yes | Open — Layer-2 |
+| **F-6** | Two idioms for "set a flag" in one body: `[{id, blocked}]` and `block[]`/`unblock[]` | Medium | Yes (narrow) | **Fixed** — one idiom, `{subject, desiredState}`, everywhere |
+| **F-7** | `requestConsent` is a boolean that changes what `ENABLE` does | Medium | Yes (narrow) | **Fixed** — consent is now its own operation, `POST /protection/consent` |
+| **F-8** | Moving a domain between allow and deny is **not expressible** in one call | Medium | No (additive) | **Fixed** — one call: `{allow:[{d,listed:false}], deny:[{d,listed:true}]}` |
+| **F-9** | SOS location is a **string** `"19.0760,72.8777"` while the rest of the product uses typed lat/long | Medium | Yes | Open — Layer-2 |
+| **F-10** | Two idempotency mechanisms — header in Layer-3, in-body client id in Layer-2 | Low | No | Open — Layer-2 in-body client id unchanged |
 
 ---
 
@@ -197,6 +201,10 @@ It also admits a meaningless combination: `{action: "DISABLE", requestConsent: t
 
 `action` becomes `ENABLE | DISABLE | REQUEST_CONSENT` — one switch, three values, no invalid pairs.
 
+**Resolved differently in v3.0.** The `action` enum itself is gone — the desired state *is* the request — so there was no enum to fold the flag into. Requesting consent touches no settings, makes no Whalebone call and starts no billing, so it is a different operation and got its own endpoint: **`POST /protection/consent`**, taking `{membershipIds, services}`. The write returns `412 SH-41201` to point at it.
+
+Worth recording that the first cut of v3.0 dropped `requestConsent` and added nothing in its place, leaving a `412` that told you consent was needed with no way to request it. The regression was caught by re-reading this finding.
+
 ---
 
 ## F-8 — Moving a domain between lists takes two calls
@@ -317,11 +325,19 @@ Three concepts cover every protection write afterwards: **`scope`/`membershipId`
 
 ## Considered and rejected
 
-**Merge `/protection/services` into `/protection/settings`.** Tempting — first-run setup ("turn on Parental Control, block adult content, block TikTok, 8–11pm") is two calls today, with a window where billing has started and nothing is configured. Rejected because `services` legitimately accepts `scope: FAMILY` and the settings sections cannot: merging them creates a body where one section is valid family-wide and three are not. That is precisely the conditional-validity problem F-5 is about. Reducing the endpoint count by reintroducing the defect is not a win.
+**~~Merge `/protection/services` into `/protection/settings`.~~ — REVERSED, and done in v3.0.**
+
+The original rejection was right about the cost and wrong about it being unavoidable. It read: *"`services` legitimately accepts `scope: FAMILY` and the settings sections cannot: merging them creates a body where one section is valid family-wide and three are not."* True — **if scope is an enum.** The merge was attempted with `target: {scope, membershipId}` and immediately reproduced exactly that defect: `{"scope":"FAMILY"}` plus `filter` passed the schema and was rejected at runtime with a `400`.
+
+Replacing the enum with an explicit `membershipIds` list dissolves it. Applying one filter change to three members is perfectly well defined, so **every section is valid for every request** — there is no combination that passes the schema and then fails. "Turn everything off for the whole family" becomes that list with every member in it, which the app already holds from the read.
+
+That also made F-4 moot in a stronger way than the original fix: not only is the field required, there is no longer a form of the request that means "everyone" without naming them. A member added between the read and the write is never silently swept in.
+
+**What the merge buys** is what the original note already conceded: first-run setup was two calls with a window where billing had started and nothing was configured, and the second call returned `404 SH-40402` if the app got the order wrong. One call now provisions and applies in one pass.
 
 **`oneOf` + `discriminator` for the action bodies.** The correct expression of F-5, and unavailable: these are Swagger 2.0 specs. Worth revisiting only as part of a move to OpenAPI 3.0, which is a separate decision with its own toolchain cost.
 
-**A shared `target` object on every write.** Symmetrical, but `settings` and `pairing` genuinely take exactly one member while `services` takes many or the family. Forcing one shape would make `{"target":{"scope":"FAMILY"}}` structurally valid on `settings`, where it means nothing. The asymmetry is real, so the schemas should show it.
+**A shared `target` object on every write.** Still rejected, and v3.0 follows it: there is no `target` wrapper. The protection write takes `membershipIds` (one or many), pairing takes a single `membershipId` because there is no multi-member pairing, and the lists take neither because the path already says family and Whalebone has no per-device list. Each body carries exactly the scope information it needs — the asymmetry is real, so the schemas show it.
 
 **`dryRun` on destructive writes.** The `results[]` response already reports per-item outcomes, and a preview that cannot bind the subsequent write is a second source of truth. Not worth it.
 
@@ -340,6 +356,29 @@ Three concepts cover every protection write afterwards: **`scope`/`membershipId`
 **Breaking-change assessment.** F-2 and F-8 are additive — `mode` defaults to the current behaviour and the new `domains` shape can be accepted alongside the old one. F-3, F-4, F-6, F-7 are breaking but narrow: each removes a form that is either undefined, dangerous, or redundant, and all four can be served by accepting both shapes for one release with the old form logged as deprecated. F-1, F-5 and F-9 are genuinely breaking and need a client release.
 
 Before any of it: **confirm whether Layer-2 is live against shipped app builds.** Layer-1 is, which is why its envelope was left alone in the unified spec. If Layer-2 is too, F-5 and F-9 move behind a version boundary and the recommendation above reorders.
+
+## Resolution — implemented as protection v3.0
+
+Seven of the ten findings are fixed in `befe-swagger.json` **v3.0** (`BEFE-Protection-API-Contract-Confluence.md`). The three that remain — **F-5**, **F-9**, **F-10** — are all Layer-2 and wait for Layer-2 to be opened.
+
+| | v2.0 | v3.0 |
+|---|---|---|
+| Protection operations | 6 | **6** (2 writes merged, consent split out) |
+| Write body idioms | 4 | **1** |
+| Request objects declaring `required` | 4 of 9 | **13 of 13** |
+| Request objects rejecting unknown fields | 0 | **12 of 13** |
+| Enum fields with no description | 6 | **0** |
+| Whole-hour rule enforced by schema | no | **yes** (`pattern`) |
+| Calls to enable a service *and* configure it | 2, ordered, racy | **1** |
+| Calls to move a domain between lists | 2 | **1** |
+| Field combinations valid in schema, rejected at runtime | 1 (`include` on the read) | **1** (`include` on the read; none on any write) |
+
+Two things v3.0 changed that this review had not asked for:
+
+- **The verbs are gone.** `ENABLE`/`DISABLE`/`ADD`/`REMOVE` no longer exist; the desired state is the request. Besides removing a value that can disagree with its payload, this made mixing on and off in one call possible — v2.0 had a single `action` for the whole `services` array, so turning Ad Blocking on while turning Parental Control off took two round-trips.
+- **`REPLACE` on the lists was removed rather than kept behind a `mode`.** On a list shared by the whole family, replace is a lost update waiting to happen: the admin reads, another change lands, the replace silently deletes it. F-2's `mode` proposal was for the *settings* body; for the lists the delta form is both simpler and safer.
+
+`ScheduleEntry` is the one object without `additionalProperties: false`, because it is shared by the read and the write, and strictness on a response object breaks a client the first time BEFE adds a field.
 
 ## 14. Change log
 

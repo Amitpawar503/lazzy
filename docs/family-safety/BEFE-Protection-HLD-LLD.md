@@ -3,7 +3,8 @@
 | | |
 |---|---|
 | **Scope** | BEFE Layer-3 — the app-facing APIs for Device Safety, Parental Control and Ad Blocking, and their wiring to Whalebone |
-| **Swagger** | `befe-swagger.json` — **v2.0**, 6 operations |
+| **Swagger** | `befe-swagger.json` — **v3.0**, 6 operations |
+| **Body review** | `BEFE-POST-Body-Consumability-Review.md` — 10 findings, 7 fixed in v3.0 |
 | **Downstream** | Whalebone Device Management `https://retail.apac-01.whalebone.io/3` · Whalebone Events/Content `https://api.apac-01.whalebone.io/whalebone/2` · Airtel UCM |
 | **Postman** | `whalebone-collection/` — 31 requests, every one annotated with the BEFE operation that makes it |
 | **Supersedes** | `BEFE-DeviceSafety-Parental-API-Contract-Confluence.md` and `BEFE-DeviceSafety-Parental-HLD-LLD.md` (Layer-3 v1.0) |
@@ -18,7 +19,7 @@ v1.0 had 12 operations. v2.0 has 6. The count is the symptom; these three were t
 | # | v1.0 defect | Consequence | v2.0 fix |
 |---|---|---|---|
 | **1** | `GET /protection` advertised `include=SERVICES\|FILTER\|APPS\|SCHEDULE`, but `ProtectionStatusData` had **no fields** to carry filter, apps or schedule. Three of four enum values were accepted and silently ignored. | The member settings screen could not be served by the endpoint built for it. The app had to call `/protection` + `/filter` + `/apps` + `/schedule` — **4 round-trips**, ~600 ms on a 150 ms RTT. | `MemberProtection` carries real `filter`, `apps`, `schedule` sections. **1 round-trip, ~200 ms.** |
-| **2** | Filter, apps and schedule were three separate POSTs. | The settings screen saves them together. Filter could apply while apps failed — a half-saved screen with no transaction boundary and nothing to report it. | One `POST /protection/settings` with a per-section `results[]` and `status: PARTIAL`. |
+| **2** | Filter, apps and schedule were three separate POSTs. | The settings screen saves them together. Filter could apply while apps failed — a half-saved screen with no transaction boundary and nothing to report it. | One write with a per-subject `results[]` and `status: PARTIAL` — `POST /protection` as of v3.0. |
 | **3** | Whalebone was treated as the system of record. | It stores **no Airtel lifecycle**. "Since 13 Oct", "Turned on by Vaibhav" and the whole consent flow were **unrenderable** — the Device Safety screen could not be built as designed even with every Whalebone API working perfectly. | `ServiceState` carries `enabledAt`, `enabledBy`, `consent`, served from a **BEFE-owned store** (§6). |
 
 Defect 1 was found by checking the published swagger against its own response schema, not reported from the field. It would have surfaced as "include doesn't work" in integration week.
@@ -38,11 +39,11 @@ flowchart TB
         CTRL["ProtectionController<br/>6 operations"]
         subgraph HANDLERS["Handlers"]
             H1["ReadHandler<br/>GET /protection"]
-            H2["ServicesHandler<br/>POST /protection/services"]
-            H3["SettingsHandler<br/>POST /protection/settings"]
-            H4["ListsHandler<br/>POST /protection/lists"]
-            H5["ActivityHandler<br/>GET /protection/activity"]
-            H6["PairingHandler<br/>POST /protection/pairing"]
+            H2["WriteHandler<br/>POST /protection"]
+            H2b["ConsentHandler<br/>POST /protection/consent"]
+            H3["ListsHandler<br/>POST /protection/lists"]
+            H4["ActivityHandler<br/>GET /protection/activity"]
+            H5["PairingHandler<br/>POST /protection/pairing"]
         end
         subgraph CORE["Core services"]
             RMW["Read-Modify-Write engine<br/>the full-replacement guard"]
@@ -155,7 +156,7 @@ sequenceDiagram
     participant WB as Whalebone DM
     participant MEM as Member's phone
 
-    APP->>BEFE: POST /protection/services<br/>{membershipId, services:[DEVICE_SAFETY, AD_BLOCKING], action:ENABLE}
+    APP->>BEFE: POST /protection<br/>{membershipIds:[MEM-0002],<br/> services:[{DEVICE_SAFETY, enabled:true},<br/> {AD_BLOCKING, enabled:true}]}
     BEFE->>UCM: may caller manage this member?
     alt not allowed
         UCM-->>BEFE: no
@@ -193,7 +194,7 @@ Three things this flow settles.
 
 **Billing is a side effect of a toggle.** The device becomes billable at step 16, not at pack purchase and not at some later confirmation. `billableNow` is in the response so the app can say so, and so that nobody later has to reverse-engineer when charging began.
 
-**Consent gates Whalebone, not the other way round.** When consent is pending BEFE makes **no** Whalebone call at all and returns `PENDING_CONSENT`. Whalebone has no concept of consent, so if BEFE enabled first and asked after, protection would already be live on a member's phone before they agreed.
+**Consent gates Whalebone, not the other way round.** The write returns `412 SH-41201` and makes **no** Whalebone call; the app then calls `POST /protection/consent`, which sends the push and still touches no downstream state. Whalebone has no concept of consent, so if BEFE enabled first and asked after, protection would already be live on a member's phone before they agreed. Consent is its own operation rather than a flag on the write precisely because it changes nothing and bills nothing.
 
 **Two services, one write.** `[DEVICE_SAFETY, AD_BLOCKING]` is one read-modify-write on the tag array. This is what makes open decision **P-3** — whether Ad Blocking is its own toggle or part of Device Safety — a UI choice with **no contract change**.
 
@@ -224,7 +225,7 @@ sequenceDiagram
 
     rect rgb(255,243,224)
     Note over APP,WB: WRITE — delta only, read-modify-write per section
-    APP->>BEFE: POST /protection/settings<br/>{filter:{categories:[{SOCIAL_MEDIA, blocked:true}]},<br/> apps:{block:[tiktok], unblock:[instagram]}}
+    APP->>BEFE: POST /protection<br/>{membershipIds, filter:{categories:[{SOCIAL_MEDIA, blocked:true}]},<br/> apps:[{tiktok, blocked:true}, {instagram, blocked:false}]}
     par filter
         BEFE->>WB: GET .../filter
         WB-->>BEFE: complete current object
@@ -256,7 +257,7 @@ sequenceDiagram
     participant ST as BEFE store
     participant WB as Whalebone DM
 
-    APP->>BEFE: POST /protection/services<br/>{membershipId, services:[PARENTAL_CONTROL], action:DISABLE}
+    APP->>BEFE: POST /protection<br/>{membershipIds, services:[{PARENTAL_CONTROL, enabled:false}]}
     BEFE->>WB: GET /management/devices/{msisdn}
     WB-->>BEFE: tags:[device-safety, parental-control], name, friendly_name
     BEFE->>BEFE: remove parental-control<br/>KEEP name + friendly_name
@@ -478,15 +479,15 @@ The Whalebone key stays in the Channel BE credential proxy. The app receives onl
 ## 13. Build order
 
 1. **BEFE store + `GET /protection`** — unblocks the view page and the member screen; everything else reads through it.
-2. **`POST /protection/services`** with provisioning and consent — the first write, and the one that starts billing.
-3. **`POST /protection/settings`** with the read-modify-write engine — the highest-risk component, built once and used by every write.
-4. **`GET /protection/activity`** — threats and scam links now, content and ads behind the `501` until Whalebone releases them.
-5. **`POST /protection/pairing`** — needed before on-device features report anything but `APP_NOT_PAIRED`.
-6. **`POST /protection/lists`** — last, because P-1 may move the screen it serves.
+2. **`POST /protection`** + **`POST /protection/consent`** — one write handler built in two steps: first `services` with provisioning (the write that starts billing) alongside the consent endpoint that gates it, then `filter`/`apps`/`schedule` on the read-modify-write engine (the highest-risk component, used by every section).
+3. **`GET /protection/activity`** — threats and scam links now, content and ads behind the `501` until Whalebone releases them.
+4. **`POST /protection/pairing`** — needed before on-device features report anything but `APP_NOT_PAIRED`.
+5. **`POST /protection/lists`** — last, because P-1 may move the screen it serves.
 
 ## 14. Change log
 
 | Version | Date | Change |
 |---|---|---|
+| 3.0 | 2026-12-07 | Write bodies rewritten to one idiom (array of `{subject, desiredState}`); the two protection writes merged into `POST /protection`, mirroring the read; `ENABLE`/`DISABLE`/`ADD`/`REMOVE` verbs removed; scope is an explicit `membershipIds` list rather than a `scope` enum, so no write has a field combination that passes the schema and then fails; consent split out into `POST /protection/consent`; `REPLACE` removed from the lists; every request object made strict. Still 6 operations. Implements 7 of the 10 findings in `BEFE-POST-Body-Consumability-Review.md`. |
 | 2.0 | 2026-12-07 | Rewrite. 12 operations to 6. Fixed the `include` schema defect; unified the three settings writes with per-section `PARTIAL` reporting; added the BEFE-owned lifecycle, consent, alert-state, copy and category-map stores; added ETag and `blockedOnly`; added the `include`-requires-`membershipId` guard and `501` for unreleased content endpoints. Postman collection annotated with the BEFE operation behind every Whalebone call. |
 | 1.0 | 2026-12-04 | Initial Layer-3 — 12 operations across 8 paths. |
