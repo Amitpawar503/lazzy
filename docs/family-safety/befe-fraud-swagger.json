@@ -1,0 +1,1497 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Airtel Family Safety - BEFE (Guardian) Fraud Alert API",
+    "version": "1.0",
+    "description": "App-facing BEFE for the Airtel Family Safety fraud / spam call alerts.\nApp -> Channel BE (Guardian) -> FSC fraud APIs (`/fsc`), with UCM for names and\nthe circle's responder list.\n\nThree operations: read the live alerts, act on one as a responder, mark them\nread. Every response is wrapped in `{data, traceId, status, message, errors,\nstatusCode}`.\n\n## Why this is its own BEFE\n\nFSC v2.2 added the fraud APIs; they are served here rather than from Layer-1 or\nLayer-2 because this data behaves differently from everything in those specs.\n`callTimerSeconds` changes every second, so these reads are uncached while\nLayer-1 `/home` is an ETagged aggregate - opposite cache headers cannot share an\nendpoint. The write is responder-only and partly acts on somebody else's phone,\nwhich is authority neither existing spec carries. And Layer-1 is live against\nshipped app builds with a flat envelope, so adding a resource there would mean\ntouching a handset contract to ship a new feature.\n\nThe seam is one field the app already has: Layer-1 returns\n`activeAlert.alertType = FRAUD_SPAM` with an `alertId`, and the app follows that\nid into this spec. Nothing in Layer-1 or Layer-2 changed to enable fraud alerts.\nSettled fraud events stay in Layer-1 `GET /history?eventType=FRAUD` - live state\nhere, history there.\n\n## Consent and visibility\n\nA fraud alert tells the circle that a named relative is on a call with a\nspecific number. That is call metadata about an adult, shown to their family, so\nit is gated on the member's own consent: without it the alert is counted but\nneither detail nor actions are served, and the read returns 412 SH-41202.\nConsent is BEFE state - FSC has no concept of it - and is captured when the\nmember joins the circle or first enables the feature. `callerMsisdn` and\n`memberMsisdn` are always masked and are never written to a log in full.\n\n## What BEFE adds that FSC does not return\n\n`membershipId` (FSC returns only MSISDNs), display names and relations, the\n`narrative` line, `availableActions`, `actionsTaken` (FSC keeps no action log),\n`unread`, `pollAfterSeconds`, and the responder check that FSC does not perform.\n\n## Open items\n\n* **F-1 `END_CALL` has no downstream.** FSC records it; nothing ends the call.\n  Ending a third party's live call also needs a network capability and a consent\n  basis neither spec establishes. Returns 501 SH-50101 and is left out of\n  `availableActions` until both exist.\n* **F-2 `BLOCK_NUMBER` has no downstream.** Same shape: recorded, not applied.\n  Real blocking needs a network or DND blocklist integration.\n* **F-3 `capturedData` has no schema.** A free-text string carrying keywords,\n  bank names and amounts. Passed through opaque; needs a published schema from\n  the FSC team before anything parses it.\n* **F-4 FSC returns no action log.** `SpamAlertInfo` carries only the current\n  `status`, so BEFE keeps its own log to show who warned whom and when. Better\n  as a downstream field.\n* **F-5 `WARN` and `NOTIFY_MEMBER` overlap.** FSC distinguishes them; the\n  product difference (a responder's own words vs a stock notification) needs\n  confirming, or one of them should go.\n* **F-6 `otpCount` provenance.** Detecting that an OTP was read out during a\n  call is on-device work. Which component reports it, and over which API, is not\n  in FSC v2.2.\n* **F-7 No push contract.** The alert is useless if the circle learns about it\n  by polling. `POST /api/v1/alarm/incoming` looks like the intended carrier but\n  no `alarmType` for fraud is documented.\n* **F-8 502 is `SH-50302` here**, matching Layer-1 and Layer-2, while the\n  Protection BEFE uses `SH-50303` for the same condition. One of the two should\n  move; this spec follows the FSC-fronting pair.\n\nWiring, sequence diagrams and the HLD/LLD live beside this spec, not in it:\n`BEFE-FraudAlert-API-Contract-Confluence.md`, `BEFE-FraudAlert-HLD-LLD.md`, and\n`FSC-v2.2-BEFE-Impact-Analysis.md` for the Layer-1 / Layer-2 delta."
+  },
+  "host": "guardian.airtel.com",
+  "basePath": "/befe/fsc/v1",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "tags": [
+    {
+      "name": "Fraud alerts",
+      "description": "Live spam / fraud call alerts and responder actions"
+    }
+  ],
+  "paths": {
+    "/fraud-alerts": {
+      "get": {
+        "tags": [
+          "Fraud alerts"
+        ],
+        "summary": "Live fraud / spam alerts for the circle. Add ?alertId for one.",
+        "operationId": "getFraudAlerts",
+        "description": "The circle's live alerts, newest first. With `alertId` the array holds that one alert; without it, everything currently open.\n\n**This is live data and is never cached.** It is served `Cache-Control: no-store` with no ETag: `callTimerSeconds` moves every second, so a validator would miss on every request and buy nothing. Read `pollAfterSeconds` and wait that long - it is 5 during a call, 60 when alerts are open but no call is up, and 0 when nothing is live, which means stop polling.\n\n**History is not here.** Settled fraud events are part of the circle's timeline and stay in Layer-1 `GET /history?eventType=FRAUD`. This endpoint answers 'what is happening now', which is why it can afford to be uncached and small.\n\nDownstream: FSC GET /api/v1/fraud/alert/fetch, plus UCM for names and the circle's responder list, which FSC does not return.",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "type": "string",
+            "description": "Trace id; generated when absent and echoed as `traceId`."
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Circle id."
+          },
+          {
+            "name": "alertId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Return just this alert, in a one-element array."
+          },
+          {
+            "name": "msisdn",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Only alerts for this member."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "Active",
+              "Warned",
+              "Ended",
+              "Safe"
+            ],
+            "description": "Only alerts in this state. Omit for everything live, which is the normal case."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live alerts for the circle.",
+            "schema": {
+              "$ref": "#/definitions/FraudAlertListApiResponse"
+            },
+            "headers": {
+              "Cache-Control": {
+                "type": "string",
+                "description": "Always `no-store`."
+              }
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "alerts": [
+                    {
+                      "alertId": "SPM-88213",
+                      "familyId": "FAM1024",
+                      "membershipId": "M002",
+                      "memberMsisdn": "98100*****2",
+                      "memberDisplayName": "Mom",
+                      "callerMsisdn": "+9144*****77",
+                      "alertType": "OTP",
+                      "riskLevel": "HIGH",
+                      "status": "Active",
+                      "callActive": true,
+                      "callTimerSeconds": 184,
+                      "otpCount": 3,
+                      "narrative": "Mom is on a call flagged as fraud - 3 OTPs were read out",
+                      "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
+                      "availableActions": [
+                        "WARN",
+                        "NOTIFY_MEMBER",
+                        "MARK_SAFE"
+                      ],
+                      "actionsTaken": [],
+                      "unread": true,
+                      "startedAt": "2026-12-08T13:39:00Z",
+                      "lastUpdatedOn": "2026-12-08T13:42:04Z"
+                    },
+                    {
+                      "alertId": "SPM-88197",
+                      "familyId": "FAM1024",
+                      "membershipId": "M003",
+                      "memberMsisdn": "98100*****3",
+                      "memberDisplayName": "Dad",
+                      "callerMsisdn": "+9180*****12",
+                      "alertType": "SPAM",
+                      "riskLevel": "LOW",
+                      "status": "Warned",
+                      "callActive": false,
+                      "callTimerSeconds": 46,
+                      "otpCount": 0,
+                      "narrative": "Dad got a spam call - you sent him a warning",
+                      "capturedData": null,
+                      "availableActions": [
+                        "MARK_SAFE"
+                      ],
+                      "actionsTaken": [
+                        {
+                          "action": "WARN",
+                          "byMsisdn": "98100*****1",
+                          "byDisplayName": "Vaibhav",
+                          "at": "2026-12-08T11:02:10Z",
+                          "message": "Don't share any OTP",
+                          "outcome": "APPLIED"
+                        }
+                      ],
+                      "unread": false,
+                      "startedAt": "2026-12-08T11:01:12Z",
+                      "lastUpdatedOn": "2026-12-08T11:02:10Z"
+                    }
+                  ],
+                  "activeCount": 1,
+                  "pollAfterSeconds": 5
+                },
+                "traceId": "dajkkl_12373",
+                "status": "SUCCESS",
+                "message": "Fraud alerts fetched successfully",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing or invalid parameter.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing or invalid parameter.",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing or invalid parameter.",
+                    "field": "familyId"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token.",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this circle.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not a member of this circle.",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not a member of this circle.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle or member not found.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle or member not found.",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle or member not found.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "412": {
+            "description": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                "errors": [
+                  {
+                    "code": "SH-41202",
+                    "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 412
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred.",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service (FSC / Network) failed.",
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out.",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud-alerts/{alertId}/actions": {
+      "post": {
+        "tags": [
+          "Fraud alerts"
+        ],
+        "summary": "Record a responder action on one alert (warn, notify, mark safe).",
+        "operationId": "actOnFraudAlert",
+        "description": "**Responders only.** FSC performs no actor authorisation - it accepts any `responderMsisdn` sent to it - so BEFE checks the caller is a responder or admin in the circle before calling downstream, and returns 403 SH-40302 otherwise. Without that check any member could warn, silence or block on another member's behalf.\n\n**Ask `availableActions` first.** The read tells you which actions are valid for the alert's current state; this endpoint returns 409 SH-40904 for anything else, and 501 SH-50101 for the two actions with no downstream capability yet. The response repeats `availableActions` so the screen can re-render without a second read.\n\n**Not idempotent, deliberately.** Two WARNs send two warnings, because the second one is a real decision a responder made. Send `Idempotency-Key` to make a retry safe; within the key's 24-hour window the stored result is returned instead of warning the member twice.\n\nDownstream: FSC POST /api/v1/fraud/alert/action with the caller resolved to `responderMsisdn`.",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "type": "string",
+            "description": "Trace id; generated when absent and echoed as `traceId`."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "type": "string",
+            "description": "Opaque key, max 64 chars. Replays the stored result for 24 hours instead of acting twice."
+          },
+          {
+            "name": "alertId",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "description": "The alert to act on."
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Circle id."
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/FraudActionRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Action recorded. `outcome` says whether anything downstream acted on it.",
+            "schema": {
+              "$ref": "#/definitions/FraudActionApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "alertId": "SPM-88213",
+                  "action": "WARN",
+                  "outcome": "APPLIED",
+                  "status": "Warned",
+                  "availableActions": [
+                    "NOTIFY_MEMBER",
+                    "MARK_SAFE"
+                  ],
+                  "memberNotified": true
+                },
+                "traceId": "dajkkl_12374",
+                "status": "SUCCESS",
+                "message": "Warning sent to the member",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing or invalid parameter.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing or invalid parameter.",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing or invalid parameter.",
+                    "field": "familyId"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token.",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this circle.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not a member of this circle.",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not a member of this circle.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle or member not found.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle or member not found.",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle or member not found.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "409": {
+            "description": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+                "errors": [
+                  {
+                    "code": "SH-40904",
+                    "message": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 409
+              }
+            }
+          },
+          "412": {
+            "description": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                "errors": [
+                  {
+                    "code": "SH-41202",
+                    "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 412
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred.",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "501": {
+            "description": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+                "errors": [
+                  {
+                    "code": "SH-50101",
+                    "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+                    "field": "action"
+                  }
+                ],
+                "statusCode": 501
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service (FSC / Network) failed.",
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out.",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud-alerts/read": {
+      "post": {
+        "tags": [
+          "Fraud alerts"
+        ],
+        "summary": "Mark alerts read for the calling member (badge state).",
+        "operationId": "markFraudAlertsRead",
+        "description": "Clears the unread badge for the caller only - it is per-viewer state, not a property of the alert, so one responder reading an alert does not clear it for the rest of the circle.\n\nEntirely BEFE state: FSC has no concept of read or unread. Notifying nobody and changing no alert, this is the one write here that needs no responder check - any member of the circle may mark their own view read.\n\nUnknown or aged-out ids come back in `unknown` with `status: PARTIAL` rather than failing the call.",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "type": "string",
+            "description": "Trace id; generated when absent and echoed as `traceId`."
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "description": "Circle id."
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/FraudReadRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Marked. PARTIAL when some ids were unknown.",
+            "schema": {
+              "$ref": "#/definitions/FraudReadApiResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": {
+                  "marked": [
+                    "SPM-88213",
+                    "SPM-88197"
+                  ],
+                  "unknown": [],
+                  "unreadRemaining": 0
+                },
+                "traceId": "dajkkl_12375",
+                "status": "SUCCESS",
+                "message": "Alerts marked read",
+                "errors": null,
+                "statusCode": 200
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed - missing or invalid parameter.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Validation failed - missing or invalid parameter.",
+                "errors": [
+                  {
+                    "code": "SH-40001",
+                    "message": "Validation failed - missing or invalid parameter.",
+                    "field": "familyId"
+                  }
+                ],
+                "statusCode": 400
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication token.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Missing or invalid authentication token.",
+                "errors": [
+                  {
+                    "code": "SH-40101",
+                    "message": "Missing or invalid authentication token.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 401
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not a member of this circle.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Caller is not a member of this circle.",
+                "errors": [
+                  {
+                    "code": "SH-40301",
+                    "message": "Caller is not a member of this circle.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 403
+              }
+            }
+          },
+          "404": {
+            "description": "Circle or member not found.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Circle or member not found.",
+                "errors": [
+                  {
+                    "code": "SH-40401",
+                    "message": "Circle or member not found.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 404
+              }
+            }
+          },
+          "412": {
+            "description": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                "errors": [
+                  {
+                    "code": "SH-41202",
+                    "message": "The member has not consented to their call alerts being visible to the circle, so neither detail nor actions are served. See section 'Consent and visibility'.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 412
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                "errors": [
+                  {
+                    "code": "SH-42901",
+                    "message": "Too many requests - per-MSISDN rate limit. Respect `pollAfterSeconds` from the read instead of polling faster.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 429
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error occurred.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Unexpected error occurred.",
+                "errors": [
+                  {
+                    "code": "SH-50000",
+                    "message": "Unexpected error occurred.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 500
+              }
+            }
+          },
+          "502": {
+            "description": "Downstream service (FSC / Network) failed.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service (FSC / Network) failed.",
+                "errors": [
+                  {
+                    "code": "SH-50302",
+                    "message": "Downstream service (FSC / Network) failed.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 502
+              }
+            }
+          },
+          "504": {
+            "description": "Downstream service timed out.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            },
+            "examples": {
+              "application/json": {
+                "data": null,
+                "traceId": "b70f89b1",
+                "status": "FAILURE",
+                "message": "Downstream service timed out.",
+                "errors": [
+                  {
+                    "code": "SH-50401",
+                    "message": "Downstream service timed out.",
+                    "field": null
+                  }
+                ],
+                "statusCode": 504
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "ApiError": {
+      "type": "object",
+      "title": "ApiError",
+      "description": "One error detail.",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Application error code in the SH namespace, stable across message changes, e.g. SH-40302."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error."
+        },
+        "field": {
+          "type": "string",
+          "description": "Offending field or parameter, if any; else null.",
+          "x-nullable": true
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "title": "ErrorResponse",
+      "description": "Standard error envelope (data = null).",
+      "properties": {
+        "data": {
+          "type": "object",
+          "description": "null on error",
+          "x-nullable": true
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Always FAILURE here.",
+          "enum": [
+            "FAILURE"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error."
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          }
+        },
+        "statusCode": {
+          "type": "integer",
+          "description": "HTTP status code.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode",
+        "errors"
+      ]
+    },
+    "ResponderAction": {
+      "type": "object",
+      "title": "ResponderAction",
+      "description": "One action a responder has already taken on this alert. BEFE-held: FSC GET /api/v1/fraud/alert/fetch returns only the alert's current `status`, with no record of who did what or when, so the log that lets the UI say 'you warned Mom at 1:42 pm' is kept here (open item F-4 asks FSC to return it instead).",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "What was done.",
+          "enum": [
+            "WARN",
+            "NOTIFY_MEMBER",
+            "MARK_SAFE",
+            "END_CALL",
+            "BLOCK_NUMBER"
+          ]
+        },
+        "byMsisdn": {
+          "type": "string",
+          "description": "Responder who acted, masked.",
+          "example": "98100*****1"
+        },
+        "byDisplayName": {
+          "type": "string",
+          "description": "Responder's name or relation, via UCM.",
+          "example": "Vaibhav"
+        },
+        "at": {
+          "type": "string",
+          "description": "When it was done.",
+          "format": "date-time"
+        },
+        "message": {
+          "type": "string",
+          "description": "The warning text sent, if any; else null."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "APPLIED when the downstream accepted it, RECORDED_ONLY when FSC stored the action but no system acts on it yet (END_CALL, BLOCK_NUMBER), FAILED otherwise.",
+          "enum": [
+            "APPLIED",
+            "RECORDED_ONLY",
+            "FAILED"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "at",
+        "outcome"
+      ]
+    },
+    "FraudAlert": {
+      "type": "object",
+      "title": "FraudAlert",
+      "description": "One fraud / spam call alert. Live while `callActive` is true: `callTimerSeconds` and `otpCount` move during the call.",
+      "properties": {
+        "alertId": {
+          "type": "string",
+          "description": "Alert id. This is the id Layer-1 hands over in `activeAlert.alertId` when `alertType` is FRAUD_SPAM.",
+          "example": "SPM-88213"
+        },
+        "familyId": {
+          "type": "string",
+          "description": "Circle id.",
+          "example": "FAM1024"
+        },
+        "membershipId": {
+          "type": "string",
+          "description": "The member on the call, as Layer-1 identifies them. FSC returns only an MSISDN; BEFE resolves it so the app can link straight to the member page.",
+          "example": "M002"
+        },
+        "memberMsisdn": {
+          "type": "string",
+          "description": "The member on the call, masked.",
+          "example": "98100*****2"
+        },
+        "memberDisplayName": {
+          "type": "string",
+          "description": "Member's name or relation, via UCM.",
+          "example": "Mom"
+        },
+        "callerMsisdn": {
+          "type": "string",
+          "description": "The suspicious caller, masked. Never returned in full and never written to a log.",
+          "example": "+9144*****77"
+        },
+        "alertType": {
+          "type": "string",
+          "description": "What was detected.",
+          "enum": [
+            "SPAM",
+            "OTP",
+            "FRAUD",
+            "PHISHING"
+          ]
+        },
+        "riskLevel": {
+          "type": "string",
+          "description": "Assessed risk, straight from FSC.",
+          "enum": [
+            "HIGH",
+            "MEDIUM",
+            "LOW"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "Alert state. Active = call in progress or alert still open; Warned = a responder has warned the member; Ended = the call ended; Safe = marked a false positive.",
+          "enum": [
+            "Active",
+            "Warned",
+            "Ended",
+            "Safe"
+          ]
+        },
+        "callActive": {
+          "type": "boolean",
+          "description": "True while the call is still up. When false, the timer has stopped and END_CALL is no longer offered."
+        },
+        "callTimerSeconds": {
+          "type": "integer",
+          "description": "Call duration so far, in seconds.",
+          "format": "int64"
+        },
+        "otpCount": {
+          "type": "integer",
+          "description": "OTPs detected during the call. The signal that turns a nuisance call into a fraud in progress: a caller who has had three OTPs read out is not selling anything.",
+          "format": "int32"
+        },
+        "narrative": {
+          "type": "string",
+          "description": "One-line copy for the alert card, composed by BEFE. FSC sends no user-facing text, and the three places that would otherwise invent it (app, notification, history) would each word it differently.",
+          "example": "Mom is on a call flagged as fraud - 3 OTPs were read out"
+        },
+        "capturedData": {
+          "type": "string",
+          "description": "Whatever FSC captured for the call window - keywords, bank name, amount. Passed through verbatim as an OPAQUE STRING: FSC v2.2 publishes no schema for it, so BEFE does not parse it and neither should the app. Open item F-3.",
+          "x-nullable": true
+        },
+        "availableActions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "",
+            "enum": [
+              "WARN",
+              "NOTIFY_MEMBER",
+              "MARK_SAFE",
+              "END_CALL",
+              "BLOCK_NUMBER"
+            ]
+          },
+          "description": "The actions that will succeed right now, given the alert state, the caller's role and what the downstream can actually do. The UI should offer exactly these buttons. Anything outside this list returns 409 SH-40904 or 501 SH-50101 - which is why the list exists: it moves the 'which action is valid' question out of the request body and onto the server, where the state lives."
+        },
+        "actionsTaken": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ResponderAction"
+          },
+          "description": "What responders have already done, newest first. Empty on a fresh alert."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "True when the calling member has not opened this alert yet. BEFE-held; drives the badge."
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "When the alert was raised.",
+          "format": "date-time"
+        },
+        "lastUpdatedOn": {
+          "type": "string",
+          "description": "When FSC last updated the alert.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "alertId",
+        "memberMsisdn",
+        "alertType",
+        "status",
+        "callActive",
+        "availableActions"
+      ]
+    },
+    "FraudAlertListData": {
+      "type": "object",
+      "title": "FraudAlertListData",
+      "description": "The live alerts, plus how soon to ask again.",
+      "properties": {
+        "alerts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FraudAlert"
+          },
+          "description": "Matching alerts, newest first. Exactly one element when `alertId` was supplied; empty when nothing is live - an empty array, never null."
+        },
+        "activeCount": {
+          "type": "integer",
+          "description": "Alerts with status Active. Matches the fraud share of Layer-1's `activeAlertsCount`.",
+          "format": "int32"
+        },
+        "pollAfterSeconds": {
+          "type": "integer",
+          "description": "How long to wait before reading again: 5 while a call is active, 60 when alerts are open but no call is up, 0 when nothing is live (stop polling and wait for a push). Sent because the alternative is every handset choosing its own interval and the busiest screen in the app polling hardest.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "alerts",
+        "pollAfterSeconds"
+      ]
+    },
+    "FraudActionData": {
+      "type": "object",
+      "title": "FraudActionData",
+      "description": "What the action did.",
+      "properties": {
+        "alertId": {
+          "type": "string",
+          "description": "The alert acted on."
+        },
+        "action": {
+          "type": "string",
+          "description": "Echo of the action performed.",
+          "enum": [
+            "WARN",
+            "NOTIFY_MEMBER",
+            "MARK_SAFE",
+            "END_CALL",
+            "BLOCK_NUMBER"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "description": "APPLIED, or RECORDED_ONLY when FSC stored the action but nothing downstream acts on it yet.",
+          "enum": [
+            "APPLIED",
+            "RECORDED_ONLY"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "The alert's state after the action.",
+          "enum": [
+            "Active",
+            "Warned",
+            "Ended",
+            "Safe"
+          ]
+        },
+        "availableActions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "",
+            "enum": [
+              "WARN",
+              "NOTIFY_MEMBER",
+              "MARK_SAFE",
+              "END_CALL",
+              "BLOCK_NUMBER"
+            ]
+          },
+          "description": "What is still possible, so the UI can re-render without a second read."
+        },
+        "memberNotified": {
+          "type": "boolean",
+          "description": "Whether the member was actually sent something. False for MARK_SAFE, which is a responder-side judgement and deliberately silent."
+        }
+      },
+      "required": [
+        "alertId",
+        "action",
+        "outcome",
+        "status"
+      ]
+    },
+    "FraudReadData": {
+      "type": "object",
+      "title": "FraudReadData",
+      "description": "Result of marking alerts read.",
+      "properties": {
+        "marked": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": ""
+          },
+          "description": "Alert ids now marked read for the caller."
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": ""
+          },
+          "description": "Ids that matched no live alert. Reported rather than failing the call: an id that has aged out is not an error worth losing the other nine over - `status` is PARTIAL when this is non-empty."
+        },
+        "unreadRemaining": {
+          "type": "integer",
+          "description": "Unread alerts still left for the caller.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "marked",
+        "unreadRemaining"
+      ]
+    },
+    "FraudAlertListApiResponse": {
+      "type": "object",
+      "title": "FraudAlertListApiResponse",
+      "description": "Standard BEFE response envelope.",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/FraudAlertListData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        },
+        "status": {
+          "type": "string",
+          "description": "SUCCESS, FAILURE, or PARTIAL when some items in a batch succeeded and others did not.",
+          "enum": [
+            "SUCCESS",
+            "FAILURE",
+            "PARTIAL"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable status."
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success",
+          "x-nullable": true
+        },
+        "statusCode": {
+          "type": "integer",
+          "description": "HTTP status code.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "FraudActionApiResponse": {
+      "type": "object",
+      "title": "FraudActionApiResponse",
+      "description": "Standard BEFE response envelope.",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/FraudActionData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        },
+        "status": {
+          "type": "string",
+          "description": "SUCCESS, FAILURE, or PARTIAL when some items in a batch succeeded and others did not.",
+          "enum": [
+            "SUCCESS",
+            "FAILURE",
+            "PARTIAL"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable status."
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success",
+          "x-nullable": true
+        },
+        "statusCode": {
+          "type": "integer",
+          "description": "HTTP status code.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "FraudReadApiResponse": {
+      "type": "object",
+      "title": "FraudReadApiResponse",
+      "description": "Standard BEFE response envelope.",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/FraudReadData"
+        },
+        "traceId": {
+          "type": "string",
+          "description": "End-to-end trace id (X-Request-ID)."
+        },
+        "status": {
+          "type": "string",
+          "description": "SUCCESS, FAILURE, or PARTIAL when some items in a batch succeeded and others did not.",
+          "enum": [
+            "SUCCESS",
+            "FAILURE",
+            "PARTIAL"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable status."
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ApiError"
+          },
+          "description": "null on success",
+          "x-nullable": true
+        },
+        "statusCode": {
+          "type": "integer",
+          "description": "HTTP status code.",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "status",
+        "statusCode"
+      ]
+    },
+    "FraudActionRequest": {
+      "type": "object",
+      "title": "FraudActionRequest",
+      "description": "The responder action. `alertId` is in the path, not here - every action targets an alert that already exists, because alerts are raised by the network and never created by the app. That is why this body has no conditionally-required id and no field that applies to only some actions.",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "What to do. WARN sends the member a warning they see during the call. NOTIFY_MEMBER sends a notification without the responder's words - use it when there is nothing to add. MARK_SAFE closes the alert as a false positive and tells nobody. END_CALL and BLOCK_NUMBER are accepted by the contract but have no downstream effect yet (501 SH-50101) - check `availableActions` before offering them.",
+          "enum": [
+            "WARN",
+            "NOTIFY_MEMBER",
+            "MARK_SAFE",
+            "END_CALL",
+            "BLOCK_NUMBER"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "[WARN] The warning text. Ignored by every other action, and the only field here that is action-specific, so it is documented rather than enforced by a second schema.",
+          "maxLength": 280
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "FraudReadRequest": {
+      "type": "object",
+      "title": "FraudReadRequest",
+      "description": "Alerts to mark read for the calling member. A list, because the hub marks everything on screen read at once and one call per alert would be a burst of writes every time somebody opens a tab.",
+      "properties": {
+        "alertIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": ""
+          },
+          "minItems": 1,
+          "description": "Ids to mark read. Unknown ids come back in `unknown` instead of failing the call."
+        }
+      },
+      "required": [
+        "alertIds"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><blockquote>
 <p><strong>SUPERSEDED — Layer-3 v1.0.</strong> Replaced by <code>BEFE-Protection-API-Contract-Confluence.md</code> and <code>BEFE-Protection-HLD-LLD.md</code> (Layer-3 <strong>v2.0</strong>, 6 operations). Kept for history only; do not build from this page.</p>
 </blockquote>
@@ -193,6 +193,7 @@ flowchart TB
     AGG --> WBM
     AGG --> WBE
     AGG --> UCM
+
 </div>
 <h3>End-to-end flow (tiers: App → BEFE → Channel BE → Whalebone/UCM)</h3>
 <div class="mermaid" id="mmd_1">
@@ -223,6 +224,7 @@ flowchart TB
     UCM -->|names · authorisation| OR
     OR -->|ProtectionStatusData / ServiceToggleData / ...| BE
     BE -->|200 - data, status:SUCCESS| APP
+
 </div>
 <blockquote>
 <p>Mirror of the Check-in/SOS diagrams: there, <strong>Whalebone is marked &quot;not called&quot;</strong>; here, <strong>FSC is marked &quot;not called&quot;</strong>. The two downstream domains do not overlap — FSC owns circle/check-in/SOS, Whalebone owns device-safety/parental/ad-blocking.</p>
@@ -258,6 +260,7 @@ sequenceDiagram
     CBE->>CBE: normalise enums · build warnings (deleted schedules) · compute activeServices
     CBE-->>BEFE: ServiceToggleData { results[], activeServices, billable, warnings }
     BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+
 </div>
 <hr>
 <h2>2. Conventions</h2>
@@ -887,6 +890,7 @@ flowchart TB
     H --> I[PUT device: ALL fields, tags +/- services]
     I -- TOO_MANY_RECORDS --> E409[409 SH-40902]
     I -- ok --> J[normalise + warnings + activeServices] --> OK
+
 </div>
 <hr>
 <h2>6. GET · POST /protection/filter — content filtering &amp; threat types</h2>
@@ -1789,5 +1793,10 @@ POST body — <code>AppsUpdateRequest</code>: <code>membershipId</code> + <code>
 </tbody>
 </table>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

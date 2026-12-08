@@ -20,13 +20,13 @@
       const spec = {
   "swagger": "2.0",
   "info": {
-    "title": "Family Safety \u2014 BEFE Layer-1 (App \u2192 Channel BE)",
-    "version": "1.3",
-    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT \u2014 business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `services`, `latestCheckIn`, `deviceSafety`, `parentalControl`.\n\nv1.3 (4 Dec 2026) - WHALEBONE PROTECTION STATUS BOUND:\n * Member.protectionSummary (NEW) - compact deviceSafety/parentalControl/adBlocking roll-up + attentionNeeded, for the Home members list / family view page.\n * MemberDetailResponse.protection (NEW, MemberProtection) - full services -> features -> status detail.\n * REMOVED the PENDING placeholders MemberDetailResponse.deviceSafety {status, protections[]} and MemberDetailResponse.parentalControl {activated, screenTimeDailyMinutes} - superseded by `protection`.\n * Source: Whalebone Summary API GET /management/subscriptions/{familyId}/devices/protection-status; falls back to device tags with feature status UNKNOWN (statusSource=DERIVED_FROM_TAGS).\n * All WRITES (toggles, filter, apps, schedule, allow/deny) live in BEFE Layer-3 /protection/* - Layer-1 stays read-only.\n * Response envelope UNCHANGED (flat responseCode/responseMessage/traceId).",
+    "title": "Family Safety — BEFE Layer-1 (App → Channel BE)",
+    "version": "1.4",
+    "description": "App-facing BEFE aggregate APIs that land on Channel BE. THREE reads cover the Safety Circle screens: (1) GET /home, (2) GET /members/{membershipId}, (3) GET /history. Each read returns everything one screen needs in a single call.\n\nRESPONSE ENVELOPE (v1.2): FLAT — business fields sit at the top level alongside `responseCode` ('0' = success), `responseMessage` ('SUCCESS') and `traceId`. There is no `data` wrapper. (This replaces the v1.1 `{data, status, message, errors, statusCode}` wrapper.)\n\nSOURCE-PENDING fields (kept in the contract as placeholders, no confirmed downstream yet): `latestCheckIn`, and ServiceStatus SAFE_TRIP. `services` stopped being pending in v1.4; `deviceSafety` / `parentalControl` were replaced by `protection` in v1.3.\n\nv1.3 (4 Dec 2026) - WHALEBONE PROTECTION STATUS BOUND:\n * Member.protectionSummary (NEW) - compact deviceSafety/parentalControl/adBlocking roll-up + attentionNeeded, for the Home members list / family view page.\n * MemberDetailResponse.protection (NEW, MemberProtection) - full services -> features -> status detail.\n * REMOVED the PENDING placeholders MemberDetailResponse.deviceSafety {status, protections[]} and MemberDetailResponse.parentalControl {activated, screenTimeDailyMinutes} - superseded by `protection`.\n * Source: Whalebone Summary API GET /management/subscriptions/{familyId}/devices/protection-status; falls back to device tags with feature status UNKNOWN (statusSource=DERIVED_FROM_TAGS).\n * All WRITES (toggles, filter, apps, schedule, allow/deny) live in BEFE Layer-3 /protection/* - Layer-1 stays read-only.\n * Response envelope UNCHANGED (flat responseCode/responseMessage/traceId).\n\nv1.4 (8 Dec 2026) - FSC SWAGGER v2.2 BOUND:\n * `services` (Member + MemberDetailResponse) is no longer source-pending: FSC v2.2 returns services[{service, available, working}] on family/get and member/get. CHECKIN, SOS, FRAUD_SPAM and REACHABILITY are bound; SAFE_TRIP still has no source; DEVICE_SAFETY / PARENTAL_CONTROLS come from Whalebone.\n * DeviceStatus absorbs the regrouped FSC signals. NEW: `batteryLevel`, `charging`, `networkType`, `permissionDetail[]`, and a capturedAt per signal group (`batteryCapturedAt`, `ringerCapturedAt`, `networkCapturedAt`, `locationCapturedAt`) so each reading carries its own age.\n * `ringerStatus` gains DND and UNKNOWN. DND is a safety signal: a phone on DND does not ring for a check-in or an SOS.\n * `networkStrength` gains UNKNOWN; FSC's six buckets collapse into the app's four (GOOD and EXCELLENT both become STRONG).\n * `unreachability` gains UNKNOWN and is remapped onto FSC's new vocabulary. BATTERY_DEAD and INACTIVE_NUMBER have no source in v2.2 and are not returned.\n * CAUTION, no type error to catch it: FSC's `batteryStatus` changed from the percentage to a coarse enum. Layer-1's `batteryStatus` still carries the percentage ('82'), now read from FSC `deviceBattery.batteryPercent`; FSC's enum is exposed as `batteryLevel`.\n * `location` / `networkLastLocation` stay availability-only ('Available' / null) although FSC v2.2 now returns coordinates. Home shows presence, not position; the live fix is served per-SOS by Layer-2 GET /sos.\n * Downstream array fields were all de-pluralised (deviceStatusInfos -> deviceStatusInfo, memberPojos -> members, historyInfos -> historyInfo, ...). BEFE's own field names are UNCHANGED - `historyInfos` stays `historyInfos`, because renaming an app-facing field breaks shipped builds for no gain.\n * FSC GET /device/status/fetch now takes `properties`: BEFE requests only the signals a screen needs (/home: battery, ringer, network; member page: all), instead of the whole object every time.\n * Fraud alerts are NOT served here. FSC v2.2 added fraud APIs; they are wired into a separate BEFE (befe-fraud-swagger.json) so live call state never enters this cached aggregate. The handoff is the existing `activeAlert.alertType = FRAUD_SPAM` + `alertId`.",
     "x-field-changes": {
       "v1.2": [
         "ENVELOPE: reverted to FLAT `responseCode` + `responseMessage` + `traceId` at top level; removed the `data` wrapper and the `status`/`message`/`errors`/`statusCode` success fields.",
-        "REMOVED `checkInHistory` from the member response (per product decision \u2014 Member shows only `latestCheckIn`)."
+        "REMOVED `checkInHistory` from the member response (per product decision — Member shows only `latestCheckIn`)."
       ],
       "v1.1": [
         "`me` -> `currentMember` (Home).",
@@ -122,11 +122,62 @@
                     "unreachability": null,
                     "permissions": "ENABLED",
                     "location": "Available",
-                    "networkLastLocation": "Available"
+                    "networkLastLocation": "Available",
+                    "batteryLevel": "HIGH",
+                    "charging": false,
+                    "networkType": "4G",
+                    "permissionDetail": [
+                      {
+                        "permissionType": "LOCATION",
+                        "status": "GRANTED"
+                      },
+                      {
+                        "permissionType": "BACKGROUND_LOCATION",
+                        "status": "GRANTED"
+                      },
+                      {
+                        "permissionType": "NOTIFICATION",
+                        "status": "GRANTED"
+                      }
+                    ],
+                    "batteryCapturedAt": "2026-11-26T09:41:00Z",
+                    "ringerCapturedAt": "2026-11-26T09:41:00Z",
+                    "networkCapturedAt": "2026-11-26T09:41:00Z",
+                    "locationCapturedAt": "2026-11-26T09:41:00Z"
                   },
                   "latestCheckInSummary": "Replied 'I'm fine' at 9:04 am",
                   "activeAlert": null,
-                  "featuresBrokenHint": null
+                  "featuresBrokenHint": null,
+                  "services": [
+                    {
+                      "service": "CHECKIN",
+                      "available": true,
+                      "working": true,
+                      "status": "WORKING",
+                      "missingPermission": null
+                    },
+                    {
+                      "service": "SOS",
+                      "available": true,
+                      "working": true,
+                      "status": "WORKING",
+                      "missingPermission": null
+                    },
+                    {
+                      "service": "FRAUD_SPAM",
+                      "available": true,
+                      "working": true,
+                      "status": "WORKING",
+                      "missingPermission": null
+                    },
+                    {
+                      "service": "REACHABILITY",
+                      "available": true,
+                      "working": true,
+                      "status": "WORKING",
+                      "missingPermission": null
+                    }
+                  ]
                 },
                 "members": [
                   {
@@ -143,9 +194,30 @@
                       "networkStrength": "NONE",
                       "lastSeenOnNetworkTime": "2026-11-25T18:40:00Z",
                       "unreachability": "SWITCHED_OFF",
-                      "permissions": "ENABLED",
+                      "permissions": "PARTIAL",
                       "location": null,
-                      "networkLastLocation": "Available"
+                      "networkLastLocation": "Available",
+                      "batteryLevel": "CRITICAL",
+                      "charging": false,
+                      "networkType": "NONE",
+                      "permissionDetail": [
+                        {
+                          "permissionType": "LOCATION",
+                          "status": "DENIED"
+                        },
+                        {
+                          "permissionType": "BACKGROUND_LOCATION",
+                          "status": "DENIED"
+                        },
+                        {
+                          "permissionType": "NOTIFICATION",
+                          "status": "GRANTED"
+                        }
+                      ],
+                      "batteryCapturedAt": "2026-11-25T18:40:00Z",
+                      "ringerCapturedAt": "2026-11-25T18:40:00Z",
+                      "networkCapturedAt": "2026-11-25T18:40:00Z",
+                      "locationCapturedAt": "2026-11-25T18:40:00Z"
                     },
                     "latestCheckInSummary": "Paused until phone is back on",
                     "activeAlert": {
@@ -155,7 +227,37 @@
                       "createdOn": "2026-11-25T18:40:00Z",
                       "summary": "Notify when phone is back online"
                     },
-                    "featuresBrokenHint": "Location is unavailable"
+                    "featuresBrokenHint": "Location is unavailable",
+                    "services": [
+                      {
+                        "service": "CHECKIN",
+                        "available": true,
+                        "working": true,
+                        "status": "WORKING",
+                        "missingPermission": null
+                      },
+                      {
+                        "service": "SOS",
+                        "available": true,
+                        "working": false,
+                        "status": "MISSING_PERMISSION",
+                        "missingPermission": "LOCATION"
+                      },
+                      {
+                        "service": "FRAUD_SPAM",
+                        "available": true,
+                        "working": true,
+                        "status": "WORKING",
+                        "missingPermission": null
+                      },
+                      {
+                        "service": "REACHABILITY",
+                        "available": true,
+                        "working": true,
+                        "status": "WORKING",
+                        "missingPermission": null
+                      }
+                    ]
                   }
                 ],
                 "activeAlertsCount": 1,
@@ -247,20 +349,20 @@
             }
           },
           "429": {
-            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -379,7 +481,28 @@
                     "unreachability": "SWITCHED_OFF",
                     "permissions": "ENABLED",
                     "location": null,
-                    "networkLastLocation": "Available"
+                    "networkLastLocation": "Available",
+                    "batteryLevel": "HIGH",
+                    "charging": false,
+                    "networkType": "4G",
+                    "permissionDetail": [
+                      {
+                        "permissionType": "LOCATION",
+                        "status": "GRANTED"
+                      },
+                      {
+                        "permissionType": "BACKGROUND_LOCATION",
+                        "status": "GRANTED"
+                      },
+                      {
+                        "permissionType": "NOTIFICATION",
+                        "status": "GRANTED"
+                      }
+                    ],
+                    "batteryCapturedAt": "2026-11-25T18:40:00Z",
+                    "ringerCapturedAt": "2026-11-25T18:40:00Z",
+                    "networkCapturedAt": "2026-11-25T18:40:00Z",
+                    "locationCapturedAt": "2026-11-25T18:40:00Z"
                   },
                   "latestCheckInSummary": "Paused until phone is back on",
                   "activeAlert": {
@@ -402,9 +525,23 @@
                   {
                     "service": "SOS",
                     "available": true,
-                    "working": false,
-                    "status": "NOT_WORKING",
-                    "missingPermission": "LOCATION"
+                    "working": true,
+                    "status": "WORKING",
+                    "missingPermission": null
+                  },
+                  {
+                    "service": "FRAUD_SPAM",
+                    "available": true,
+                    "working": true,
+                    "status": "WORKING",
+                    "missingPermission": null
+                  },
+                  {
+                    "service": "REACHABILITY",
+                    "available": true,
+                    "working": true,
+                    "status": "WORKING",
+                    "missingPermission": null
                   }
                 ],
                 "latestCheckIn": {
@@ -514,20 +651,20 @@
             }
           },
           "429": {
-            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -702,7 +839,7 @@
                     "memberMsisdn": "919812300003",
                     "displayName": "Dad",
                     "status": "Active",
-                    "message": "Dad's phone was off \u2014 off for 4 hours, back on at 10:40 pm"
+                    "message": "Dad's phone was off — off for 4 hours, back on at 10:40 pm"
                   },
                   {
                     "eventId": "H099",
@@ -711,7 +848,7 @@
                     "memberMsisdn": "919812300002",
                     "displayName": "Mom",
                     "status": "Warned",
-                    "message": "Mom got a spam call \u2014 you sent her a warning"
+                    "message": "Mom got a spam call — you sent her a warning"
                   },
                   {
                     "eventId": "H098",
@@ -720,7 +857,7 @@
                     "memberMsisdn": "919812300003",
                     "displayName": "Dad",
                     "status": "On",
-                    "message": "Device Safety is on for Dad \u2014 all protections on"
+                    "message": "Device Safety is on for Dad — all protections on"
                   }
                 ],
                 "responseCode": "0",
@@ -811,20 +948,20 @@
             }
           },
           "429": {
-            "description": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+            "description": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
             "examples": {
               "application/json": {
                 "responseCode": "SH-42901",
-                "responseMessage": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff",
+                "responseMessage": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff",
                 "traceId": "b70f89b1",
                 "statusCode": 429,
                 "errors": [
                   {
                     "code": "SH-42901",
-                    "message": "Too many requests \u2014 per-MSISDN rate limit exceeded; retry after backoff"
+                    "message": "Too many requests — per-MSISDN rate limit exceeded; retry after backoff"
                   }
                 ]
               }
@@ -898,7 +1035,7 @@
     "ServiceStatus": {
       "type": "object",
       "title": "ServiceStatus",
-      "description": "[PENDING source] per-service availability/health",
+      "description": "Per-service availability / health for one member. SOURCE BOUND in v1.4: FSC v2.2 returns services[{service, available, working}] on both family/get and member/get. FSC Check_ins -> CHECKIN; FSC Device_Signal -> REACHABILITY; FSC Fraud_Alert -> FRAUD_SPAM; FSC SOS -> SOS. DEVICE_SAFETY and PARENTAL_CONTROLS come from Whalebone instead (see `protectionSummary` / `protection`). SAFE_TRIP still has no source and is never returned - open item N-2.",
       "properties": {
         "service": {
           "type": "string",
@@ -928,11 +1065,13 @@
             "MISSING_PERMISSION",
             "NOT_SUBSCRIBED",
             "NOT_AVAILABLE"
-          ]
+          ],
+          "description": "Derived by BEFE, not sent by FSC: NOT_AVAILABLE when available=false; WORKING when available && working; MISSING_PERMISSION when available && !working and `permissionDetail` explains why; NOT_WORKING when available && !working for any other reason. NOT_SUBSCRIBED is reserved for pack state and is not derivable from FSC v2.2."
         },
         "missingPermission": {
           "type": "string",
-          "description": "e.g. LOCATION when SOS not working"
+          "description": "The first DENIED / NOT_REQUESTED entry in `permissionDetail`, e.g. LOCATION when SOS is not working. Convenience only - the full list is in `deviceStatus.permissionDetail`.",
+          "x-nullable": true
         }
       },
       "required": [
@@ -975,7 +1114,8 @@
       },
       "required": [
         "alertType"
-      ]
+      ],
+      "x-nullable": true
     },
     "HistoryItem": {
       "type": "object",
@@ -1025,7 +1165,7 @@
     "HomeResponse": {
       "type": "object",
       "title": "HomeResponse",
-      "description": "Family/Home aggregate (flat envelope \u2014 v1.2)",
+      "description": "Family/Home aggregate (flat envelope — v1.2)",
       "properties": {
         "familyId": {
           "type": "string"
@@ -1057,11 +1197,11 @@
         },
         "responseCode": {
           "type": "string",
-          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
@@ -1120,11 +1260,11 @@
         },
         "responseCode": {
           "type": "string",
-          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
@@ -1144,7 +1284,7 @@
     "HistoryResponse": {
       "type": "object",
       "title": "HistoryResponse",
-      "description": "Alerts & activity history (flat envelope \u2014 v1.2), role-scoped",
+      "description": "Alerts & activity history (flat envelope — v1.2), role-scoped",
       "properties": {
         "historyInfos": {
           "type": "array",
@@ -1154,11 +1294,11 @@
         },
         "responseCode": {
           "type": "string",
-          "description": "App status code \u2014 '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
+          "description": "App status code — '0' = success; non-zero (e.g. 'SH-40001') on error. Replaces v1.1 `status`."
         },
         "responseMessage": {
           "type": "string",
-          "description": "Human-readable status \u2014 'SUCCESS' or the error text. Replaces v1.1 `message`."
+          "description": "Human-readable status — 'SUCCESS' or the error text. Replaces v1.1 `message`."
         },
         "traceId": {
           "type": "string",
@@ -1178,7 +1318,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message \u2014 for client handling, logs and support correlation. e.g. SH-40001"
+          "description": "Application error code (namespace SH = Safety-Hub). Stable id independent of HTTP status/message — for client handling, logs and support correlation. e.g. SH-40001"
         },
         "message": {
           "type": "string",
@@ -1234,19 +1374,21 @@
     "DeviceStatus": {
       "type": "object",
       "title": "DeviceStatus",
-      "description": "Per-member device + network status",
+      "description": "Per-member device + network status. Flat by design: FSC v2.2 groups these into deviceBattery / deviceRinger / deviceNetwork, and BEFE flattens them back out, because the grouping is a downstream detail and the app's screens read one signal at a time.",
       "properties": {
         "batteryStatus": {
           "type": "string",
-          "description": "Battery % as string e.g. '82' (null if unknown)"
+          "description": "Battery % as a string, e.g. '82' (null if unknown). Sourced from FSC `deviceBattery.batteryPercent`, NOT from FSC's own `batteryStatus`, which is a coarse enum of the same name - see `batteryLevel`."
         },
         "ringerStatus": {
           "type": "string",
-          "description": "Ringer mode",
+          "description": "Ringer mode. DND is new in v1.4 and matters: a phone on DND does not ring for a check-in or an SOS, so it is a safety signal, not cosmetic.",
           "enum": [
             "NORMAL",
             "VIBRATE",
-            "SILENT"
+            "SILENT",
+            "DND",
+            "UNKNOWN"
           ]
         },
         "networkStrength": {
@@ -1255,8 +1397,10 @@
             "STRONG",
             "MODERATE",
             "WEAK",
-            "NONE"
-          ]
+            "NONE",
+            "UNKNOWN"
+          ],
+          "description": "Mapped from FSC `deviceNetwork.networkStrength`: EXCELLENT->STRONG, GOOD->STRONG, MODERATE->MODERATE, NO_SIGNAL->NONE, POOR->WEAK, UNKNOWN->UNKNOWN. GOOD and EXCELLENT both arrive as STRONG - the app has no fifth bar to show, so the distinction is dropped here rather than in the UI."
         },
         "lastSeenOnNetworkTime": {
           "type": "string",
@@ -1265,18 +1409,20 @@
         },
         "unreachability": {
           "type": "string",
-          "description": "Why unreachable; null = reachable",
+          "description": "Why unreachable; null = reachable. Mapped from FSC `deviceNetwork.unreachability`: REACHABLE->null, UNKNOWN->UNKNOWN, UNREACHABLE_AIRPLANE_MODE->SWITCHED_OFF_OR_FLIGHT, UNREACHABLE_NO_NETWORK->NO_COVERAGE, UNREACHABLE_SWITCHED_OFF->SWITCHED_OFF, UNREACHABLE_UNKNOWN->UNKNOWN. BATTERY_DEAD and INACTIVE_NUMBER have NO source in FSC v2.2 - they came from the Network reachability API and are never returned until that binding is confirmed (see open item N-1).",
           "enum": [
             "SWITCHED_OFF",
             "NO_COVERAGE",
             "SWITCHED_OFF_OR_FLIGHT",
             "BATTERY_DEAD",
-            "INACTIVE_NUMBER"
-          ]
+            "INACTIVE_NUMBER",
+            "UNKNOWN"
+          ],
+          "x-nullable": true
         },
         "permissions": {
           "type": "string",
-          "description": "OS permissions state",
+          "description": "Roll-up of the OS permissions that safety features need: ENABLED (all granted), PARTIAL (at least one denied), DISABLED (none granted). Derived by BEFE from FSC `permissions[]`; `permissionDetail` carries which ones.",
           "enum": [
             "ENABLED",
             "DISABLED",
@@ -1285,11 +1431,70 @@
         },
         "location": {
           "type": "string",
-          "description": "Device GPS location availability (SOS window): 'Available' / null"
+          "description": "Whether a device (GPS) fix is available: 'Available' / null. FSC v2.2 returns full coordinates here; the aggregate deliberately reduces them to availability. Home shows presence, not position, and coordinates on a family-wide screen are a privacy exposure nobody asked for. The live fix is served per-SOS by Layer-2 GET /sos.",
+          "x-nullable": true
         },
         "networkLastLocation": {
           "type": "string",
-          "description": "Network (LBS) last-known location availability: 'Available' / null"
+          "description": "Whether a network (LBS) fix is available: 'Available' / null. Reduced from coordinates for the same reason as `location`."
+        },
+        "batteryLevel": {
+          "type": "string",
+          "description": "Coarse battery bucket from FSC `deviceBattery.batteryStatus`. New in v1.4 - lets the app colour the battery pill without parsing the percentage, and is the only battery signal present when the percentage is not reported.",
+          "enum": [
+            "CRITICAL",
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "FULL",
+            "CHARGING",
+            "UNKNOWN"
+          ]
+        },
+        "charging": {
+          "type": "boolean",
+          "description": "True when `batteryLevel` is CHARGING. Hoisted to its own field because 'charging' and 'how full' are two different questions and the enum can only answer one at a time."
+        },
+        "networkType": {
+          "type": "string",
+          "description": "Radio / bearer the device is on. New in v1.4 - FSC has always had it, Layer-1 never exposed it; the member page needs it to explain a weak signal.",
+          "enum": [
+            "5G",
+            "4G",
+            "LTE",
+            "3G",
+            "2G",
+            "WIFI",
+            "NONE",
+            "UNKNOWN"
+          ]
+        },
+        "permissionDetail": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DevicePermission"
+          },
+          "description": "Per-permission grant state from FSC `permissions[]`. This is what turns 'SOS is not working' into 'SOS needs location permission'."
+        },
+        "batteryCapturedAt": {
+          "type": "string",
+          "description": "When this signal was captured, from FSC `deviceBattery.capturedAt`. New in v1.4: each signal now carries its own age, so the UI can say which reading is stale instead of applying one timestamp to all of them.",
+          "format": "date-time"
+        },
+        "ringerCapturedAt": {
+          "type": "string",
+          "description": "When this signal was captured, from FSC `deviceRinger.capturedAt`. New in v1.4: each signal now carries its own age, so the UI can say which reading is stale instead of applying one timestamp to all of them.",
+          "format": "date-time"
+        },
+        "networkCapturedAt": {
+          "type": "string",
+          "description": "When this signal was captured, from FSC `deviceNetwork.capturedAt`. New in v1.4: each signal now carries its own age, so the UI can say which reading is stale instead of applying one timestamp to all of them.",
+          "format": "date-time"
+        },
+        "locationCapturedAt": {
+          "type": "string",
+          "description": "When this signal was captured, from FSC `location.capturedAt`. New in v1.4: each signal now carries its own age, so the UI can say which reading is stale instead of applying one timestamp to all of them.",
+          "format": "date-time"
         }
       }
     },
@@ -1347,10 +1552,18 @@
         },
         "featuresBrokenHint": {
           "type": "string",
-          "description": "e.g. 'Location is unavailable'"
+          "description": "e.g. 'Location is unavailable'",
+          "x-nullable": true
         },
         "protectionSummary": {
           "$ref": "#/definitions/ProtectionSummary"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatus"
+          },
+          "description": "Active-service availability / health. New in v1.4: FSC family/get now returns services per member, so the home cards get this without a second call."
         }
       },
       "required": [
@@ -1511,14 +1724,53 @@
           ]
         }
       }
+    },
+    "DevicePermission": {
+      "type": "object",
+      "title": "DevicePermission",
+      "description": "One OS-permission state for a member's device (FSC v2.2).",
+      "properties": {
+        "permissionType": {
+          "type": "string",
+          "description": "The permission being reported.",
+          "enum": [
+            "LOCATION",
+            "BACKGROUND_LOCATION",
+            "NOTIFICATION",
+            "MOTION_FITNESS",
+            "BATTERY_OPTIMISATION",
+            "PRECISE_LOCATION"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "Grant state.",
+          "enum": [
+            "GRANTED",
+            "DENIED",
+            "RESTRICTED",
+            "NOT_REQUESTED",
+            "UNKNOWN"
+          ]
+        }
+      },
+      "required": [
+        "permissionType",
+        "status"
+      ]
     }
   }
 };
       window.ui = SwaggerUIBundle({
-        spec: spec, dom_id: '#swagger-ui', deepLinking: true,
+        spec: spec,
+        dom_id: '#swagger-ui',
+        deepLinking: true,
         presets: [ SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset ],
         plugins: [ SwaggerUIBundle.plugins.DownloadUrl ],
-        layout: "StandaloneLayout", docExpansion: "list", filter: true, tryItOutEnabled: true
+        layout: "StandaloneLayout",
+        docExpansion: "list",
+        filter: true,
+        tryItOutEnabled: true
       });
     };
   </script>

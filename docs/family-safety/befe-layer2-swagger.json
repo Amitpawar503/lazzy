@@ -2,8 +2,8 @@
   "swagger": "2.0",
   "info": {
     "title": "Family Safety — BEFE Layer-2 (Check-in & SOS)",
-    "version": "1.4",
-    "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc).\n\nTWO RESOURCES, each GET + POST:\n * /checkins  — GET lists the hub; add ?checkinId=<id> for ONE check-in's full detail. POST = unified action (CREATE|RESPONSE|DISMISS|PAUSE|RESUME).\n * /sos       — GET returns the circle's ACTIVE SOS; add ?sosId=<id> for ONE SOS's full detail. POST = unified action (CREATE|ACKNOWLEDGE|RESOLVE|DISSOLVE|LOCATION).\n\nENVELOPE (v1.2+): every response is wrapped in { data, traceId, status, message, errors, statusCode } (same as Layer-1). Success: data=payload, status='SUCCESS', errors=null, statusCode=200. Error: data=null, status='FAILURE', errors=[{code,message,field}]."
+    "version": "1.5",
+    "description": "App-facing BEFE action+aggregate APIs for the Check-in and SOS journeys (Figma 06 Check-ins, 07 SOS; PRD US 15-23). App -> Channel BE (Guardian) -> FSC trigger APIs (/fsc).\n\nTWO RESOURCES, each GET + POST:\n * /checkins  — GET lists the hub; add ?checkinId=<id> for ONE check-in's full detail. POST = unified action (CREATE|RESPONSE|DISMISS|PAUSE|RESUME).\n * /sos       — GET returns the circle's ACTIVE SOS; add ?sosId=<id> for ONE SOS's full detail. POST = unified action (CREATE|ACKNOWLEDGE|RESOLVE|DISSOLVE|LOCATION).\n\nENVELOPE (v1.2+): every response is wrapped in { data, traceId, status, message, errors, statusCode } (same as Layer-1). Success: data=payload, status='SUCCESS', errors=null, statusCode=200. Error: data=null, status='FAILURE', errors=[{code,message,field}].\n\nv1.5 (8 Dec 2026) - FSC SWAGGER v2.2 BOUND:\n * `SosInfo.locationFix` (NEW, LocationFix) - the fix as a typed object with accuracy, address, source and capture time. `SosInfo.location` (the string 'lat,long') is DEPRECATED but still returned, so shipped builds keep working. FSC v2.2 returns a typed object; the string was BEFE discarding accuracy and age, which on an SOS is the information a responder needs most.\n * `SosActionRequest.locationFix` (NEW) accepted on CREATE and LOCATION, alongside the existing `location` string.\n * `ringerMode` gains DND and UNKNOWN; `networkStrength` gains UNKNOWN and collapses FSC's six buckets into four; `locationSource` is widened to FSC's GPS|NETWORK_LBS|WIFI|CELL|UNKNOWN (LBS was renamed NETWORK_LBS).\n * `scheduleTime` now carries FSC's published pattern, so a bad time is rejected at the edge instead of downstream.\n * GET /checkins accepts fromDate / toDate, which FSC v2.2 added to /trigger/checkin/status/check.\n * UNCHANGED on purpose: downstream array fields were de-pluralised in v2.2 (responseCheckinInfos -> responseCheckinInfo, sosAcknowledgementDatas -> sosAcknowledgementData, ...). That is absorbed in the FSC client; no app-facing field is renamed.\n * STILL UNSOURCED: the SOS LOCATION action (no FSC endpoint), `SosResponder.status = Responding`, and `escalatedToCircle` - all three are BEFE-held state. Fraud alerts are served by a separate BEFE (befe-fraud-swagger.json), not from here."
   },
   "host": "guardian.airtel.com",
   "basePath": "/befe/fsc/v1",
@@ -75,6 +75,22 @@
             "required": false,
             "type": "string",
             "description": "Caller role (re-derived from token; hint only)"
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "description": "Start of range (inclusive, yyyy-MM-dd). List only. New in v1.5: FSC v2.2 added fromDate/toDate to /trigger/checkin/status/check, so the hub can page history by date instead of pulling it all."
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "description": "End of range (inclusive, yyyy-MM-dd). List only. New in v1.5: FSC v2.2 added fromDate/toDate to /trigger/checkin/status/check, so the hub can page history by date instead of pulling it all."
           }
         ],
         "responses": {
@@ -663,7 +679,15 @@
                         }
                       ],
                       "resolvedByMsisdn": null,
-                      "resolvedAt": null
+                      "resolvedAt": null,
+                      "locationFix": {
+                        "latitude": 19.076,
+                        "longitude": 72.8777,
+                        "accuracyMeters": 18,
+                        "address": "Dadar TT Circle, Mumbai",
+                        "source": "GPS",
+                        "capturedAt": "2026-11-26T21:14:02Z"
+                      }
                     }
                   ]
                 },
@@ -1136,7 +1160,8 @@
         },
         "field": {
           "type": "string",
-          "description": "Offending field/param, if applicable"
+          "description": "Offending field/param, if applicable",
+          "x-nullable": true
         }
       },
       "required": [
@@ -1151,7 +1176,8 @@
       "properties": {
         "data": {
           "type": "object",
-          "description": "null on error"
+          "description": "null on error",
+          "x-nullable": true
         },
         "traceId": {
           "type": "string"
@@ -1187,7 +1213,8 @@
       "properties": {
         "responseText": {
           "type": "string",
-          "description": "Member reply, e.g. \"I'm fine\" (null if none yet)"
+          "description": "Member reply, e.g. \"I'm fine\" (null if none yet)",
+          "x-nullable": true
         },
         "responseStatus": {
           "type": "string",
@@ -1200,7 +1227,8 @@
         },
         "respondedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "x-nullable": true
         }
       }
     },
@@ -1208,7 +1236,8 @@
       "type": "object",
       "properties": {
         "responseText": {
-          "type": "string"
+          "type": "string",
+          "x-nullable": true
         },
         "responseStatus": {
           "type": "string",
@@ -1225,7 +1254,8 @@
         },
         "respondedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "x-nullable": true
         }
       }
     },
@@ -1271,7 +1301,8 @@
         },
         "scheduleTime": {
           "type": "string",
-          "description": "HH:mm local"
+          "description": "Time of day, HH:mm local, one check-in per day. Pattern taken from FSC v2.2, which publishes it on RequestTriggerCheckinPojo - so an invalid time is now rejected here instead of downstream.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
         },
         "scheduleDays": {
           "type": "array",
@@ -1288,7 +1319,8 @@
               "SAT",
               "SUN"
             ]
-          }
+          },
+          "x-nullable": true
         },
         "startDate": {
           "type": "string",
@@ -1296,7 +1328,8 @@
         },
         "endDate": {
           "type": "string",
-          "format": "date"
+          "format": "date",
+          "x-nullable": true
         },
         "latestResponse": {
           "$ref": "#/definitions/CheckinLatestResponse"
@@ -1428,7 +1461,8 @@
         },
         "scheduleTime": {
           "type": "string",
-          "description": "[CREATE] HH:mm local (one/day)"
+          "description": "Time of day, HH:mm local, one check-in per day. Pattern taken from FSC v2.2, which publishes it on RequestTriggerCheckinPojo - so an invalid time is now rejected here instead of downstream.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
         },
         "scheduleDays": {
           "type": "array",
@@ -1556,20 +1590,24 @@
         },
         "location": {
           "type": "string",
-          "description": "'lat,long' if available; else Network LBS fallback"
+          "description": "DEPRECATED, kept for shipped builds: the fix as the string 'lat,long'. Read `locationFix` instead - it carries accuracy, address and capture time, none of which survive the string. FSC v2.2 returns a typed object, so this field is now BEFE throwing information away on purpose."
         },
         "locationSource": {
           "type": "string",
           "enum": [
             "GPS",
-            "LBS",
+            "NETWORK_LBS",
+            "WIFI",
+            "CELL",
+            "UNKNOWN",
             "NONE"
-          ]
+          ],
+          "description": "How the fix was obtained. Widened in v1.5 to FSC v2.2's vocabulary: LBS is now spelled NETWORK_LBS, and WIFI / CELL / UNKNOWN are new. NONE is kept for 'no fix at all', which FSC expresses as an absent object."
         },
         "batteryPercent": {
           "type": "integer",
           "format": "int32",
-          "description": "0-100; null if unknown (from device/status/fetch)"
+          "description": "0-100; null if unknown. From FSC `deviceBattery.batteryPercent` - note FSC's `batteryStatus` is now a coarse enum, not the number."
         },
         "networkStrength": {
           "type": "string",
@@ -1577,18 +1615,21 @@
             "STRONG",
             "MODERATE",
             "WEAK",
-            "NONE"
+            "NONE",
+            "UNKNOWN"
           ],
-          "description": "from device/status/fetch"
+          "description": "From FSC device/status/fetch. Mapped from FSC `deviceNetwork.networkStrength`: EXCELLENT->STRONG, GOOD->STRONG, MODERATE->MODERATE, NO_SIGNAL->NONE, POOR->WEAK, UNKNOWN->UNKNOWN. GOOD and EXCELLENT both arrive as STRONG - the app has no fifth bar to show, so the distinction is dropped here rather than in the UI."
         },
         "ringerMode": {
           "type": "string",
           "enum": [
             "NORMAL",
             "VIBRATE",
-            "SILENT"
+            "SILENT",
+            "DND",
+            "UNKNOWN"
           ],
-          "description": "from device/status/fetch"
+          "description": "From FSC device/status/fetch. DND and UNKNOWN are new in v1.5. On an SOS this is the difference between 'the phone rang and nobody picked up' and 'the phone never rang'."
         },
         "startedAt": {
           "type": "string",
@@ -1606,11 +1647,16 @@
           }
         },
         "resolvedByMsisdn": {
-          "type": "string"
+          "type": "string",
+          "x-nullable": true
         },
         "resolvedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "x-nullable": true
+        },
+        "locationFix": {
+          "$ref": "#/definitions/LocationFix"
         }
       },
       "required": [
@@ -1676,7 +1722,7 @@
             "DISSOLVE",
             "LOCATION"
           ],
-          "description": "Operation to perform"
+          "description": "Operation to perform. CREATE / ACKNOWLEDGE / RESOLVE map to FSC `triggerSosAction`. DISSOLVE maps to DELETE /trigger/sos/cancel plus POST /alarm/sos/kill. LOCATION has NO downstream in FSC v2.2 - its `triggerSosAction` enum is CREATE|ACKNOWLEDGE|RESOLVE only - so a location ping is held in BEFE and served to readers, but is not persisted downstream. See open item N-3."
         },
         "sosId": {
           "type": "string",
@@ -1684,7 +1730,7 @@
         },
         "location": {
           "type": "string",
-          "description": "[CREATE, LOCATION] 'lat,long'; CREATE absent -> Network LBS fallback"
+          "description": "[CREATE, LOCATION] 'lat,long'. CREATE absent -> Network LBS fallback. Sending `locationFix` instead is preferred: the string loses accuracy and capture time, which is exactly what a responder needs."
         },
         "capturedAt": {
           "type": "string",
@@ -1694,6 +1740,10 @@
         "note": {
           "type": "string",
           "description": "[CREATE, ACKNOWLEDGE, RESOLVE] optional note / ETA"
+        },
+        "locationFix": {
+          "$ref": "#/definitions/LocationFix",
+          "description": "[CREATE, LOCATION] The fix, typed. Preferred over `location`."
         }
       },
       "required": [
@@ -1732,7 +1782,8 @@
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success"
+          "description": "null on success",
+          "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
@@ -1772,7 +1823,8 @@
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success"
+          "description": "null on success",
+          "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
@@ -1812,7 +1864,8 @@
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success"
+          "description": "null on success",
+          "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
@@ -1852,7 +1905,8 @@
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success"
+          "description": "null on success",
+          "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
@@ -1863,6 +1917,52 @@
       "required": [
         "status",
         "statusCode"
+      ]
+    },
+    "LocationFix": {
+      "type": "object",
+      "title": "LocationFix",
+      "description": "One location fix, typed. Added in v1.5 because FSC v2.2 returns coordinates as an object and the old `location` string could carry neither accuracy nor age - on an SOS, a fix with a 2 km radius and one from 40 minutes ago look identical in '19.0760,72.8777'.",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Decimal degrees.",
+          "format": "double"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Decimal degrees.",
+          "format": "double"
+        },
+        "accuracyMeters": {
+          "type": "integer",
+          "description": "Horizontal accuracy radius in metres. A responder needs this to know whether the pin means a doorway or a neighbourhood.",
+          "format": "int32"
+        },
+        "address": {
+          "type": "string",
+          "description": "Reverse-geocoded address, if resolved; else null."
+        },
+        "source": {
+          "type": "string",
+          "description": "How the fix was obtained.",
+          "enum": [
+            "GPS",
+            "NETWORK_LBS",
+            "WIFI",
+            "CELL",
+            "UNKNOWN"
+          ]
+        },
+        "capturedAt": {
+          "type": "string",
+          "description": "When the fix was taken - not when it was fetched.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "latitude",
+        "longitude"
       ]
     }
   }

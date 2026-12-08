@@ -148,7 +148,7 @@ sequenceDiagram
     BE->>WB: VPN-status per device (new)
     BE->>WB: URL-inspection-status per device (new)
     BE->>WB: GET /filter, /applications, /scheduled-filter, lists
-    BE->>BE: map tags->features; compose Working/Not-working
+    BE->>BE: map tags->features - compose Working/Not-working
     BE-->>App: screen data
 ```
 

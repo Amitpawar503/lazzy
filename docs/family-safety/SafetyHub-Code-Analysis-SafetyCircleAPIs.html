@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><h1>Safety-Hub — Code &amp; Architecture Analysis (Safety-Circle APIs)</h1>
 <p><strong>Branch:</strong> <code>MYAIR-123570-Safety-Circle-APIs</code> · <strong>Commit:</strong> <code>c129520</code> · <strong>Date:</strong> 29 Nov 2026
 <strong>Scope:</strong> full <code>safety-hub</code> service — the Family Safety orchestrator (BEFE/Guardian), channel context <code>/safety/hub</code>.
@@ -81,6 +81,7 @@ flowchart LR
     HC --> UCM[(UCM /profile/safetycircle)]
     C -.audit/trace.-> OBS[Micrometer + channels-logger + OTLP/Jaeger]
     C -.errors.-> GEH[GlobalExceptionHandler]
+
 </div>
 <p><strong>Layering:</strong> <code>controller → service → adapter(port) → connector(port) → HttpServiceClient</code>, with mappers as an anti-corruption layer and DTOs isolated in <code>pojo/vos</code>. The <strong>adapter</strong> owns request validation + response unwrapping (<code>requireResponse</code>, HTTP-status check, typed <code>AdapterException</code>); the <strong>connector</strong> owns the actual REST call and <code>@Audit</code>. Clean separation, consistent across UCM and Network.</p>
 <p><strong>Aggregate flows</strong></p>
@@ -150,5 +151,10 @@ Also: the swagger's <code>HistoryItem</code> has <code>displayName</code> (UCM t
 <hr>
 <p><em>Analysis of the <code>MYAIR-123570-Safety-Circle-APIs</code> extract. Net: a clean, well-tested, properly merged hexagonal service whose contract now matches the BEFE Layer-1 swagger. The two must-fix items before go-live are the <strong><code>/history</code> authorization gap</strong> and the <strong>unwired resilience config</strong>; the rest are hardening (downstream business-code checks, secrets, PII masking) and small swagger/DTO reconciliations.</em></p>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

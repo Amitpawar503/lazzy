@@ -197,7 +197,7 @@ sequenceDiagram
     App->>BEFE: POST /sos { action:CREATE, location }
     BEFE->>CBE: sosAction(CREATE, initiator)
     CBE->>FSC: POST /trigger/sos/ CREATE (familyId, initiator, location)
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     CBE-->>BEFE: { sosId, action:CREATE, alarmStatus:Active }
     BEFE-->>App: 200
     Note over FSC: 2-min responder window (Figma 03)
@@ -226,7 +226,7 @@ sequenceDiagram
     participant FSC
     App->>BEFE: POST /sos { action:ACKNOWLEDGE, sosId }
     BEFE->>FSC: POST /trigger/sos/ ACKNOWLEDGE (triggerId, acknowledgedBy, ts)
-    FSC-->>BEFE: ok ; responder.status = Responding
+    FSC-->>BEFE: ok - responder.status = Responding
     BEFE-->>App: 200
     Note over App,FSC: Sent by mistake — INITIATOR ONLY
     App->>BEFE: POST /sos { action:DISSOLVE, sosId }

@@ -217,10 +217,10 @@ sequenceDiagram
   FSC-->>BFF: familyId, txnId
   BFF->>OTA: Sync Circle Create
   APP->>BFF: POST /familyCircle/{fcId}/invite {msisdn, role, airtelCustomer}
-  BFF->>BFF: invite-state = INVITED (BFF store; FSC lacks state)
+  BFF->>BFF: invite-state = INVITED (BFF store - FSC lacks state)
   BFF->>FSC: POST /api/v1/member/add (membershipStatus pending-equiv)
   BFF->>BB: Push + SMS invite
-  Note over BFF: Non-Airtel (airtelCustomer=1) → app/SMS only; no network signals
+  Note over BFF: Non-Airtel (airtelCustomer=1) → app/SMS only - no network signals
 ```
 
 ### 5.2 Accept + enable device safety (child line)

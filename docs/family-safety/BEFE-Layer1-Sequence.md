@@ -44,18 +44,23 @@ sequenceDiagram
             CBE->>DS: family/get (+ BOLA: caller in circle?)
             alt 403 caller not in circle
                 DS-->>CBE: membership not found for caller
-                CBE-->>BEFE-->>App: 403 SH-40301 FORBIDDEN
+                CBE-->>BEFE: 403 SH-40301 FORBIDDEN
+                BEFE-->>App: 403 SH-40301 FORBIDDEN
             else 404 family/member not found
                 DS-->>CBE: 404
-                CBE-->>BEFE-->>App: 404 SH-40401 NOT_FOUND
+                CBE-->>BEFE: 404 SH-40401 NOT_FOUND
+                BEFE-->>App: 404 SH-40401 NOT_FOUND
             else 504 downstream timeout
                 DS--xCBE: timeout (read 2000ms)
-                CBE-->>BEFE-->>App: 504 SH-50401 DOWNSTREAM
+                CBE-->>BEFE: 504 SH-50401 DOWNSTREAM
+                BEFE-->>App: 504 SH-50401 DOWNSTREAM
             else 502 downstream 5xx
                 DS-->>CBE: 5xx / connection error
-                CBE-->>BEFE-->>App: 502 SH-50302 DOWNSTREAM
+                CBE-->>BEFE: 502 SH-50302 DOWNSTREAM
+                BEFE-->>App: 502 SH-50302 DOWNSTREAM
             else 500 unexpected
-                CBE-->>BEFE-->>App: 500 SH-50000 UNKNOWN
+                CBE-->>BEFE: 500 SH-50000 UNKNOWN
+                BEFE-->>App: 500 SH-50000 UNKNOWN
             else 200 success
                 par fan-out (home)
                     CBE->>DS: member/get(all)

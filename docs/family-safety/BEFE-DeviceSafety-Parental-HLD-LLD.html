@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><blockquote>
 <p><strong>SUPERSEDED — Layer-3 v1.0.</strong> Replaced by <code>BEFE-Protection-API-Contract-Confluence.md</code> and <code>BEFE-Protection-HLD-LLD.md</code> (Layer-3 <strong>v2.0</strong>, 6 operations). Kept for history only; do not build from this page.</p>
 </blockquote>
@@ -87,6 +87,7 @@ flowchart TB
     NORM --> WBS
     NORM --> WBE
     ORCH -. not called .- FSC
+
 </div>
 <p><strong>Boundary rule:</strong> FSC owns circle membership, check-in and SOS. Whalebone owns device-safety, parental-control and ad-blocking. Layer-3 never calls FSC; Layer-2 never calls Whalebone. The only shared dependency is <strong>UCM</strong>, used by both for names and authorisation.</p>
 <h2>A2. Layer map</h2>
@@ -206,9 +207,9 @@ stateDiagram-v2
         Family exists, NO devices, NO tags.
         Family itself is NOT billed.
     end note
-    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST /management/devices {tags:[service]}
+    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST /management/devices with service tag
     DeviceTagged --> DeviceTagged: ENABLE/DISABLE a service<br/>GET + PUT device (tags +/- )
-    DeviceTagged --> DeviceNoTags: DISABLE every service<br/>PUT device {tags: []}
+    DeviceTagged --> DeviceNoTags: DISABLE every service<br/>PUT device with empty tags
     note right of DeviceNoTags
         STILL PROVISIONED and STILL BILLABLE.
         Settings cleared by Whalebone, not restored on re-enable.
@@ -229,6 +230,7 @@ stateDiagram-v2
     end note
     Removed --> [*]
     Wiped --> [*]
+
 </div>
 <p><strong>Billing consequence:</strong> <code>DeviceNoTags</code> is billable. &quot;Disable all services&quot; and &quot;remove member&quot; are different operations with different billing outcomes — the UI must not conflate them.</p>
 <hr>
@@ -270,6 +272,7 @@ sequenceDiagram
     CBE->>CBE: warnings[] (schedule deleted, settings not restored)<br/>activeServices = remaining tags
     CBE-->>BEFE: ServiceToggleData
     BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+
 </div>
 <p><strong>Why the PUT resends <code>name</code> and <code>friendly_name</code>:</strong> the Whalebone PUT replaces the whole device object. Sending only <code>tags</code> would clear the device's name and friendly name. This is the most common way to corrupt a device record, so the read in step 10 is <strong>mandatory</strong>, not an optimisation.</p>
 <p><strong>Disabling device safety cascades to its features.</strong> After the toggle, <code>GET /protection</code> reports <code>DANGEROUS_DOMAINS</code> and <code>SCAM_LINKS</code> as <code>DISABLED</code> with <code>inactivityReason: SERVICE_DISABLED</code> — the features are not separately togglable.</p>
@@ -292,6 +295,7 @@ flowchart TB
     G -- 5xx / timeout --> E502[502 SH-50303 / 504 SH-50401]
     G -- 200 --> H[Normalise enums · build warnings]
     H --> I[200 data + status:SUCCESS]
+
 </div>
 <table>
 <thead>
@@ -369,6 +373,7 @@ sequenceDiagram
     CBE->>CBE: normalise kebab -> UPPER_SNAKE
     CBE-->>BEFE: ProtectionStatusData
     BEFE-->>App: 200 { data, status:SUCCESS, traceId }
+
 </div>
 <p><strong>Fan-out cost.</strong> The fallback is <code>1 + 3n</code> calls for an <em>n</em>-member family. Mitigations until the Summary API ships:</p>
 <ul>
@@ -395,6 +400,7 @@ flowchart TB
     S3 --> F1
     S4 --> F6[GET /protection/activity?category=ADS] --> W2
     S4 --> F1
+
 </div>
 <table>
 <thead>
@@ -469,6 +475,7 @@ sequenceDiagram
     WBM-->>CBE: saved
     CBE-->>BEFE: ScheduleData + warnings
     BEFE-->>App: 200 { data, status:SUCCESS }
+
 </div>
 <table>
 <thead>
@@ -525,6 +532,7 @@ sequenceDiagram
     WBM-->>CBE: saved
     CBE-->>BEFE: ListsActionData { appliedDomains, skippedDomains, listSize, appliesTo:ALL_FAMILY_DEVICES }
     BEFE-->>App: 200
+
 </div>
 <p><strong>Design answer to the &quot;separate API for subscriptionId&quot; ask:</strong> <code>/protection/lists</code> takes <strong>no <code>membershipId</code></strong> at all. It is family-scoped by construction, admin-gated, and returns <code>appliesTo: ALL_FAMILY_DEVICES</code> so the UI can state plainly that the list covers every device. A <code>membershipId</code> is a <code>400 SH-40002</code> rather than being silently ignored — an ignored parameter would let the UI imply per-device lists that do not exist.</p>
 <h2>B7. Cross-cutting LLD</h2>
@@ -919,5 +927,10 @@ sequenceDiagram
 </tbody>
 </table>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

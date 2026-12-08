@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><h1>Family Safety — BEFE SOS API Contract (App → Channel BE)</h1>
 <p>Diagrams on this page are Mermaid. Paste each block into a Mermaid Diagram macro (or type <code>/mermaid</code>) when you create the page.</p>
 <table>
@@ -110,6 +110,7 @@ flowchart TB
     AGG --> DS
     AGG --> UCM
     FSC -. no GPS .-> NET
+
 </div>
 <h3>End-to-end flow (tiers: App → BEFE → Channel BE → downstream)</h3>
 <div class="mermaid" id="mmd_1">
@@ -139,6 +140,7 @@ flowchart TB
     UCM -->|names| OR
     OR -->|SosActionData / SosInfo| BE
     BE -->|200 - data, status:SUCCESS| APP
+
 </div>
 <h3>End-to-end sequence (App → BEFE → Channel BE → Network/UCM)</h3>
 <div class="mermaid" id="mmd_2">
@@ -159,7 +161,7 @@ sequenceDiagram
       FSC->>NET: LBS lookup
       NET-->>FSC: lat,long (locationSource=LBS)
     end
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     Note over CBE,WB: Whalebone not involved for SOS (device-safety / parental only)
     CBE-->>BEFE: SosActionData { sosId, action, alarmStatus:Active }
     BEFE-->>App: 200 { data, status:SUCCESS }
@@ -173,6 +175,7 @@ sequenceDiagram
     end
     CBE-->>BEFE: SosInfo { location, batteryPercent, networkStrength, ringerMode, responders[] }
     BEFE-->>App: 200
+
 </div>
 <blockquote>
 <p><code>ACKNOWLEDGE</code> / <code>RESOLVE</code> / <code>DISSOLVE</code> follow the same <code>App → BEFE → Channel BE → FSC</code> chain (DISSOLVE fans to <code>trigger/sos/cancel</code> + <code>alarm/sos/kill</code>, initiator-only). Whalebone is never called on the SOS journey.</p>
@@ -499,6 +502,7 @@ sequenceDiagram
     CBE->>CBE: compose SosInfo · responder-only visibility
     CBE-->>BEFE: SosListData { sosEvents[] }
     BEFE-->>App: 200 { data, status:SUCCESS }
+
 </div>
 <h3>Fan-out</h3>
 <div class="mermaid" id="mmd_4">
@@ -511,6 +515,7 @@ flowchart LR
     D --> C
     U --> C
     C --> R[SosListApiResponse]
+
 </div>
 <hr>
 <h2>4. POST /sos</h2>
@@ -652,7 +657,7 @@ sequenceDiagram
     App->>BEFE: POST /sos { action:CREATE, location }
     BEFE->>CBE: sosAction(CREATE, initiator)
     CBE->>FSC: trigger/sos/ CREATE (familyId, initiator, location)
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     BEFE-->>App: 200 { sosId, alarmStatus:Active }
     Note over FSC: 2-min responder window
     alt no responder acknowledges in 2 min
@@ -665,6 +670,7 @@ sequenceDiagram
     App->>BEFE: POST /sos { action:DISSOLVE, sosId }
     CBE->>FSC: DELETE trigger/sos/cancel + POST alarm/sos/kill
     BEFE-->>App: 200 alarmStatus:Inactive  (403 if caller ≠ initiator)
+
 </div>
 <hr>
 <h2>5. Models</h2>
@@ -778,5 +784,10 @@ sequenceDiagram
 <hr>
 <p><em>Attachments: <code>befe-layer2-swagger.html</code> (Swagger UI), <code>befe-layer2-swagger.json</code> (Postman). Pairs with the BEFE Check-in API Contract and the Check-in &amp; SOS HLD/LLD.</em></p>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

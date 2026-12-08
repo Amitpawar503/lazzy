@@ -110,7 +110,7 @@ sequenceDiagram
       FSC->>NET: LBS lookup
       NET-->>FSC: lat,long (locationSource=LBS)
     end
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     Note over CBE,WB: Whalebone not involved for SOS (device-safety / parental only)
     CBE-->>BEFE: SosActionData { sosId, action, alarmStatus:Active }
     BEFE-->>App: 200 { data, status:SUCCESS }
@@ -347,7 +347,7 @@ sequenceDiagram
     App->>BEFE: POST /sos { action:CREATE, location }
     BEFE->>CBE: sosAction(CREATE, initiator)
     CBE->>FSC: trigger/sos/ CREATE (familyId, initiator, location)
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     BEFE-->>App: 200 { sosId, alarmStatus:Active }
     Note over FSC: 2-min responder window
     alt no responder acknowledges in 2 min

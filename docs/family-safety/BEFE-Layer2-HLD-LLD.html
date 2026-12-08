@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><h1>Family Safety — BEFE Layer-2 Check-in &amp; SOS: HLD &amp; LLD</h1>
 <table>
 <thead>
@@ -122,6 +122,7 @@ flowchart TB
     AGG --> UCM
     AGG --> HIST
     FSC -. SOS location fallback .-> NET
+
 </div>
 <hr>
 <h2>2. Data sources &amp; enrichment — what each contributes</h2>
@@ -265,6 +266,7 @@ sequenceDiagram
     end
     CBE-->>BEFE: { checkinId, action:RESPONSE, status }
     BEFE-->>App: 200
+
 </div>
 <h3>4.4 Fan-out — GET /checkins</h3>
 <div class="mermaid" id="mmd_2">
@@ -277,6 +279,7 @@ flowchart LR
     U --> C
     H --> C
     C --> R[CheckinListApiResponse]
+
 </div>
 <h3>4.5 LLD — contract</h3>
 <p><strong><code>CheckinInfo</code></strong> (list row &amp; detail): <code>checkinId</code>, <code>familyId</code>, <code>initiatorMsisdn</code>, <code>targetMsisdn</code>, <code>targetDisplayName</code>, <code>status</code>(Active/Dismissed/Paused), <code>message</code>, <code>scheduleType</code>(OneTime/Periodic), <code>scheduleTime</code>, <code>scheduleDays[]</code>, <code>startDate</code>, <code>endDate</code>, <code>latestResponse{responseText,responseStatus,respondedAt}</code>, <code>requestedAt</code>, <code>escalationStage</code>(AWAITING/REMINDED/IVR/RESPONDED/NEED_HELP/EXPIRED), <code>needsHelp</code>, <code>responses[]{responseText,responseStatus,expectedAt,respondedAt}</code> (detail view).</p>
@@ -362,7 +365,7 @@ sequenceDiagram
     App->>BEFE: POST /sos { action:CREATE, location }
     BEFE->>CBE: sosAction(CREATE, initiator)
     CBE->>FSC: POST /trigger/sos/ CREATE (familyId, initiator, location)
-    FSC-->>CBE: triggerId ; responders alerted first
+    FSC-->>CBE: triggerId - responders alerted first
     CBE-->>BEFE: { sosId, action:CREATE, alarmStatus:Active }
     BEFE-->>App: 200
     Note over FSC: 2-min responder window (Figma 03)
@@ -379,6 +382,7 @@ sequenceDiagram
     end
     CBE-->>BEFE: SosInfo { location, batteryPercent, networkStrength, ringerMode, responders[], escalatedToCircle }
     BEFE-->>App: 200
+
 </div>
 <h3>5.4 Sequence — responder acknowledge &amp; dissolve</h3>
 <div class="mermaid" id="mmd_4">
@@ -389,7 +393,7 @@ sequenceDiagram
     participant FSC
     App->>BEFE: POST /sos { action:ACKNOWLEDGE, sosId }
     BEFE->>FSC: POST /trigger/sos/ ACKNOWLEDGE (triggerId, acknowledgedBy, ts)
-    FSC-->>BEFE: ok ; responder.status = Responding
+    FSC-->>BEFE: ok - responder.status = Responding
     BEFE-->>App: 200
     Note over App,FSC: Sent by mistake — INITIATOR ONLY
     App->>BEFE: POST /sos { action:DISSOLVE, sosId }
@@ -397,6 +401,7 @@ sequenceDiagram
     BEFE->>FSC: POST /alarm/sos/kill (sosAlarmId, Kill)
     FSC-->>BEFE: alarmStatus = Inactive
     BEFE-->>App: 200 (403 if caller ≠ initiator)
+
 </div>
 <h3>5.5 Fan-out — GET /sos live</h3>
 <div class="mermaid" id="mmd_5">
@@ -410,6 +415,7 @@ flowchart LR
     U --> C
     C --> POL[Visibility: responder-only fields]
     POL --> R[SosListApiResponse]
+
 </div>
 <h3>5.6 LLD — contract</h3>
 <p><strong><code>SosInfo</code>:</strong> <code>sosId</code>, <code>familyId</code>, <code>initiatorMsisdn</code>, <code>initiatorDisplayName</code>, <code>alarmStatus</code>(Active/Inactive), <code>acknowledgementStatus</code>(Acknowledged/UnAcknowledged), <code>resolutionStatus</code>(Resolved/UnResolved), <code>location</code>, <code>locationSource</code>(GPS/LBS/NONE), <code>batteryPercent</code>, <code>networkStrength</code>(STRONG/MODERATE/WEAK/NONE), <code>ringerMode</code>(NORMAL/VIBRATE/SILENT), <code>startedAt</code>, <code>escalatedToCircle</code>, <code>responders[]{msisdn,displayName,status(Alerted/Responding/Acknowledged),acknowledgedAt}</code>, <code>resolvedByMsisdn</code>, <code>resolvedAt</code>.</p>
@@ -486,6 +492,7 @@ flowchart TD
     FSCc -- ok --> ENR{enrichment ok?}
     ENR -- partial --> OKp[200 - null battery/signal/name]
     ENR -- ok --> OK[200 SUCCESS]
+
 </div>
 <hr>
 <h2>7. Non-functional</h2>
@@ -518,5 +525,10 @@ flowchart TD
 <hr>
 <p><em>Attachments: <code>befe-layer2-swagger.html</code> (Swagger UI), <code>befe-layer2-swagger.json</code> (Postman), <code>BEFE-Layer2-Confluence</code> (API contract). Pairs with BEFE Layer-1.</em></p>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

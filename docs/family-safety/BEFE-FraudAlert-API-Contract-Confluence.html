@@ -1,0 +1,508 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+
+</head><body><h1>BEFE Fraud Alert — API Contract</h1>
+<p><strong>Spec</strong> <code>befe-fraud-swagger.json</code> v1.0 · <strong>Swagger UI</strong> <code>befe-fraud-swagger.html</code> · <strong>Host</strong> <code>guardian.airtel.com</code> · <strong>Base path</strong> <code>/befe/fsc/v1</code> · <strong>Date</strong> 8 December 2026</p>
+<p>Live fraud / spam call alerts for the Safety Circle. A <strong>separate BEFE</strong>: Layer-1 and Layer-2 are not modified to enable it. Design rationale in <code>BEFE-FraudAlert-HLD-LLD.md</code>; the FSC v2.2 delta in <code>FSC-v2.2-BEFE-Impact-Analysis.md</code>.</p>
+<hr>
+<h2>1. Scope</h2>
+<table>
+<thead>
+<tr>
+<th>In</th>
+<th>Out</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The circle's <strong>live</strong> alerts</td>
+<td>Settled fraud history → Layer-1 <code>GET /history?eventType=FRAUD</code></td>
+</tr>
+<tr>
+<td>Responder actions on an alert</td>
+<td>Creating an alert — the network raises them</td>
+</tr>
+<tr>
+<td>Per-viewer read/badge state</td>
+<td>Call recording, transcripts, caller identity beyond a masked MSISDN</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Envelope</strong> — wrapped, as in Layer-2 and Protection:</p>
+<pre><code class="language-json">{ &quot;data&quot;: {…}, &quot;traceId&quot;: &quot;…&quot;, &quot;status&quot;: &quot;SUCCESS|FAILURE|PARTIAL&quot;,
+  &quot;message&quot;: &quot;…&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200 }
+</code></pre>
+<p>Layer-1 keeps its flat envelope; this spec does not touch it.</p>
+<hr>
+<h2>2. Operations</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Operation</th>
+<th>Downstream</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>2.1</strong></td>
+<td><code>GET /fraud-alerts</code></td>
+<td><code>GET /fsc/api/v1/fraud/alert/fetch</code> + UCM</td>
+</tr>
+<tr>
+<td><strong>2.2</strong></td>
+<td><code>POST /fraud-alerts/{alertId}/actions</code></td>
+<td><code>POST /fsc/api/v1/fraud/alert/action</code></td>
+</tr>
+<tr>
+<td><strong>2.3</strong></td>
+<td><code>POST /fraud-alerts/read</code></td>
+<td><em>none — BEFE state</em></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>3. <code>GET /fraud-alerts</code> — the live read</h2>
+<table>
+<thead>
+<tr>
+<th>Param</th>
+<th>In</th>
+<th>Req</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>familyId</code></td>
+<td>query</td>
+<td>✔</td>
+<td>Circle id</td>
+</tr>
+<tr>
+<td><code>alertId</code></td>
+<td>query</td>
+<td></td>
+<td>Return just this alert, in a one-element array</td>
+</tr>
+<tr>
+<td><code>msisdn</code></td>
+<td>query</td>
+<td></td>
+<td>Only alerts for this member</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>query</td>
+<td></td>
+<td><code>Active</code> / <code>Warned</code> / <code>Ended</code> / <code>Safe</code></td>
+</tr>
+<tr>
+<td><code>X-Request-ID</code></td>
+<td>header</td>
+<td></td>
+<td>Echoed as <code>traceId</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Never cached.</strong> Served <code>Cache-Control: no-store</code>, no ETag. <code>callTimerSeconds</code> moves every second, so a validator would miss on every request and buy nothing — it would turn a cache into a thundering herd on the busiest screen in the app.</p>
+<p><strong><code>pollAfterSeconds</code> is server-sent</strong>, so the cadence can change without an app release:</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a call is active</td>
+<td><code>5</code></td>
+</tr>
+<tr>
+<td>alerts open, no call active</td>
+<td><code>60</code></td>
+</tr>
+<tr>
+<td>nothing live</td>
+<td><code>0</code> — stop polling</td>
+</tr>
+</tbody>
+</table>
+<p>A client polling faster gets <code>429 SH-42901</code>.</p>
+<pre><code class="language-json">{
+  &quot;data&quot;: {
+    &quot;alerts&quot;: [{
+      &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;membershipId&quot;: &quot;M002&quot;,
+      &quot;memberMsisdn&quot;: &quot;98100*****2&quot;, &quot;memberDisplayName&quot;: &quot;Mom&quot;,
+      &quot;callerMsisdn&quot;: &quot;+9144*****77&quot;,
+      &quot;alertType&quot;: &quot;OTP&quot;, &quot;riskLevel&quot;: &quot;HIGH&quot;, &quot;status&quot;: &quot;Active&quot;,
+      &quot;callActive&quot;: true, &quot;callTimerSeconds&quot;: 184, &quot;otpCount&quot;: 3,
+      &quot;narrative&quot;: &quot;Mom is on a call flagged as fraud - 3 OTPs were read out&quot;,
+      &quot;capturedData&quot;: &quot;keywords=bank,blocked,urgent; bank=HDFC&quot;,
+      &quot;availableActions&quot;: [&quot;WARN&quot;, &quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;],
+      &quot;actionsTaken&quot;: [], &quot;unread&quot;: true,
+      &quot;startedAt&quot;: &quot;2026-12-08T13:39:00Z&quot;, &quot;lastUpdatedOn&quot;: &quot;2026-12-08T13:42:04Z&quot;
+    }],
+    &quot;activeCount&quot;: 1, &quot;pollAfterSeconds&quot;: 5
+  },
+  &quot;traceId&quot;: &quot;dajkkl_12373&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
+  &quot;message&quot;: &quot;Fraud alerts fetched successfully&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+}
+</code></pre>
+<h3><code>availableActions</code> — why the read carries it</h3>
+<p>The server states which actions will succeed for this alert, right now, given its state, the caller's role, and what the downstream can actually do. The UI renders exactly these buttons.</p>
+<p>That moves the &quot;is this action valid?&quot; question out of the request body and onto the server, where the state actually lives. The alternative is the pattern finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> — a body of twelve fields where only one is required and each action ignores most of them, so an invalid combination passes schema validation and fails at runtime. Here an invalid combination is not expressible in a valid UI, and if sent anyway it returns <code>409</code> rather than succeeding quietly.</p>
+<hr>
+<h2>4. <code>POST /fraud-alerts/{alertId}/actions</code> — responder action</h2>
+<pre><code class="language-json">{ &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot; }
+</code></pre>
+<p>Two fields, one required. <code>alertId</code> is in the <strong>path</strong>, not the body: every fraud action targets an alert that already exists, because alerts are raised by the network and never created by the app. So unlike a check-in write, there is no id that is required for four actions out of five.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Effect</th>
+<th>Downstream today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>WARN</code></td>
+<td>Member sees the responder's warning during the call</td>
+<td>✔ recorded and delivered</td>
+</tr>
+<tr>
+<td><code>NOTIFY_MEMBER</code></td>
+<td>Stock notification, no responder text</td>
+<td>✔ recorded and delivered</td>
+</tr>
+<tr>
+<td><code>MARK_SAFE</code></td>
+<td>Closes the alert as a false positive, silently</td>
+<td>✔ recorded</td>
+</tr>
+<tr>
+<td><code>END_CALL</code></td>
+<td>Would end the member's live call</td>
+<td>✖ <strong><code>501 SH-50101</code></strong> — open item F-1</td>
+</tr>
+<tr>
+<td><code>BLOCK_NUMBER</code></td>
+<td>Would block the caller</td>
+<td>✖ <strong><code>501 SH-50101</code></strong> — open item F-2</td>
+</tr>
+</tbody>
+</table>
+<p>The last two are in the contract because FSC accepts them and the product asked for them, and they are withheld from <code>availableActions</code> until something downstream acts on them. A client that sends one anyway gets an explicit <code>501</code>, not a success — the failure worth avoiding is a button that appears to work and does nothing.</p>
+<p><strong>Responders only.</strong> FSC performs no actor authorisation — it accepts whatever <code>responderMsisdn</code> it is sent — so BEFE resolves the caller against the circle and returns <code>403 SH-40302</code> if they are not a responder or admin. Without that, any member could warn, silence or block on another member's behalf.</p>
+<p><strong>Not idempotent by default</strong>, because two <code>WARN</code>s are two decisions a responder made. Send <code>Idempotency-Key</code> to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice.</p>
+<pre><code class="language-json">{
+  &quot;data&quot;: { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;outcome&quot;: &quot;APPLIED&quot;,
+            &quot;status&quot;: &quot;Warned&quot;,
+            &quot;availableActions&quot;: [&quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;],
+            &quot;memberNotified&quot;: true },
+  &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
+  &quot;message&quot;: &quot;Warning sent to the member&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+}
+</code></pre>
+<hr>
+<h2>5. <code>POST /fraud-alerts/read</code> — badge state</h2>
+<pre><code class="language-json">{ &quot;alertIds&quot;: [&quot;SPM-88213&quot;, &quot;SPM-88197&quot;] }
+</code></pre>
+<p>Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once. Unknown or aged-out ids come back in <code>unknown</code> with <code>status: PARTIAL</code> instead of failing the call — an id that expired is not worth losing the other nine over.</p>
+<p>Entirely BEFE state; FSC has no concept of read or unread. It notifies nobody and changes no alert, so it is the one write here that needs no responder check.</p>
+<hr>
+<h2>6. Consent and masking</h2>
+<p>A fraud alert tells the circle that a <strong>named relative is on a call with a specific number</strong>. That is call metadata about an adult, shown to their family, so it is gated on the member's own consent:</p>
+<ul>
+<li>No consent → <code>412 SH-41202</code>, <strong>no downstream call is made</strong>, and neither detail nor actions are served.</li>
+<li>The alert still counts toward <code>activeCount</code> and Layer-1's <code>activeAlertsCount</code>. Hiding its existence would be its own kind of dishonest; what is withheld is everything identifying.</li>
+<li>Consent is BEFE state — FSC has none — captured when the member joins the circle or first enables the feature. <strong>Where it is captured is a product decision still open</strong>, and it blocks the pilot, not the build.</li>
+</ul>
+<p><code>memberMsisdn</code> and <code>callerMsisdn</code> are masked in every response (<code>98100*****2</code>) and never logged in full. The unmasked caller number never reaches the handset at all: its only legitimate use is <code>BLOCK_NUMBER</code>, which BEFE performs server-side from the <code>alertId</code>.</p>
+<hr>
+<h2>7. Error codes</h2>
+<table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td><code>SH-40001</code></td>
+<td>Validation failed</td>
+</tr>
+<tr>
+<td>401</td>
+<td><code>SH-40101</code></td>
+<td>Missing or invalid token</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>SH-40301</code></td>
+<td>Caller is not a member of the circle</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>SH-40302</code></td>
+<td>Member but <strong>not a responder</strong> — BEFE-enforced; FSC does not check</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>SH-40401</code></td>
+<td>Circle or member not found</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>SH-40403</code></td>
+<td>Alert not found, or aged out of the live window</td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>SH-40904</code></td>
+<td>Action not allowed in the alert's current state</td>
+</tr>
+<tr>
+<td>412</td>
+<td><code>SH-41202</code></td>
+<td>Member has not consented to fraud-alert visibility</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>SH-42901</code></td>
+<td>Rate limited — respect <code>pollAfterSeconds</code></td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>SH-50000</code></td>
+<td>Unexpected error</td>
+</tr>
+<tr>
+<td>501</td>
+<td><code>SH-50101</code></td>
+<td>Action has no downstream capability (<code>END_CALL</code>, <code>BLOCK_NUMBER</code>)</td>
+</tr>
+<tr>
+<td>502</td>
+<td><code>SH-50302</code></td>
+<td>Downstream (FSC / Network) failed</td>
+</tr>
+<tr>
+<td>504</td>
+<td><code>SH-50401</code></td>
+<td>Downstream timed out</td>
+</tr>
+</tbody>
+</table>
+<p><code>SH-40302</code>, <code>SH-40403</code>, <code>SH-40904</code>, <code>SH-41202</code> and <code>SH-50101</code> are new. The validator checks no SH code means two different things across the four BEFE specs.</p>
+<blockquote>
+<p><strong>Known inconsistency (F-8):</strong> 502 is <code>SH-50302</code> here and in Layer-1/Layer-2, but <code>SH-50303</code> in the Protection BEFE. Pre-existing; this spec follows the FSC-fronting pair. One of the two should move.</p>
+</blockquote>
+<hr>
+<h2>8. Downstream wiring</h2>
+<table>
+<thead>
+<tr>
+<th>BEFE</th>
+<th>FSC v2.2</th>
+<th>BEFE adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /fraud-alerts</code></td>
+<td><code>GET /fraud/alert/fetch</code> → <code>spamAlertInfo[]</code></td>
+<td><code>membershipId</code>, display names, <code>narrative</code>, <code>availableActions</code>, <code>actionsTaken</code>, <code>unread</code>, <code>pollAfterSeconds</code>, masking, consent gate</td>
+</tr>
+<tr>
+<td><code>POST …/actions</code></td>
+<td><code>POST /fraud/alert/action</code></td>
+<td>responder authorisation, action log, <code>outcome</code>, idempotency</td>
+</tr>
+<tr>
+<td><code>POST /fraud-alerts/read</code></td>
+<td>—</td>
+<td>all of it</td>
+</tr>
+<tr>
+<td><em>(history)</em></td>
+<td><code>GET /history/fetch?eventType=FRAUD</code></td>
+<td>served by <strong>Layer-1</strong>, not here</td>
+</tr>
+<tr>
+<td><em>(push)</em></td>
+<td><code>POST /alarm/incoming</code>?</td>
+<td><strong>undocumented — open item F-7</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>Field mapping</h3>
+<table>
+<thead>
+<tr>
+<th>FSC <code>SpamAlertInfo</code></th>
+<th>BEFE <code>FraudAlert</code></th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>alertId</code></td>
+<td><code>alertId</code></td>
+<td>the id Layer-1 hands over</td>
+</tr>
+<tr>
+<td><code>memberMsisdn</code></td>
+<td><code>memberMsisdn</code> + <code>membershipId</code> + <code>memberDisplayName</code></td>
+<td>masked; id and name resolved via UCM</td>
+</tr>
+<tr>
+<td><code>callerMsisdn</code></td>
+<td><code>callerMsisdn</code></td>
+<td>masked, never logged in full</td>
+</tr>
+<tr>
+<td><code>alertType</code>, <code>riskLevel</code>, <code>status</code></td>
+<td>same</td>
+<td>passed through</td>
+</tr>
+<tr>
+<td><code>otpCount</code>, <code>callTimerSeconds</code>, <code>callActive</code></td>
+<td>same</td>
+<td>the live fields</td>
+</tr>
+<tr>
+<td><code>capturedData</code></td>
+<td><code>capturedData</code></td>
+<td><strong>opaque string</strong>, not parsed — open item F-3</td>
+</tr>
+<tr>
+<td><code>lastUpdatedOn</code></td>
+<td><code>lastUpdatedOn</code></td>
+<td></td>
+</tr>
+<tr>
+<td>—</td>
+<td><code>narrative</code>, <code>availableActions</code>, <code>actionsTaken</code>, <code>unread</code>, <code>startedAt</code></td>
+<td>BEFE-composed</td>
+</tr>
+<tr>
+<td><code>additionalData</code></td>
+<td><em>dropped</em></td>
+<td>undocumented and unused; add it when it means something</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>9. Open items</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Owner</th>
+<th>Blocks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>F-7</strong></td>
+<td>No push contract for fraud alerts</td>
+<td>FSC</td>
+<td><strong>Yes — the feature.</strong> A 2-minute call against a 60-second poll means the circle finds out halfway through</td>
+</tr>
+<tr>
+<td><strong>F-6</strong></td>
+<td><code>otpCount</code> provenance — on-device detection, no reporting API in v2.2</td>
+<td>App + FSC</td>
+<td>OTP alerts</td>
+</tr>
+<tr>
+<td><strong>F-1</strong></td>
+<td><code>END_CALL</code> recorded, nothing acts on it; also needs a network capability and a legal basis for acting on a third party's call</td>
+<td>FSC + Network + Legal</td>
+<td>That action</td>
+</tr>
+<tr>
+<td><strong>F-2</strong></td>
+<td><code>BLOCK_NUMBER</code> recorded, not applied</td>
+<td>FSC + Network</td>
+<td>That action</td>
+</tr>
+<tr>
+<td><strong>F-3</strong></td>
+<td><code>capturedData</code> has no published schema</td>
+<td>FSC</td>
+<td>Showing anything from it</td>
+</tr>
+<tr>
+<td><strong>F-4</strong></td>
+<td>FSC returns no action log, only the current <code>status</code></td>
+<td>FSC</td>
+<td>No — BEFE keeps its own</td>
+</tr>
+<tr>
+<td><strong>F-5</strong></td>
+<td><code>WARN</code> vs <code>NOTIFY_MEMBER</code> overlap — confirm the product difference or drop one</td>
+<td>Product</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>F-8</strong></td>
+<td>502 code differs between Protection and the rest</td>
+<td>BEFE</td>
+<td>No</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Where consent is captured (circle join vs first alert)</td>
+<td>Product</td>
+<td><strong>Pilot</strong></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>10. Change log</h2>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Date</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>8 Dec 2026</td>
+<td>First cut, against FSC v2.2. Three operations, wrapped envelope, consent gate, responder authorisation, <code>availableActions</code>. No change to Layer-1 or Layer-2.</td>
+</tr>
+</tbody>
+</table>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
+</body></html>

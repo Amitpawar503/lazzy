@@ -1,23 +1,21 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>docs/family-safety/Integration-and-Dev-Plan</title><style>:root{--bg:#fff;--fg:#1f2430;--muted:#5b6472;--line:#e3e7ee;--accent:#d0021b;--accent2:#1a5e9a;--code:#f4f6f9;--th:#f0f3f8;--zebra:#fafbfd;}
-*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-.wrap{max-width:1040px;margin:0 auto;padding:40px 24px 80px;}
-.doc-head{border-bottom:3px solid var(--accent);padding-bottom:12px;margin-bottom:8px}
-.doc-head .kicker{color:var(--accent);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
-h1{font-size:27px;line-height:1.25;margin:.2em 0 .3em}
-h2{font-size:21px;margin:1.7em 0 .5em;padding-top:.4em;border-top:1px solid var(--line);color:var(--accent2)}
-h3{font-size:17px;margin:1.2em 0 .4em}h4{font-size:14px;margin:1em 0 .3em;color:var(--muted)}
-a{color:var(--accent2);text-decoration:none}
-code{background:var(--code);padding:.1em .35em;border-radius:4px;font-size:.86em;font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace}
-pre code{display:block;padding:12px;overflow:auto;white-space:pre}
-pre{background:var(--code);padding:0;border-radius:6px;overflow:auto}
-table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
-th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
-th{background:var(--th);font-weight:600}tr:nth-child(even){background:var(--zebra)}
-blockquote{border-left:4px solid var(--accent2);margin:12px 0;padding:6px 14px;background:#f6f9fc;color:var(--muted)}
-hr{border:0;border-top:1px solid var(--line);margin:24px 0}
-.mermaid{background:#fcfdff;border:1px solid var(--line);border-radius:8px;padding:14px;margin:16px 0;text-align:center;overflow-x:auto}
-.mermaid svg{max-width:100%;height:auto}
-@media print{.mermaid,table,pre{break-inside:avoid}.wrap{padding:0 6px}table{font-size:10.5px}}</style></head><body><div class="wrap"><div class="doc-head"><div class="kicker">Airtel Family Safety · Orchestration Layer</div></div><article id="content"><h1>Family Safety — Integration &amp; Dev Plan (Whalebone · Network · UCM)</h1>
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+
+</head><body><h1>Family Safety — Integration &amp; Dev Plan (Whalebone · Network · UCM)</h1>
 <p><strong>Team:</strong> 2 developers, <strong>parallel</strong> from day 1 · <strong>Start:</strong> 23 Nov 2026 (today) · <strong>Target MVP:</strong> ~7 weeks
 <strong>Layer built:</strong> Family Safety <strong>orchestrator</strong> (BEFE/Guardian) — stateless, consume-only (no DP persist), fanning out to 3 downstreams.</p>
 <blockquote>
@@ -33,7 +31,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Owner</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><strong>A</strong></td>
 <td><strong>Network / FSC</strong> (<code>/fsc</code> v1.8)</td>
 <td>Subscription (provision/cancel/suspend/resume + features), SOS, Check-in, Device status, Fraud/spam, Alerts+History, CLM payload, Deeplink, Permissions, Alarm</td>
@@ -45,7 +44,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>Device Safety + Parental (filter/apps/scheduled-filter/lists/events, pair-app/SDK, segment_id), UCM titles/profile/Family-Mode flags</td>
 <td><strong>Dev 2</strong></td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <p>Network contract excludes member CRUD — nothing to build there; Dev 1 uses <strong>Subscription</strong> for provisioning and <strong><code>family/get</code></strong> for the member list.</p>
 <h2>2. Network API readiness — 23 Nov agreement (drives build order)</h2>
 <table>
@@ -57,7 +57,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Pending / action</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td>Check-in Create/Response/Dismiss/Pause/Resume</td>
 <td><code>POST /trigger/checkin</code></td>
 <td>✅ Agreed</td>
@@ -153,7 +154,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>⚠️ Not in agreement</td>
 <td><strong>raise with Network</strong> — not yet on the agreed list</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <p><strong>Action items to unblock (owners):</strong></p>
 <ol>
 <li><strong>Surili</strong> → share the full service list + the Working / Not-Working business logic (e.g. SPAM available only to Airtel; SOS = Not Working if Location permission denied). Unblocks Family/Member Status Fetch <strong>and</strong> our permission→feature-status engine.</li>
@@ -164,7 +166,33 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <li><strong>IT / Amit</strong> → raise the Subscription provisioning API (create/cancel/suspend/resume) — not yet in the Network agreement.</li>
 </ol>
 <h2>3. Timeline (Gantt — both tracks run in parallel)</h2>
-<pre class="mermaid" data-processed="true"><svg id="mermaid-1795412449599" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 962 436" style="max-width: 962px;" role="graphics-document document" aria-roledescription="gantt"><style>#mermaid-1795412449599{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#000000;}#mermaid-1795412449599 .error-icon{fill:#552222;}#mermaid-1795412449599 .error-text{fill:#552222;stroke:#552222;}#mermaid-1795412449599 .edge-thickness-normal{stroke-width:2px;}#mermaid-1795412449599 .edge-thickness-thick{stroke-width:3.5px;}#mermaid-1795412449599 .edge-pattern-solid{stroke-dasharray:0;}#mermaid-1795412449599 .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-1795412449599 .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-1795412449599 .marker{fill:#666;stroke:#666;}#mermaid-1795412449599 .marker.cross{stroke:#666;}#mermaid-1795412449599 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#mermaid-1795412449599 .mermaid-main-font{font-family:var(--mermaid-font-family, "trebuchet ms", verdana, arial, sans-serif);}#mermaid-1795412449599 .exclude-range{fill:#eeeeee;}#mermaid-1795412449599 .section{stroke:none;opacity:0.2;}#mermaid-1795412449599 .section0{fill:hsl(0, 0%, 73.9215686275%);}#mermaid-1795412449599 .section2{fill:hsl(0, 0%, 73.9215686275%);}#mermaid-1795412449599 .section1,#mermaid-1795412449599 .section3{fill:white;opacity:0.2;}#mermaid-1795412449599 .sectionTitle0{fill:#333;}#mermaid-1795412449599 .sectionTitle1{fill:#333;}#mermaid-1795412449599 .sectionTitle2{fill:#333;}#mermaid-1795412449599 .sectionTitle3{fill:#333;}#mermaid-1795412449599 .sectionTitle{text-anchor:start;font-family:var(--mermaid-font-family, "trebuchet ms", verdana, arial, sans-serif);}#mermaid-1795412449599 .grid .tick{stroke:hsl(0, 0%, 90%);opacity:0.8;shape-rendering:crispEdges;}#mermaid-1795412449599 .grid .tick text{font-family:"trebuchet ms",verdana,arial,sans-serif;fill:#000000;}#mermaid-1795412449599 .grid path{stroke-width:0;}#mermaid-1795412449599 .today{fill:none;stroke:#d42;stroke-width:2px;}#mermaid-1795412449599 .task{stroke-width:2;}#mermaid-1795412449599 .taskText{text-anchor:middle;font-family:var(--mermaid-font-family, "trebuchet ms", verdana, arial, sans-serif);}#mermaid-1795412449599 .taskTextOutsideRight{fill:#333;text-anchor:start;font-family:var(--mermaid-font-family, "trebuchet ms", verdana, arial, sans-serif);}#mermaid-1795412449599 .taskTextOutsideLeft{fill:#333;text-anchor:end;}#mermaid-1795412449599 .task.clickable{cursor:pointer;}#mermaid-1795412449599 .taskText.clickable{cursor:pointer;fill:#003163!important;font-weight:bold;}#mermaid-1795412449599 .taskTextOutsideLeft.clickable{cursor:pointer;fill:#003163!important;font-weight:bold;}#mermaid-1795412449599 .taskTextOutsideRight.clickable{cursor:pointer;fill:#003163!important;font-weight:bold;}#mermaid-1795412449599 .taskText0,#mermaid-1795412449599 .taskText1,#mermaid-1795412449599 .taskText2,#mermaid-1795412449599 .taskText3{fill:white;}#mermaid-1795412449599 .task0,#mermaid-1795412449599 .task1,#mermaid-1795412449599 .task2,#mermaid-1795412449599 .task3{fill:#707070;stroke:hsl(0, 0%, 33.9215686275%);}#mermaid-1795412449599 .taskTextOutside0,#mermaid-1795412449599 .taskTextOutside2{fill:#333;}#mermaid-1795412449599 .taskTextOutside1,#mermaid-1795412449599 .taskTextOutside3{fill:#333;}#mermaid-1795412449599 .active0,#mermaid-1795412449599 .active1,#mermaid-1795412449599 .active2,#mermaid-1795412449599 .active3{fill:#eee;stroke:hsl(0, 0%, 33.9215686275%);}#mermaid-1795412449599 .activeText0,#mermaid-1795412449599 .activeText1,#mermaid-1795412449599 .activeText2,#mermaid-1795412449599 .activeText3{fill:#333!important;}#mermaid-1795412449599 .done0,#mermaid-1795412449599 .done1,#mermaid-1795412449599 .done2,#mermaid-1795412449599 .done3{stroke:#666;fill:#bbb;stroke-width:2;}#mermaid-1795412449599 .doneText0,#mermaid-1795412449599 .doneText1,#mermaid-1795412449599 .doneText2,#mermaid-1795412449599 .doneText3{fill:#333!important;}#mermaid-1795412449599 .crit0,#mermaid-1795412449599 .crit1,#mermaid-1795412449599 .crit2,#mermaid-1795412449599 .crit3{stroke:hsl(10.9090909091, 73.3333333333%, 40%);fill:#d42;stroke-width:2;}#mermaid-1795412449599 .activeCrit0,#mermaid-1795412449599 .activeCrit1,#mermaid-1795412449599 .activeCrit2,#mermaid-1795412449599 .activeCrit3{stroke:hsl(10.9090909091, 73.3333333333%, 40%);fill:#eee;stroke-width:2;}#mermaid-1795412449599 .doneCrit0,#mermaid-1795412449599 .doneCrit1,#mermaid-1795412449599 .doneCrit2,#mermaid-1795412449599 .doneCrit3{stroke:hsl(10.9090909091, 73.3333333333%, 40%);fill:#bbb;stroke-width:2;cursor:pointer;shape-rendering:crispEdges;}#mermaid-1795412449599 .milestone{transform:rotate(45deg) scale(0.8,0.8);}#mermaid-1795412449599 .milestoneText{font-style:italic;}#mermaid-1795412449599 .doneCritText0,#mermaid-1795412449599 .doneCritText1,#mermaid-1795412449599 .doneCritText2,#mermaid-1795412449599 .doneCritText3{fill:#333!important;}#mermaid-1795412449599 .activeCritText0,#mermaid-1795412449599 .activeCritText1,#mermaid-1795412449599 .activeCritText2,#mermaid-1795412449599 .activeCritText3{fill:#333!important;}#mermaid-1795412449599 .titleText{text-anchor:middle;font-size:18px;fill:#333;font-family:var(--mermaid-font-family, "trebuchet ms", verdana, arial, sans-serif);}#mermaid-1795412449599 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g></g><g class="grid" transform="translate(75, 386)" fill="none" font-size="10" font-family="sans-serif" text-anchor="middle"><path class="domain" stroke="currentColor" d="M0.5,-351V0.5H812.5V-351"></path><g class="tick" opacity="1" transform="translate(0.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 23 Nov</text></g><g class="tick" opacity="1" transform="translate(45.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 25 Nov</text></g><g class="tick" opacity="1" transform="translate(90.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 27 Nov</text></g><g class="tick" opacity="1" transform="translate(135.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 29 Nov</text></g><g class="tick" opacity="1" transform="translate(180.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 01 Dec</text></g><g class="tick" opacity="1" transform="translate(226.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 03 Dec</text></g><g class="tick" opacity="1" transform="translate(271.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 05 Dec</text></g><g class="tick" opacity="1" transform="translate(316.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 07 Dec</text></g><g class="tick" opacity="1" transform="translate(361.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 09 Dec</text></g><g class="tick" opacity="1" transform="translate(406.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 11 Dec</text></g><g class="tick" opacity="1" transform="translate(451.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 13 Dec</text></g><g class="tick" opacity="1" transform="translate(496.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 15 Dec</text></g><g class="tick" opacity="1" transform="translate(541.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 17 Dec</text></g><g class="tick" opacity="1" transform="translate(586.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 19 Dec</text></g><g class="tick" opacity="1" transform="translate(632.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 21 Dec</text></g><g class="tick" opacity="1" transform="translate(677.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 23 Dec</text></g><g class="tick" opacity="1" transform="translate(722.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 25 Dec</text></g><g class="tick" opacity="1" transform="translate(767.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 27 Dec</text></g><g class="tick" opacity="1" transform="translate(812.5,0)"><line stroke="currentColor" y2="-351"></line><text fill="#000" y="3" dy="1em" stroke="none" font-size="10" style="text-anchor: middle;"> 29 Dec</text></g></g><g><rect x="0" y="48" width="924.5" height="24" class="section section0"></rect><rect x="0" y="168" width="924.5" height="24" class="section section1"></rect><rect x="0" y="72" width="924.5" height="24" class="section section0"></rect><rect x="0" y="192" width="924.5" height="24" class="section section1"></rect><rect x="0" y="216" width="924.5" height="24" class="section section1"></rect><rect x="0" y="96" width="924.5" height="24" class="section section0"></rect><rect x="0" y="288" width="924.5" height="24" class="section section2"></rect><rect x="0" y="240" width="924.5" height="24" class="section section1"></rect><rect x="0" y="120" width="924.5" height="24" class="section section0"></rect><rect x="0" y="312" width="924.5" height="24" class="section section2"></rect><rect x="0" y="264" width="924.5" height="24" class="section section1"></rect><rect x="0" y="144" width="924.5" height="24" class="section section0"></rect><rect x="0" y="336" width="924.5" height="24" class="section section2"></rect><rect x="0" y="360" width="924.5" height="24" class="section section2"></rect></g><g><rect id="a0" rx="3" ry="3" x="75" y="50" width="23" height="20" transform-origin="86.5px 60px" class="task task0 "></rect><rect id="b0" rx="3" ry="3" x="75" y="170" width="23" height="20" transform-origin="86.5px 180px" class="task task1 "></rect><rect id="a1" rx="3" ry="3" x="98" y="74" width="225" height="20" transform-origin="210.5px 84px" class="task task0 "></rect><rect id="b1" rx="3" ry="3" x="98" y="194" width="157" height="20" transform-origin="176.5px 204px" class="task task1 "></rect><rect id="b2" rx="3" ry="3" x="255" y="218" width="226" height="20" transform-origin="368px 228px" class="task task1 "></rect><rect id="a2" rx="3" ry="3" x="323" y="98" width="181" height="20" transform-origin="413.5px 108px" class="task task0 "></rect><rect id="m1" rx="3" ry="3" x="313" y="290" width="20" height="20" transform-origin="323px 300px" class="task milestone  task2 "></rect><rect id="b3" rx="3" ry="3" x="481" y="242" width="226" height="20" transform-origin="594px 252px" class="task task1 "></rect><rect id="a3" rx="3" ry="3" x="504" y="122" width="225" height="20" transform-origin="616.5px 132px" class="task task0 "></rect><rect id="m2" rx="3" ry="3" x="494" y="314" width="20" height="20" transform-origin="504px 324px" class="task milestone  task2 "></rect><rect id="b4" rx="3" ry="3" x="707" y="266" width="157" height="20" transform-origin="785.5px 276px" class="task task1 "></rect><rect id="a4" rx="3" ry="3" x="729" y="146" width="158" height="20" transform-origin="808px 156px" class="task task0 "></rect><rect id="m3" rx="3" ry="3" x="719" y="338" width="20" height="20" transform-origin="729px 348px" class="task milestone  task2 "></rect><rect id="m4" rx="3" ry="3" x="877" y="362" width="20" height="20" transform-origin="887px 372px" class="task milestone  task2 "></rect><text id="a0-text" font-size="11" x="103" y="63.5" text-height="20" class=" taskTextOutsideRight taskTextOutside0  width-184.9375">Setup + connectivity (keys, family/get)      </text><text id="b0-text" font-size="11" x="103" y="183.5" text-height="20" class=" taskTextOutsideRight taskTextOutside1  width-182.484375">Setup + connectivity (Wb keys, UCM)           </text><text id="a1-text" font-size="11" x="210.5" y="87.5" text-height="20" class=" taskText taskText0  width-210">SOS + Check-in + alarm + history (Agreed)     </text><text id="b1-text" font-size="11" x="260" y="207.5" text-height="20" class=" taskTextOutsideRight taskTextOutside1  width-288.27783203125">Whalebone sub create/suspend + device GET + UCM titles </text><text id="b2-text" font-size="11" x="486" y="231.5" text-height="20" class=" taskTextOutsideRight taskTextOutside1  width-241.8125">Device Safety (pair/filter/apps/events) + SDK glue </text><text id="a2-text" font-size="11" x="509" y="111.5" text-height="20" class=" taskTextOutsideRight taskTextOutside0  width-215.828125">Subscription + device-fetch + status (Partial) </text><text id="m1-text" font-size="11" x="338" y="303.5" text-height="20" class=" taskTextOutsideRight taskTextOutside2  milestoneText width-136.83447265625">M1 SOS + checkin + history     </text><text id="b3-text" font-size="11" x="476" y="255.5" text-height="20" class=" taskTextOutsideLeft taskTextOutside1 ">Parental (schedules/screen-time/apps/lists/places) </text><text id="a3-text" font-size="11" x="616.5" y="135.5" text-height="20" class=" taskText taskText0  width-221.34375">Fraud + notifications + permissions (Pending) </text><text id="m2-text" font-size="11" x="519" y="327.5" text-height="20" class=" taskTextOutsideRight taskTextOutside2  milestoneText width-151.21826171875">M2 provisioning + devicesafety </text><text id="b4-text" font-size="11" x="702" y="279.5" text-height="20" class=" taskTextOutsideLeft taskTextOutside1 ">E2E + hardening (Whalebone/UCM)                </text><text id="a4-text" font-size="11" x="808" y="159.5" text-height="20" class=" taskText taskText0  width-132.984375">E2E + hardening (Network)                      </text><text id="m3-text" font-size="11" x="744" y="351.5" text-height="20" class=" taskTextOutsideRight taskTextOutside2  milestoneText width-129.03125">M3 fraud + notif + parental    </text><text id="m4-text" font-size="11" x="872" y="375.5" text-height="20" class=" taskTextOutsideLeft taskTextOutside2  milestoneText">M4 MVP launch-ready            </text></g><g><text dy="0em" x="10" y="110" font-size="11" class="sectionTitle sectionTitle0"><tspan alignment-baseline="central" x="10">Dev1 · Network/FSC</tspan></text><text dy="0em" x="10" y="230" font-size="11" class="sectionTitle sectionTitle1"><tspan alignment-baseline="central" x="10">Dev2 · Whalebone/UCM</tspan></text><text dy="0em" x="10" y="338" font-size="11" class="sectionTitle sectionTitle2"><tspan alignment-baseline="central" x="10">Milestones</tspan></text></g><g class="today"><line x1="80" x2="80" y1="25" y2="411" class="today"></line></g><text x="481" y="25" class="titleText">Family Safety — 2 devs in parallel, ~7 weeks</text></svg></pre>
+<div class="mermaid" id="mmd_0">
+gantt
+    dateFormat  YYYY-MM-DD
+    axisFormat  %d %b
+    title Family Safety — 2 devs in parallel, ~7 weeks
+
+    section Dev1 · Network/FSC
+    Setup + connectivity (keys, family/get)      :a0, 2026-11-23, 1d
+    SOS + Check-in + alarm + history (Agreed)     :a1, after a0, 10d
+    Subscription + device-fetch + status (Partial) :a2, after a1, 8d
+    Fraud + notifications + permissions (Pending) :a3, after a2, 10d
+    E2E + hardening (Network)                      :a4, after a3, 7d
+
+    section Dev2 · Whalebone/UCM
+    Setup + connectivity (Wb keys, UCM)           :b0, 2026-11-23, 1d
+    Whalebone sub create/suspend + device GET + UCM titles :b1, after b0, 7d
+    Device Safety (pair/filter/apps/events) + SDK glue :b2, after b1, 10d
+    Parental (schedules/screen-time/apps/lists/places) :b3, after b2, 10d
+    E2E + hardening (Whalebone/UCM)                :b4, after b3, 7d
+
+    section Milestones
+    M1 SOS + checkin + history     :milestone, m1, after a1, 0d
+    M2 provisioning + devicesafety :milestone, m2, after a2, 0d
+    M3 fraud + notif + parental    :milestone, m3, after a3, 0d
+    M4 MVP launch-ready            :milestone, m4, after a4, 0d
+
+</div>
 <h2>4. Sprint plan (parallel; ~2-week cadence; <strong>agreed-first</strong>)</h2>
 <h3>Day 1 (today, both — a few hours, not a gate)</h3>
 <ul>
@@ -180,7 +208,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Dev 2 (Whalebone + UCM)</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>POST /trigger/sos</code> (CREATE/ACK/RESOLVE) + <code>DELETE /sos/cancel</code> + <code>sos/status/check</code> → live SOS DTO</td>
 <td><code>POST /management/subscriptions</code> (segment_id=devicesafety) + suspend/activate</td>
 </tr>
@@ -192,7 +221,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td><code>alarm/incoming</code>; <code>history/fetch</code></td>
 <td><strong>UCM</strong> titles (mom/dad) + name resolution; app-installed/Airtel flags</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h3>Sprint 2 — Wk 3–4 → <strong>M2: provisioning + home + device safety</strong> <em>(Partial — track action items)</em></h3>
 <table>
 <thead>
@@ -201,7 +231,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Dev 2</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>POST /subscription</code> (CREATE/CANCEL/SUSPEND/RESUME) — <strong>raise agreement (AI#6)</strong></td>
 <td><code>pair-app</code> token → SDK bootstrap glue; <code>PUT /devices/{id}/filter</code> (7 threats true)</td>
 </tr>
@@ -213,7 +244,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td><strong>Home + Family/Member status</strong> (service Available/Working) — <strong>gated on Surili's logic (AI#1)</strong></td>
 <td>membership ↔ subscriptionId linkage</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h3>Sprint 3 — Wk 5–6 → <strong>M3: fraud + notifications + parental</strong> <em>(Pending — may slip)</em></h3>
 <table>
 <thead>
@@ -222,7 +254,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Dev 2</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td><code>GET /fraud/alert/fetch</code> + <code>POST /fraud/alert/action</code> — <strong>Agreement Pending (AI#4)</strong>; keep behind interface</td>
 <td>Parental: <code>scheduled-filter</code> (bedtime/study presets), <code>content-filter</code></td>
 </tr>
@@ -234,7 +267,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td><strong>Permissions</strong> <code>update</code>/<code>fetch</code> + feature-status engine (pairs with AI#1); <strong>Alerts+History</strong> role-scoped + UCM titles</td>
 <td>GET-merge-PUT policy builder; reports via <code>/events/stats</code></td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h3>Sprint 4 — Wk 7 → <strong>M4: launch-ready</strong></h3>
 <ul>
 <li>E2E across all 3 downstreams; idempotency + retry/back-off (429/409 per Whalebone ops rules); reachability/lifecycle wiring; observability; UAT; bug-fix; launch checklist.</li>
@@ -257,7 +291,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <th>Status</th>
 </tr>
 </thead>
-<tbody><tr>
+<tbody>
+<tr>
 <td>Whalebone</td>
 <td>management + events + SDK APIs, backend URL, Access/Secret keys, app-catalogue IDs</td>
 <td>✅ shared (confirm keys/URL Day 1)</td>
@@ -269,7 +304,7 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </tr>
 <tr>
 <td>Whalebone</td>
-<td>segment_id auto-apply ("new dev")</td>
+<td>segment_id auto-apply (&quot;new dev&quot;)</td>
 <td>⚠️ fallback = manual filter PUTs</td>
 </tr>
 <tr>
@@ -277,7 +312,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 <td>Remote end-call; non-app invite acceptance</td>
 <td>⚠️ parallel, non-blocking for P0</td>
 </tr>
-</tbody></table>
+</tbody>
+</table>
 <h2>7. Risks</h2>
 <ul>
 <li><strong>Fraud Alert (fetch + action) is Agreement-Pending</strong> — the fetch discussion hasn't even started. Highest contract risk; kept in S3 behind an interface so it can slip to a follow-up without blocking SOS/check-in/history (all Agreed).</li>
@@ -296,4 +332,11 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </ol>
 <hr>
 <p><em>Grounded in FSC swagger v1.8 (member CRUD removed; Subscription-based provisioning), the Airtel Secure (Whalebone) HLD, and the BEFE requirements. P0 = provisioning + SOS + check-in + device status + fraud + alerts; P1 = device safety, parental, lifecycle/banners.</em></p>
-</article></div></body></html>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
+</body></html>

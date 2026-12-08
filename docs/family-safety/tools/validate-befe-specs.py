@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Validate every BEFE spec in this directory against itself.
+
+    cd docs/family-safety && python3 -I tools/validate-befe-specs.py
+
+Checks, per spec: Swagger 2.0 structure, $ref resolution, and that every
+response example conforms to the schema it is declared against (with
+x-nullable relaxed, the way an x-nullable-aware client enforces it).
+
+Then checks the cross-spec invariants that no single spec can see:
+  * one SH error code never means two different things
+  * BEFE never reads an FSC array field under its pre-v2.2 plural name
+  * the Layer-1 -> Fraud handoff field still exists
+
+Exit 0 = clean. Companion to validate-befe-swagger.py, which additionally
+checks the Protection write-body behaviour cases.
+"""
+import json
+import os
+import re
+import sys
+
+from jsonschema import Draft4Validator
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SPECS = ["befe-layer1-swagger.json", "befe-layer2-swagger.json",
+         "befe-fraud-swagger.json", "befe-swagger.json"]
+METHODS = ("get", "post", "put", "delete", "patch")
+fail = 0
+
+
+def relax(node):
+    """x-nullable:true -> the type also accepts null."""
+    if isinstance(node, dict):
+        out = {k: relax(v) for k, v in node.items()}
+        if out.pop("x-nullable", False) and isinstance(out.get("type"), str):
+            out["type"] = [out["type"], "null"]
+            if "enum" in out and None not in out["enum"]:
+                out["enum"] = out["enum"] + [None]
+            out.pop("pattern", None)
+            out.pop("format", None)
+        return out
+    if isinstance(node, list):
+        return [relax(v) for v in node]
+    return node
+
+
+def load(name):
+    return json.load(open(os.path.join(ROOT, name)))
+
+
+loaded = {}
+for name in SPECS:
+    spec = load(name)
+    loaded[name] = spec
+    print("%s  v%s" % (name, spec["info"]["version"]))
+
+    # 1. structure
+    assert spec["swagger"] == "2.0"
+    ops = [(p, m, o) for p, v in spec["paths"].items()
+           for m, o in v.items() if m in METHODS]
+    ids = [o.get("operationId") for _, _, o in ops]
+    for p, m, o in ops:
+        if not o.get("operationId"):
+            print("   FAIL no operationId: %s %s" % (m.upper(), p)); fail += 1
+        if "200" not in o["responses"]:
+            print("   FAIL no 200: %s %s" % (m.upper(), p)); fail += 1
+        for q in o.get("parameters", []):
+            if q.get("in") != "body" and "type" not in q:
+                print("   FAIL untyped param %s on %s %s" % (q["name"], m.upper(), p))
+                fail += 1
+    dupes = {i for i in ids if ids.count(i) > 1}
+    if dupes:
+        print("   FAIL duplicate operationIds: %s" % sorted(dupes)); fail += 1
+    print("   %d paths, %d operations" % (len(spec["paths"]), len(ops)))
+
+    # 2. refs
+    blob = json.dumps(spec)
+    refs = set(re.findall(r'#/definitions/([A-Za-z0-9_]+)', blob))
+    defs = set(spec.get("definitions", {}))
+    if refs - defs:
+        print("   FAIL unresolved refs: %s" % sorted(refs - defs)); fail += 1
+    if defs - refs:
+        print("   WARN unreferenced definitions: %s" % sorted(defs - refs))
+    print("   %d definitions, all resolving" % len(defs))
+
+    # 3. examples conform
+    base = {"definitions": relax(spec["definitions"])}
+    n = 0
+    for p, m, o in ops:
+        for code, resp in o["responses"].items():
+            ex = resp.get("examples", {}).get("application/json")
+            if ex is None or "schema" not in resp:
+                continue
+            ref = resp["schema"].get("$ref")
+            if not ref:
+                continue
+            sch = dict(base, **{"$ref": ref})
+            errs = sorted(Draft4Validator(sch).iter_errors(ex),
+                          key=lambda e: list(e.path))
+            n += 1
+            if errs:
+                e = errs[0]
+                print("   FAIL example %s %s %s -> %s: %s"
+                      % (m.upper(), p, code, "/".join(map(str, e.path)) or "(root)",
+                         e.message[:140]))
+                fail += 1
+    print("   %d response examples checked" % n)
+
+# --- cross-spec invariants ---------------------------------------------------
+print("\ncross-spec invariants")
+
+# one error code, one meaning
+meanings = {}
+clashes = 0
+for name, spec in loaded.items():
+    for p, v in spec["paths"].items():
+        for m, o in v.items():
+            if m not in METHODS:
+                continue
+            for code, resp in o["responses"].items():
+                ex = resp.get("examples", {}).get("application/json") or {}
+                for e in (ex.get("errors") or []):
+                    sh, http = e.get("code"), ex.get("statusCode")
+                    if not sh:
+                        continue
+                    prev = meanings.setdefault(sh, (http, name))
+                    if prev[0] != http:
+                        print("   FAIL %s is HTTP %s in %s but %s in %s"
+                              % (sh, prev[0], prev[1], http, name))
+                        clashes += 1
+print("   %d SH codes, %d HTTP-status clashes" % (len(meanings), clashes))
+fail += clashes
+
+# no BEFE spec may still name a pre-v2.2 FSC array field as its downstream source
+STALE = ["familyMemberPojos", "memberPojos", "deviceStatusInfos",
+         "responseCheckinDatas", "responseCheckinInfos", "responseSosDatas",
+         "sosAcknowledgementDatas"]
+stale_hits = 0
+for name, spec in loaded.items():
+    blob = json.dumps(spec)
+    for f in STALE:
+        # A stale name written as "oldName -> newName" is the changelog DOCUMENTING
+        # the rename, which is the opposite of a stale reference. Only an occurrence
+        # that is not part of such a mapping means the spec still reads the old field.
+        live = re.sub(re.escape(f) + r"\s*(->|-&gt;)", "", blob)
+        if f in live:
+            print("   FAIL %s still references pre-v2.2 FSC field `%s`" % (name, f))
+            stale_hits += 1
+print("   %d stale FSC field names (pre-v2.2 plurals)" % stale_hits)
+fail += stale_hits
+
+# the Layer-1 -> Fraud handoff must survive
+l1 = loaded["befe-layer1-swagger.json"]
+alert = l1["definitions"]["AlertSummary"]["properties"]
+ok = ("FRAUD_SPAM" in alert["alertType"]["enum"]) and ("alertId" in alert)
+print("   Layer-1 -> Fraud handoff (AlertSummary.alertType FRAUD_SPAM + alertId): %s"
+      % ("present" if ok else "MISSING"))
+if not ok:
+    fail += 1
+
+# Layer-1 must not have grown a live-call field
+live = {"callTimerSeconds", "callActive", "otpCount"}
+leaked = live & set(json.dumps(l1).split('"'))
+if leaked:
+    print("   FAIL live-call fields leaked into Layer-1: %s" % sorted(leaked))
+    fail += 1
+else:
+    print("   Layer-1 carries no live-call field: confirmed")
+
+print("\n%s" % ("CLEAN" if not fail else "%d PROBLEM(S)" % fail))
+sys.exit(1 if fail else 0)

@@ -93,9 +93,9 @@ stateDiagram-v2
         Family exists, NO devices, NO tags.
         Family itself is NOT billed.
     end note
-    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST /management/devices {tags:[service]}
+    FamilyOnly --> DeviceTagged: first ENABLE<br/>POST /management/devices with service tag
     DeviceTagged --> DeviceTagged: ENABLE/DISABLE a service<br/>GET + PUT device (tags +/- )
-    DeviceTagged --> DeviceNoTags: DISABLE every service<br/>PUT device {tags: []}
+    DeviceTagged --> DeviceNoTags: DISABLE every service<br/>PUT device with empty tags
     note right of DeviceNoTags
         STILL PROVISIONED and STILL BILLABLE.
         Settings cleared by Whalebone, not restored on re-enable.

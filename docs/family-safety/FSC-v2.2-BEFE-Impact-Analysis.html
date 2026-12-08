@@ -1,0 +1,508 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><h1>FSC Swagger v2.2 → BEFE Impact Analysis</h1>
+<p><strong>Date</strong> 8 December 2026 · <strong>Downstream</strong> <code>fsc-swagger-v2.2.json</code> (was v2.1) · <strong>Specs touched</strong> <code>befe-layer1-swagger.json</code> v1.3 → <strong>v1.4</strong>, <code>befe-layer2-swagger.json</code> v1.4 → <strong>v1.5</strong>, <strong>new</strong> <code>befe-fraud-swagger.json</code> v1.0</p>
+<p>FSC v2.2 says it added fraud APIs, added per-member services, &quot;corrected few variable names&quot;, and regrouped device-status signals. Three of those four are small. One of them — the variable names — breaks every downstream parser BEFE has.</p>
+<hr>
+<h2>1. What actually changed</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Change</th>
+<th>Blast radius</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>Every array field de-pluralised</strong></td>
+<td>Every FSC response BEFE reads</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Device status regrouped</strong> into <code>deviceBattery</code> / <code>deviceRinger</code> / <code>deviceNetwork</code>, each with its own <code>capturedAt</code>; <code>permissions</code> and the two location fields became typed objects</td>
+<td>Layer-1 <code>DeviceStatus</code>, Layer-2 <code>SosInfo</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong><code>services[]</code> added to members</strong></td>
+<td>Layer-1 <code>ServiceStatus</code> — the source it had been waiting for since v1.0</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong><code>properties</code> param</strong> on <code>GET /device/status/fetch</code></td>
+<td>Efficiency, no contract change</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>Fraud alert APIs added</strong></td>
+<td>New separate BEFE — see §5</td>
+</tr>
+</tbody>
+</table>
+<h3>1.1 The rename</h3>
+<table>
+<thead>
+<tr>
+<th>FSC v2.1</th>
+<th>FSC v2.2</th>
+<th>Where BEFE reads it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>familyMemberPojos</code></td>
+<td><code>familyMembers</code></td>
+<td>Layer-1 <code>/home</code></td>
+</tr>
+<tr>
+<td><code>memberPojos</code></td>
+<td><code>members</code></td>
+<td>Layer-1 <code>/home</code>, <code>/members/{id}</code></td>
+</tr>
+<tr>
+<td><code>deviceStatusInfos</code></td>
+<td><code>deviceStatusInfo</code></td>
+<td>Layer-1 both reads, Layer-2 SOS signals</td>
+</tr>
+<tr>
+<td><code>historyInfos</code></td>
+<td><code>historyInfo</code></td>
+<td>Layer-1 <code>/history</code></td>
+</tr>
+<tr>
+<td><code>responseCheckinDatas</code></td>
+<td><code>responseCheckinData</code></td>
+<td>Layer-2 <code>/checkins</code></td>
+</tr>
+<tr>
+<td><code>responseCheckinInfos</code></td>
+<td><code>responseCheckinInfo</code></td>
+<td>Layer-2 <code>/checkins</code></td>
+</tr>
+<tr>
+<td><code>responseSosDatas</code></td>
+<td><code>responseSosData</code></td>
+<td>Layer-2 <code>/sos</code></td>
+</tr>
+<tr>
+<td><code>sosAcknowledgementDatas</code></td>
+<td><code>sosAcknowledgementData</code></td>
+<td>Layer-2 <code>/sos</code></td>
+</tr>
+</tbody>
+</table>
+<p>Eight renames, and <strong>a JSON parser does not fail on a renamed field — it returns null.</strong> So the failure mode is not a 500 on deploy; it is a Home screen with no members, a history tab with no events, and an SOS with no acknowledgements, all returning HTTP 200. That is worse than a crash, because nothing pages anyone.</p>
+<p><strong>No BEFE field was renamed in response.</strong> Layer-1 still returns <code>historyInfos</code>; the rename is absorbed in the FSC client. Renaming an app-facing field to match a downstream field would break shipped builds to gain nothing — absorbing downstream churn is the entire reason a BEFE exists. The cross-spec validator (<code>tools/validate-befe-specs.py</code>) now fails the build if any BEFE spec still names a pre-v2.2 plural as its source.</p>
+<h3>1.2 The trap in the regrouping</h3>
+<p><code>batteryStatus</code> exists on both sides and means different things in each:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FSC v2.1</td>
+<td><code>batteryStatus</code></td>
+<td>string</td>
+<td>the percentage</td>
+</tr>
+<tr>
+<td><strong>FSC v2.2</strong></td>
+<td><code>batteryStatus</code></td>
+<td><strong>enum</strong></td>
+<td><code>CRITICAL … FULL / CHARGING / UNKNOWN</code></td>
+</tr>
+<tr>
+<td>FSC v2.2</td>
+<td><code>deviceBattery.batteryPercent</code></td>
+<td>integer</td>
+<td>the percentage</td>
+</tr>
+<tr>
+<td>BEFE Layer-1</td>
+<td><code>batteryStatus</code></td>
+<td>string</td>
+<td>the percentage, e.g. <code>&quot;82&quot;</code></td>
+</tr>
+</tbody>
+</table>
+<p>A pass-through puts <code>&quot;LOW&quot;</code> where the app parses a number. Both sides are strings, so <strong>no type error anywhere</strong> — the battery pill just renders wrong, or the app's <code>parseInt</code> silently yields <code>NaN</code>. Layer-1 v1.4 reads <code>deviceBattery.batteryPercent</code> into <code>batteryStatus</code> and exposes FSC's enum separately as the new <code>batteryLevel</code>.</p>
+<hr>
+<h2>2. Enum mismatches, and what each one costs</h2>
+<p>These are not cosmetic. Each row loses information or has no source at all.</p>
+<h3>2.1 <code>networkStrength</code> — six buckets into four</h3>
+<table>
+<thead>
+<tr>
+<th>FSC v2.2</th>
+<th>→ Layer-1 / Layer-2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NO_SIGNAL</code></td>
+<td><code>NONE</code></td>
+</tr>
+<tr>
+<td><code>POOR</code></td>
+<td><code>WEAK</code></td>
+</tr>
+<tr>
+<td><code>MODERATE</code></td>
+<td><code>MODERATE</code></td>
+</tr>
+<tr>
+<td><code>GOOD</code></td>
+<td><code>STRONG</code></td>
+</tr>
+<tr>
+<td><code>EXCELLENT</code></td>
+<td><code>STRONG</code></td>
+</tr>
+<tr>
+<td><code>UNKNOWN</code></td>
+<td><code>UNKNOWN</code> <em>(new in v1.4/v1.5)</em></td>
+</tr>
+</tbody>
+</table>
+<p><code>GOOD</code> and <code>EXCELLENT</code> collapse. Accepted: the app draws four bars, so a fifth value has nowhere to go. Better collapsed once here than guessed differently by each screen.</p>
+<h3>2.2 <code>unreachability</code> — no shared vocabulary at all</h3>
+<table>
+<thead>
+<tr>
+<th>FSC v2.2</th>
+<th>→ Layer-1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>REACHABLE</code></td>
+<td><code>null</code></td>
+</tr>
+<tr>
+<td><code>UNREACHABLE_SWITCHED_OFF</code></td>
+<td><code>SWITCHED_OFF</code></td>
+</tr>
+<tr>
+<td><code>UNREACHABLE_NO_NETWORK</code></td>
+<td><code>NO_COVERAGE</code></td>
+</tr>
+<tr>
+<td><code>UNREACHABLE_AIRPLANE_MODE</code></td>
+<td><code>SWITCHED_OFF_OR_FLIGHT</code></td>
+</tr>
+<tr>
+<td><code>UNREACHABLE_UNKNOWN</code>, <code>UNKNOWN</code></td>
+<td><code>UNKNOWN</code> <em>(new)</em></td>
+</tr>
+<tr>
+<td>—</td>
+<td><code>BATTERY_DEAD</code> ← <strong>no source</strong></td>
+</tr>
+<tr>
+<td>—</td>
+<td><code>INACTIVE_NUMBER</code> ← <strong>no source</strong></td>
+</tr>
+</tbody>
+</table>
+<p>FSC v2.2 can now distinguish <em>switched off</em> from <em>airplane mode</em>, which Layer-1 merges into one value — so Layer-1 is now <strong>less</strong> precise than its own downstream. Worth revisiting with the app team, but splitting it would change a string the app switches on, so it is not done unilaterally.</p>
+<p><code>BATTERY_DEAD</code> and <code>INACTIVE_NUMBER</code> came from the Network reachability API, not FSC, and have no binding in v2.2. They are declared but never returned → <strong>open item N-1</strong>.</p>
+<h3>2.3 <code>ringerStatus</code> gains <code>DND</code></h3>
+<p>FSC now returns <code>DND</code>. Layer-1 v1.3 had <code>NORMAL | VIBRATE | SILENT</code> only, so <strong><code>DND</code> would have been dropped on the floor</strong>. That matters more than it looks: a phone on DND does not ring for a check-in and does not ring for an SOS. Reporting it as <code>NORMAL</code> tells a worried parent the phone is fine. Added to Layer-1 <code>ringerStatus</code> and Layer-2 <code>SosInfo.ringerMode</code>.</p>
+<h3>2.4 <code>locationSource</code> renamed under us</h3>
+<p>Layer-2 had <code>GPS | LBS | NONE</code>. FSC v2.2 has <code>GPS | NETWORK_LBS | WIFI | CELL | UNKNOWN</code>. <code>LBS</code> → <code>NETWORK_LBS</code>, and <code>WIFI</code> / <code>CELL</code> are new. Layer-2 v1.5 widens to FSC's vocabulary and keeps <code>NONE</code> for &quot;no fix at all&quot;, which FSC expresses by omitting the object.</p>
+<h3>2.5 <code>services</code> — the mapping that unblocked <code>ServiceStatus</code></h3>
+<table>
+<thead>
+<tr>
+<th>FSC v2.2 <code>service</code></th>
+<th>→ Layer-1 <code>ServiceStatus.service</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Check_ins</code></td>
+<td><code>CHECKIN</code></td>
+</tr>
+<tr>
+<td><code>SOS</code></td>
+<td><code>SOS</code></td>
+</tr>
+<tr>
+<td><code>Fraud_Alert</code></td>
+<td><code>FRAUD_SPAM</code></td>
+</tr>
+<tr>
+<td><code>Device_Signal</code></td>
+<td><code>REACHABILITY</code></td>
+</tr>
+<tr>
+<td><em>(Whalebone)</em></td>
+<td><code>DEVICE_SAFETY</code>, <code>PARENTAL_CONTROLS</code></td>
+</tr>
+<tr>
+<td>—</td>
+<td><code>SAFE_TRIP</code> ← <strong>no source</strong> → open item N-2</td>
+</tr>
+</tbody>
+</table>
+<p>FSC sends <code>available</code> and <code>working</code> but no <code>status</code> and no <code>missingPermission</code>. Layer-1 derives both:</p>
+<pre><code>available == false                      → NOT_AVAILABLE
+available &amp;&amp; working                    → WORKING
+available &amp;&amp; !working &amp;&amp; a DENIED perm  → MISSING_PERMISSION (+ missingPermission)
+available &amp;&amp; !working otherwise         → NOT_WORKING
+NOT_SUBSCRIBED                          → pack state; not derivable from FSC v2.2
+</code></pre>
+<hr>
+<h2>3. What Layer-1 v1.4 gained</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Why it is worth a contract change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>batteryLevel</code></td>
+<td>Colour the battery pill without parsing a number, and the only battery signal present when the percentage is absent</td>
+</tr>
+<tr>
+<td><code>charging</code></td>
+<td>&quot;Charging&quot; and &quot;how full&quot; are two questions; one enum answers one at a time</td>
+</tr>
+<tr>
+<td><code>networkType</code></td>
+<td>FSC always had it, Layer-1 never exposed it; it is what explains a weak signal</td>
+</tr>
+<tr>
+<td><code>permissionDetail[]</code></td>
+<td>Turns &quot;SOS is not working&quot; into &quot;SOS needs location permission&quot;</td>
+</tr>
+<tr>
+<td><code>batteryCapturedAt</code>, <code>ringerCapturedAt</code>, <code>networkCapturedAt</code>, <code>locationCapturedAt</code></td>
+<td>Each signal now carries its own age instead of sharing one timestamp. A 2-minute-old battery reading and a 40-minute-old network reading were indistinguishable before</td>
+</tr>
+<tr>
+<td><code>services[]</code> on <code>Member</code></td>
+<td>FSC <code>family/get</code> now returns it, so the Home cards get service health with no second call</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>location</code> stays availability-only</strong> (<code>&quot;Available&quot;</code> / <code>null</code>) even though FSC now returns coordinates. Home shows presence, not position; broadcasting every member's coordinates to a family-wide screen is an exposure nobody asked for. The live fix is served per-SOS by Layer-2 <code>GET /sos</code>, where there is a reason to know.</p>
+<p><strong><code>properties</code> is now used.</strong> <code>/home</code> asks FSC for battery, ringer and network only; the member page asks for everything. The hot path stops carrying permissions and two location objects per member it never reads.</p>
+<hr>
+<h2>4. What Layer-2 v1.5 gained</h2>
+<p><code>SosInfo.locationFix</code> (typed <code>LocationFix</code>: lat, long, <code>accuracyMeters</code>, <code>address</code>, <code>source</code>, <code>capturedAt</code>), accepted on writes too. The old <code>location</code> string is <strong>deprecated but still returned</strong>, so shipped builds keep working.</p>
+<p>This closes open finding <strong>F-9</strong> from the POST-body consumability review, which argued the string was wrong. FSC v2.2 settles it: the downstream now returns a typed object, so <code>&quot;19.0760,72.8777&quot;</code> is BEFE <em>discarding</em> accuracy and capture time. On an SOS that is the worst place to lose them — a fix with an 18 m radius and one with a 2 km radius look identical in that string, and so does a fix from 40 minutes ago. Adding the object alongside the string fixes it additively, with no answer needed to the still-open question of whether Layer-2 is live against shipped builds.</p>
+<p>Also: FSC's <code>scheduleTime</code> regex is now enforced at the edge; <code>GET /checkins</code> accepts <code>fromDate</code> / <code>toDate</code>.</p>
+<p><strong>Still unsourced in Layer-2:</strong> the SOS <code>LOCATION</code> action (FSC's <code>triggerSosAction</code> is <code>CREATE | ACKNOWLEDGE | RESOLVE</code> — no location-update endpoint exists, <strong>open item N-3</strong>), <code>SosResponder.status = Responding</code>, and <code>escalatedToCircle</code>.</p>
+<hr>
+<h2>5. Fraud alerts: can they live in Layer-1 or Layer-2?</h2>
+<p><strong>No. Separate BEFE — <code>befe-fraud-swagger.json</code> v1.0.</strong> Four reasons, in order of how much they'd hurt:</p>
+<p><strong>1. It is live call state, and Layer-1 is a cache.</strong> <code>callTimerSeconds</code> and <code>otpCount</code> change every second while a call is up. Layer-1 <code>/home</code> is an aggregate served with an ETag. Putting a per-second field inside an ETagged response means the validator misses on every single request — the cache stops being a cache and the busiest screen in the app starts polling hardest. The fraud read is <code>Cache-Control: no-store</code> with a server-sent <code>pollAfterSeconds</code>. <strong>Opposite cache headers cannot share an endpoint.</strong></p>
+<p><strong>2. The write is responder-only and acts on someone else's phone.</strong> <code>END_CALL</code> ends another member's live call; <code>BLOCK_NUMBER</code> blocks a number for them. Layer-1 is read-only. Layer-2's writes are a member acting on their own check-in or their own SOS. Neither carries that authority, and folding fraud in would widen the authorisation surface of two live specs at once — and FSC performs <strong>no actor authorisation at all</strong>, so the responder check has to be ours.</p>
+<p><strong>3. Layer-1 ships on handsets.</strong> It is live with a flat envelope against shipped builds. A new resource there means editing a handset contract to ship a new feature. A separate spec uses the wrapped envelope every BEFE written since uses, and ships without touching Layer-1 — which is exactly what &quot;must not impact the current flow&quot; is asking for.</p>
+<p><strong>4. Different lifecycle.</strong> An alert is raised by the network during a call, not created by a user; it expires on its own; its actors are responders. It shares no state machine with a check-in schedule or an SOS escalation.</p>
+<h3>What that cost in integration surface: one field, already there</h3>
+<pre><code>Layer-1 GET /home
+  └── member.activeAlert { alertType: &quot;FRAUD_SPAM&quot;, alertId: &quot;SPM-88213&quot; }
+        └──&gt; Fraud BEFE  GET /fraud-alerts?alertId=SPM-88213     (detail)
+             Fraud BEFE  POST /fraud-alerts/{alertId}/actions    (warn / notify / mark safe)
+
+Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
+</code></pre>
+<p><code>AlertSummary.alertType</code> already had <code>FRAUD_SPAM</code>; <code>activeAlertsCount</code> already counted it; FSC history already returns <code>eventType: FRAUD</code>. <strong>Zero new fields in Layer-1, zero in Layer-2.</strong> The boundary is easy to state: live state in the Fraud BEFE, settled history in Layer-1.</p>
+<p>The validator enforces both halves — it fails if the handoff field disappears, and it fails if <code>callTimerSeconds</code>, <code>callActive</code> or <code>otpCount</code> ever leak into Layer-1.</p>
+<h3>The three operations</h3>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Downstream</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /fraud-alerts</code></td>
+<td><code>GET /fraud/alert/fetch</code> + UCM</td>
+<td>Live list, or one by <code>alertId</code>. <code>no-store</code>, <code>pollAfterSeconds</code> ∈ {5, 60, 0}</td>
+</tr>
+<tr>
+<td><code>POST /fraud-alerts/{alertId}/actions</code></td>
+<td><code>POST /fraud/alert/action</code></td>
+<td>Responder-only. <code>alertId</code> in the path, so no conditionally-required id</td>
+</tr>
+<tr>
+<td><code>POST /fraud-alerts/read</code></td>
+<td><em>(none — BEFE state)</em></td>
+<td>Per-viewer badge state; batch, because the hub clears a screenful at once</td>
+</tr>
+</tbody>
+</table>
+<p><code>alertId</code> sits in the path rather than the body on purpose. Every fraud action targets an alert that already exists — alerts are raised by the network, never created by the app — so unlike <code>CheckinActionRequest</code> (12 fields, 1 required, 5 actions) this body has <strong>no conditionally-required id and one optional field</strong>. That avoids repeating finding <strong>F-5</strong> in a new spec.</p>
+<p><code>availableActions[]</code> on the read is the other half of that: the server states which actions are valid for the alert's current state, so the client never has to work out whether <code>END_CALL</code> applies, and an invalid combination is unrepresentable rather than rejected.</p>
+<hr>
+<h2>6. Open items</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Owner</th>
+<th>Blocking?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>N-1</strong></td>
+<td><code>BATTERY_DEAD</code> / <code>INACTIVE_NUMBER</code> have no source in FSC v2.2 — confirm the Network reachability binding or drop them</td>
+<td>Network + FSC</td>
+<td>No — declared, never returned</td>
+</tr>
+<tr>
+<td><strong>N-2</strong></td>
+<td><code>SAFE_TRIP</code> has no source in any downstream</td>
+<td>Product</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>N-3</strong></td>
+<td>SOS <code>LOCATION</code> action has no FSC endpoint; pings are held in BEFE and never persisted</td>
+<td>FSC</td>
+<td><strong>Yes for SOS live tracking</strong></td>
+</tr>
+<tr>
+<td><strong>N-4</strong></td>
+<td>Should Layer-1 split <code>SWITCHED_OFF_OR_FLIGHT</code> now that FSC distinguishes them? Changes a string the app switches on</td>
+<td>App + Product</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>F-1</strong></td>
+<td><code>END_CALL</code> recorded by FSC, nothing acts on it; also needs a network capability and a consent basis</td>
+<td>FSC + Network + Legal</td>
+<td><strong>Yes for that button</strong></td>
+</tr>
+<tr>
+<td><strong>F-2</strong></td>
+<td><code>BLOCK_NUMBER</code> recorded, not applied; needs a DND/blocklist integration</td>
+<td>FSC + Network</td>
+<td><strong>Yes for that button</strong></td>
+</tr>
+<tr>
+<td><strong>F-3</strong></td>
+<td><code>capturedData</code> is free text with no published schema; passed through opaque</td>
+<td>FSC</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>F-4</strong></td>
+<td>FSC returns no action log — only the current <code>status</code>; BEFE keeps its own</td>
+<td>FSC</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>F-5</strong></td>
+<td><code>WARN</code> vs <code>NOTIFY_MEMBER</code> overlap; confirm the product difference or drop one</td>
+<td>Product</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>F-6</strong></td>
+<td><code>otpCount</code> provenance — on-device detection, no reporting API in v2.2</td>
+<td>App + FSC</td>
+<td><strong>Yes for OTP alerts</strong></td>
+</tr>
+<tr>
+<td><strong>F-7</strong></td>
+<td>No push contract for fraud; <code>/alarm/incoming</code> looks intended but no fraud <code>alarmType</code> is documented</td>
+<td>FSC</td>
+<td><strong>Yes — polling alone is not a safety feature</strong></td>
+</tr>
+<tr>
+<td><strong>F-8</strong></td>
+<td>502 is <code>SH-50302</code> in Layer-1/2 and the Fraud BEFE but <code>SH-50303</code> in Protection. Pre-existing; one should move</td>
+<td>BEFE</td>
+<td>No</td>
+</tr>
+<tr>
+<td><strong>P-1</strong></td>
+<td>Per-member website lists impossible in Whalebone <em>(carried, unchanged)</em></td>
+<td>Whalebone</td>
+<td><strong>Yes for that screen</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Consent, which is not an open item but a decision recorded here:</strong> a fraud alert tells the circle that a named relative is on a call with a specific number. That is call metadata about an adult shown to their family, so the Fraud BEFE gates detail and actions on the member's own consent (<code>412 SH-41202</code>) and masks both MSISDNs. FSC has no notion of consent, so this is BEFE state, captured when the member joins the circle or first enables the feature.</p>
+<hr>
+<h2>7. Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fsc-swagger-v2.2.json</code> / <code>.html</code></td>
+<td><strong>New</strong> — downstream contract of record</td>
+</tr>
+<tr>
+<td><code>befe-layer1-swagger.json</code> / <code>.html</code></td>
+<td>v1.3 → <strong>v1.4</strong></td>
+</tr>
+<tr>
+<td><code>befe-layer2-swagger.json</code> / <code>.html</code></td>
+<td>v1.4 → <strong>v1.5</strong></td>
+</tr>
+<tr>
+<td><code>befe-fraud-swagger.json</code> / <code>.html</code></td>
+<td><strong>New</strong> — v1.0</td>
+</tr>
+<tr>
+<td><code>tools/apply-fsc-v22.py</code></td>
+<td><strong>New</strong> — idempotent patcher; the enum maps live in it as reviewable code</td>
+</tr>
+<tr>
+<td><code>tools/build-befe-fraud-swagger.py</code></td>
+<td><strong>New</strong> — generator; the JSON is derived</td>
+</tr>
+<tr>
+<td><code>tools/validate-befe-specs.py</code></td>
+<td><strong>New</strong> — all four specs + the cross-spec invariants</td>
+</tr>
+<tr>
+<td><code>tools/swagger_html.py</code></td>
+<td><strong>New</strong> — one Swagger-UI wrapper for every spec</td>
+</tr>
+</tbody>
+</table>
+<p>Also fixed in passing: <strong>Layer-1 and Layer-2 had the same nullability defect the Protection spec had.</strong> Every error example sends <code>data: null</code> and every success sends <code>errors: null</code>, which violated their declared types — a strictly generated client would have rejected every error response from both specs since v1.0. The derived <code>x-nullable</code> pass now runs over both (5 fields in Layer-1, 14 in Layer-2). All 157 response examples across the four specs validate.</p>
+
+<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+</body></html>

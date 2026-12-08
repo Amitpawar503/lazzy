@@ -125,16 +125,18 @@ sequenceDiagram
     participant WB as Whalebone
     APP->>BEFE: B01 eligibility / B06 create / B44 device-safety activate
     BEFE->>CBE: orchestrate
-    CBE->>FSC: family/save (circle) ; member/save (member)
+    CBE->>FSC: family/save (circle) - member/save (member)
     CBE->>WB: POST /subscriptions (sub=familyId)
     CBE->>WB: POST /devices (device=MSISDN, tags:[device-safety])
     WB-->>CBE: all threats blocked
     CBE->>WB: POST /devices/{MSISDN}/pair-app
     WB-->>CBE: pairing token
-    CBE-->>BEFE-->>APP: token
+    CBE-->>BEFE: token
+    BEFE-->>APP: token
     APP->>WB: authenticate/importCA, VPN consent, startProtection
     APP->>CBE: report protection state
-    CBE-->>BEFE-->>APP: Device Safety active
+    CBE-->>BEFE: Device Safety active
+    BEFE-->>APP: Device Safety active
 ```
 
 ### 5.2 SOS (full chain)
@@ -150,9 +152,11 @@ sequenceDiagram
     CBE->>FSC: POST /trigger/sos/ (CREATE) [+LBS if no location]
     CBE->>FSC: POST /alarm/incoming (fan to responders)
     FSC-->>CBE: sosId, responders
-    CBE-->>BEFE-->>APP: live SOS (map, responders, battery)
+    CBE-->>BEFE: live SOS (map, responders, battery)
+    BEFE-->>APP: live SOS (map, responders, battery)
     APP->>BEFE: B36 dissolve
-    BEFE->>CBE->>FSC: DELETE /trigger/sos/cancel (initiator-only)
+    BEFE->>CBE: DELETE /trigger/sos/cancel (initiator-only)
+    CBE->>FSC: DELETE /trigger/sos/cancel (initiator-only)
 ```
 
 ### 5.3 Home aggregate (fan-out)
