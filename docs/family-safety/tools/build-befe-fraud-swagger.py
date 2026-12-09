@@ -232,22 +232,21 @@ D["FraudAlert"] = {
     "type": "object", "title": "FraudAlert",
     "description": "One fraud / spam call alert. **Field-for-field with FSC's "
                    "`SpamAlertInfo`** - the thirteen fields below are exactly what "
-                   "the downstream returns, in the order it declares them, with no "
-                   "renames and nothing added - plus `actionsTaken[]`, which FSC does "
-                   "not keep (open item F-4).\n\n"
+                   "the downstream returns, in the order it declares them - plus "
+                   "`actionsTaken[]`, which FSC does not keep (open item F-4).\n\n"
                    "Live while `callActive` is true: `callTimerSeconds` and `otpCount` "
                    "move during the call. The app derives which buttons to offer from "
-                   "`status` and `callActive`; there is no `availableActions`.",
+                   "`status` and `callActive`.",
     "properties": {
         "alertId": s("string", "Unique id of the alert. This is the id Layer-1 hands "
                      "over in `activeAlert.alertId` when `alertType` is FRAUD_SPAM.",
                      example="SPM-88213"),
         "familyId": s("string", "Family Id of the circle.", example="FAM1024"),
         "memberMsisdn": s("string", "MSISDN of the member on the suspicious call. "
-                          "Returned UNMASKED: with `membershipId` gone, this is the "
-                          "only way the app can match the alert to a member of the "
-                          "circle it already holds from Layer-1 `/home`. Never "
-                          "written to a log in full.", example="9810000002"),
+                          "Returned UNMASKED: it is how the app matches the alert to "
+                          "a member of the circle it already holds from Layer-1 "
+                          "`/home`. Never written to a log in full.",
+                          example="9810000002"),
         "callerMsisdn": s("string", "MSISDN of the spam caller, if captured. Passed "
                           "through as FSC sends it; never written to a log in full. "
                           "BLOCK_NUMBER acts from the `alertId`, so the app never "
@@ -296,10 +295,10 @@ D["FraudAlertListData"] = {
         "pollAfterSeconds": s("integer", "How long to wait before reading again: 5 "
                               "while a call is active, 60 when alerts are open but no "
                               "call is up, 0 when nothing is live (stop polling and "
-                              "wait for a push). The one computed field kept, because "
-                              "it is not derivable from the alerts and the "
-                              "alternative is every handset choosing its own interval "
-                              "and the busiest screen in the app polling hardest.",
+                              "wait for a push). Not derivable from the alerts, and "
+                              "the alternative is every handset choosing its own "
+                              "interval and the busiest screen in the app polling "
+                              "hardest.",
                               format="int32"),
     },
     "required": ["alerts", "pollAfterSeconds"]}
@@ -329,8 +328,7 @@ D["FraudActionApiResponse"] = envelope("FraudActionApiResponse", "FraudActionDat
 D["FraudActionRequest"] = strict("FraudActionRequest",
     "One responder action on one alert. **This body is FSC's "
     "`RequestSpamAlertActionPojo`, field for field** - same names, same types, same "
-    "three required fields - so BEFE forwards it rather than translating it, and a "
-    "field added downstream is one change here, not two.\n\n"
+    "three required fields - so BEFE forwards it rather than translating it.\n\n"
     "`responderMsisdn` is client-asserted. BEFE checks it against the authenticated "
     "caller and returns `403 SH-40302` if they differ: FSC performs no actor "
     "authorisation, so without that check this field would let any member act as "
@@ -419,13 +417,11 @@ P["/fraud-alerts"] = {"get": {
     "description":
         "The circle's live alerts, newest first. With `alertId` the array holds "
         "that one alert; without it, everything currently open.\n\n"
-        "**Each alert is FSC's `SpamAlertInfo`, unchanged.** The same thirteen "
-        "fields, the same names, the same types, plus `actionsTaken[]` - the "
-        "responder log FSC does not keep. Nothing else is fetched and nothing is "
-        "composed: no `membershipId`, no display names, no `narrative`, no "
-        "`availableActions`, no `unread`. The app resolves `memberMsisdn` against "
-        "the circle it already holds from Layer-1 `/home`, and derives which "
-        "buttons to offer from `status` and `callActive`.\n\n"
+        "**Each alert is FSC's `SpamAlertInfo`, unchanged** - the same thirteen "
+        "fields, names and types, plus `actionsTaken[]`, the responder log FSC "
+        "does not keep. The app resolves `memberMsisdn` against the circle it "
+        "already holds from Layer-1 `/home`, and derives which buttons to offer "
+        "from `status` and `callActive`.\n\n"
         "**This is live data and is never cached.** It is served "
         "`Cache-Control: no-store` with no ETag: `callTimerSeconds` moves every "
         "second, so a validator would miss on every request and buy nothing. Read "
@@ -460,9 +456,7 @@ P["/fraud-alerts"]["post"] = {
     "description":
         "**The body is FSC's `RequestSpamAlertActionPojo`, field for field** - "
         "`alertId`, `responderMsisdn`, `action`, `actionTimestamp`, `message`, "
-        "`additionalData`. One action, one alert, one downstream call. There is no "
-        "batch and no sections: an earlier cut had arrays of items and a `read` "
-        "section for the unread badge, and neither had a downstream to talk to.\n\n"
+        "`additionalData`. One action, one alert, one downstream call.\n\n"
         "**`responderMsisdn` is client-asserted and BEFE must verify it.** FSC "
         "performs no actor authorisation - it records whatever `responderMsisdn` it "
         "is sent - so BEFE resolves the authenticated caller, returns "
@@ -470,9 +464,10 @@ P["/fraud-alerts"]["post"] = {
         "the caller is a member but not a responder. Without that check this field is "
         "an impersonation primitive: any member could warn, silence or block on "
         "another member's behalf and the log would name the wrong person.\n\n"
-        "**Check `status` and `callActive` before offering a button.** There is no "
-        "`availableActions` to ask: END_CALL on an ended call and WARN on an alert "
-        "already Safe come back `409 SH-40904`, after the user has pressed. "
+        "**Check `status` and `callActive` before offering a button.** The server "
+        "does not publish a list of what is currently valid, so the client decides: "
+        "END_CALL on an ended call and WARN on an alert already Safe come back "
+        "`409 SH-40904`, after the user has pressed. "
         "END_CALL and BLOCK_NUMBER have no downstream effect at all yet - they are "
         "recorded and return `RECORDED_ONLY`, or `501 SH-50101` where the deployment "
         "has them off (open items F-1, F-2).\n\n"
@@ -502,127 +497,17 @@ P["/fraud-alerts"]["post"] = {
         "schema": {"$ref": "#/definitions/FraudActionApiResponse"},
         "examples": {"application/json": EX_ACTION}}}, **err_responses(ALL_WRITE))}
 
-# -------------------------------------------------------------- description ---
-DESC = """App-facing BEFE for the Airtel Family Safety fraud / spam call alerts.
-App -> Channel BE (Guardian) -> FSC fraud APIs (`/fsc`).
-
-One read and one write, 1:1 with the two FSC endpoints:
-
-| BEFE | FSC v2.2 | Payload |
-|---|---|---|
-| `GET /fraud-alerts` | `GET /fraud/alert/fetch` | `SpamAlertInfo` + `actionsTaken[]` |
-| `POST /fraud-alerts` | `POST /fraud/alert/action` | `RequestSpamAlertActionPojo`, as-is |
-
-Every response is wrapped in `{data, traceId, status, message, errors,
-statusCode}`.
-
-## The contract is the downstream contract
-
-The read returns exactly the thirteen fields of FSC's `SpamAlertInfo`, in the
-order FSC declares them, with no renames and nothing composed on top - plus
-`actionsTaken[]`, because FSC keeps no record of who acted and when (open item
-F-4). The write body is exactly FSC's `RequestSpamAlertActionPojo`. BEFE
-forwards; it does not translate.
-
-That is deliberate, and it is narrower than the v1.x cut it replaces. v1.x
-added `membershipId`, display names, a `narrative` line, `availableActions` and
-`unread`, and shaped the write as two sections of arrays. All of it is gone.
-Three jobs move to the client as a result:
-
-* **Which buttons to offer.** No `availableActions`, so the app derives them
-  from `status` and `callActive`. `409 SH-40904` and `501 SH-50101` are the only
-  guard, and they arrive after the user has pressed.
-* **Which member the alert is about.** No `membershipId` and no display name, so
-  the app matches `memberMsisdn` against the circle it already has from Layer-1
-  `/home`. This is why `memberMsisdn` is returned **unmasked**: masking it while
-  removing the id would leave the app unable to name the relative. Masking is
-  now a logging and UI policy, not a contract feature - full MSISDNs still never
-  reach a log.
-* **The unread badge.** No `unread`, so it is per-device in app storage. Read
-  state never had an FSC endpoint and no longer has a BEFE field.
-
-`responderMsisdn` now arrives in the request body, because that is where FSC
-takes it. It is therefore client-asserted, and **BEFE must check it against the
-authenticated caller** (`403 SH-40302`). FSC performs no actor authorisation of
-any kind, so that check is the only thing standing between this field and one
-member acting as another.
-
-## Why this is its own BEFE
-
-FSC v2.2 added the fraud APIs; they are served here rather than from Layer-1 or
-Layer-2 because this data behaves differently from everything in those specs.
-`callTimerSeconds` changes every second, so these reads are uncached while
-Layer-1 `/home` is an ETagged aggregate - opposite cache headers cannot share an
-endpoint. The write is responder-only and partly acts on somebody else's phone,
-which is authority neither existing spec carries. And Layer-1 is live against
-shipped app builds with a flat envelope, so adding a resource there would mean
-touching a handset contract to ship a new feature.
-
-The seam is one field the app already has: Layer-1 returns
-`activeAlert.alertType = FRAUD_SPAM` with an `alertId`, and the app follows that
-id into this spec. Nothing in Layer-1 or Layer-2 changed to enable fraud alerts.
-Settled fraud events stay in Layer-1 `GET /history?eventType=FRAUD` - live state
-here, history there.
-
-## Consent and visibility
-
-A fraud alert tells the circle that a named relative is on a call with a
-specific number. That is call metadata about an adult, shown to their family, so
-it is gated on the member's own consent: without it the alert is counted but
-neither detail nor actions are served, and the read returns 412 SH-41202.
-Consent is BEFE state - FSC has no concept of it - and is captured when the
-member joins the circle or first enables the feature. Where that capture happens
-is still open and blocks pilot.
-
-## What BEFE still adds
-
-Four things, and nothing that touches the payload shape:
-
-1. `actionsTaken[]` - the responder log FSC does not keep (F-4).
-2. `pollAfterSeconds` - not derivable from the alerts, and the alternative is
-   every handset choosing its own polling interval.
-3. The responder and impersonation checks FSC does not perform.
-4. The consent gate, and `Idempotency-Key` replay on the write.
-
-## Open items
-
-* **F-1 `END_CALL` has no downstream.** FSC records it; nothing ends the call.
-  Ending a third party's live call also needs a network capability and a consent
-  basis neither spec establishes. Returns `RECORDED_ONLY`, or 501 SH-50101 where
-  the deployment has it switched off.
-* **F-2 `BLOCK_NUMBER` has no downstream.** Same shape: recorded, not applied.
-  Real blocking needs a network or DND blocklist integration.
-* **F-3 `capturedData` and `additionalData` have no schema.** Free-text strings
-  carrying keywords, bank names and amounts. Passed through opaque; they need a
-  published schema from the FSC team before anything parses them.
-* **F-4 FSC returns no action log.** `SpamAlertInfo` carries only the current
-  `status`, so BEFE keeps its own log to show who warned whom and when. Better
-  as a downstream field, and it is the only field this spec adds to the read.
-* **F-5 `WARN` and `NOTIFY_MEMBER` overlap.** FSC distinguishes them; the
-  product difference (a responder's own words vs a stock notification) needs
-  confirming, or one of them should go.
-* **F-6 `otpCount` provenance.** Detecting that an OTP was read out during a
-  call is on-device work. Which component reports it, and over which API, is not
-  in FSC v2.2.
-* **F-7 No push contract.** The alert is useless if the circle learns about it
-  by polling. `POST /api/v1/alarm/incoming` looks like the intended carrier but
-  no `alarmType` for fraud is documented. **This blocks the feature.**
-* **F-8 502 is `SH-50302` here**, matching Layer-1 and Layer-2, while the
-  Protection BEFE uses `SH-50303` for the same condition. One of the two should
-  move; this spec follows the FSC-fronting pair.
-* **F-11 no `availableActions` means a user can press a button that fails.**
-  Accepted consequence of the field-for-field read. If the 409 rate on
-  END_CALL turns out to be high in pilot, the fix is either a client rule table
-  or a single derived field - not a return to BEFE-composed payloads.
-
-Wiring, sequence diagrams and the HLD/LLD live beside this spec, not in it:
-`BEFE-FraudAlert-API-Contract-Confluence.md`, `BEFE-FraudAlert-HLD-LLD.md`, and
-`FSC-v2.2-BEFE-Impact-Analysis.md` for the Layer-1 / Layer-2 delta."""
+# ------------------------------------------------------------------- spec ---
+# No info.description. The rationale, the open items and the v1.x -> v2.0
+# narrative live in the companion documents, not in the contract:
+#   BEFE-FraudAlert-API-Contract-Confluence.md
+#   BEFE-FraudAlert-HLD-LLD.md
+#   FSC-v2.2-BEFE-Impact-Analysis.md
 
 SPEC = {
     "swagger": "2.0",
     "info": {"title": "Airtel Family Safety - BEFE (Guardian) Fraud Alert API",
-             "version": "2.0", "description": DESC},
+             "version": "2.0"},
     "host": "guardian.airtel.com",
     "basePath": "/befe/fsc/v1",
     "schemes": ["https"],
