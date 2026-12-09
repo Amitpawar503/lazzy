@@ -71,94 +71,10 @@ CONSENT = ["NOT_REQUIRED", "NOT_REQUESTED", "PENDING", "ACCEPTED", "DECLINED", "
 INCLUDE = ["SERVICES", "FILTER", "APPS", "SCHEDULE", "LISTS"]
 ACT_CAT = ["THREATS", "SCAM_LINKS", "CONTENT", "ADS"]
 
-DESC = """App-facing BEFE (Guardian) APIs for **Device Safety**, **Parental Control** and
-**Ad Blocking**. Everything here is backed by Whalebone.
-
-    App  ->  BEFE (Guardian)  ->  Channel BE  ->  WHALEBONE Device Management + Events/Content APIs
-
-Every write uses one idiom: an array of `{subject, desiredState}`. There are no
-`ENABLE`/`DISABLE`/`ADD`/`REMOVE` verbs - the desired state *is* the request. The flag is named for
-what it does: `enabled` for a service, `blocked` for something you block, `listed` for list membership.
-
-`POST /protection` mirrors `GET /protection` - the same four sections go in that come out.
-
-## When is a feature ACTIVE?
-
-`enabled` on a service comes from the Whalebone device tag. `ACTIVE` on a feature is a different
-question, which is why a screen can show a service on and a feature not working:
-
-| Feature | ACTIVE requires |
-|---|---|
-| `DANGEROUS_DOMAINS` | DNS protection enabled **and running on the phone**, and at least one threat type blocked |
-| `SCAM_LINKS` | URL inspection on **and** DNS protection enabled and running, and at least one threat type blocked |
-| `CONTENT_FILTER` | DNS protection running, and at least one content type **other than** `advertisement` blocked |
-| `APPLICATION_BLOCKING` | DNS protection running, and at least one app blocked |
-| `AD_BLOCKING` | DNS protection running, and `advertisement` blocked |
-
-`SCAM_LINKS` needs **both layers** - DNS protection blocks known scam and phishing domains, URL
-inspection checks the full link opened. If either is off the feature is not active.
-
-Feature status: `ACTIVE` working · `BLOCKED` enabled but the phone is not set up (permissions not
-granted, accessibility service not running, VPN not allowed) · `NOT_CONFIGURED` enabled and the phone
-is fine, but nothing has been selected to filter · `DISABLED` the whole service is off.
-
-## Nullability
-
-Swagger 2.0 has no `nullable` keyword, and several fields here are genuinely null in normal responses -
-`errors` on success, `data` on failure, `inactivityReason` when a feature is ACTIVE, `errorCode` when
-nothing failed. Each carries **`x-nullable: true`**, which swagger-codegen, openapi-generator, NSwag
-and swagger-ui honour, so generated clients emit a nullable type rather than rejecting the response
-the API actually sends.
-
-## Downstream call budget
-
-Every count here is BEFE-to-Whalebone; the app always makes one call. **The rule: never make a
-downstream call whose only job is to predict the next call's 404.** `GET device`, `GET …/filter`,
-`…/applications` and `…/scheduled-filter` all return the same 404 on an unprovisioned member, so a
-settings flow does **not** pre-flight `GET device` to check provisioning - the per-resource call's own
-404 is the signal, mapped to `SH-40402`.
-
-| Flow | Downstream | Calls |
-|---|---|---|
-| Read one feature (`include=FILTER`/`APPS`/`SCHEDULE`) | `GET …/filter` (etc.) | **1** |
-| Member settings screen (all four sections) | `/filter` + `/applications` + `/scheduled-filter`, parallel | **3** |
-| Change content filter / threats / ads | `GET …/filter` + `PUT …/filter` | **2** |
-| Change apps | `GET …/applications` + `PUT …/applications` | **2** |
-| Save schedule | `PUT …/scheduled-filter` (full replace; `GET` only to merge) | **1-2** |
-| Service on/off (device exists) | `GET device` + `PUT device` | **2** |
-| Service on, first time | `POST device` (+ lazy `POST subscription`) | **1-3 once** |
-| Family view page | Summary API, else `GET /subscriptions/{familyId}/devices` | **1** |
-
-Device Safety (threats), Parental content filtering (contents) and Ad Blocking (`advertisement`) are
-all fields of the **one** `/filter` object, so a write touching all three is still 2 calls, not 2x3.
-The `GET` before each `PUT` is mandatory, not a pre-flight: the Whalebone PUT is a full replacement,
-and the pre-read is what stops one toggle wiping the sibling settings in the same object. Full binding
-and the provisioning saving: `BEFE-Protection-Flow-and-API-Binding.md`.
-
-## Open decisions
-
-- **P-1** - Whalebone's allow/deny lists are **family-level only**; there is no `device_id` on
-  `/whitelist` or `/blacklist`, so per-member website lists cannot be built *or simulated*.
-  `POST /protection/lists` is family-scoped and admin-only, and `ListsSection.appliesTo` states this
-  in the payload so a screen cannot imply otherwise.
-- **P-3** - ad blocking placement. `AD_BLOCKING` is its own service value, which supports both
-  candidate designs with no contract change: as its own toggle send one service, as a sub-feature of
-  Device Safety send `["DEVICE_SAFETY","AD_BLOCKING"]` in one call.
-
----
-
-Design, wiring and change history live beside this spec, not in it:
-`BEFE-Protection-API-Contract-Confluence.md` (request/response detail, error codes, change log) ·
-`BEFE-Protection-HLD-LLD.md` (block diagram, sequence flows, LLD) ·
-`BEFE-Whalebone-Wiring-CrossCheck.md` (every downstream call verified) ·
-`BEFE-POST-Body-Consumability-Review.md` (why the bodies look like this) ·
-`BEFE-Protection-Flow-and-API-Binding.md` (App -> Channel BE -> Whalebone, per-flow call budget).
-"""
-
 spec = {
     "swagger": "2.0",
     "info": {"title": "Airtel Family Safety - BEFE (Guardian) Protection API",
-             "version": "3.1", "description": DESC},
+             "version": "3.1"},
     "host": "guardian.airtel.com",
     "basePath": "/befe/fsc/v1",
     "schemes": ["https"],
@@ -262,27 +178,16 @@ EX_MEMBER = ok_env({
 
 P["/protection"] = {"get": {
     "tags": ["Protection - read"],
-    "summary": "One aggregate read behind every protection screen (family view, member detail, settings)",
+    "summary": "Read protection status for a member or the whole family",
     "operationId": "getProtection",
     "description": (
-        "Replaces five v1.0 reads (`/protection`, `/filter`, `/apps`, `/schedule`, `/lists`). What comes "
-        "back is controlled by `include`.\n\n"
-        "**Family view page** - `GET /protection` (no params). Members, which services are on, and each "
-        "feature's status. Served from the Whalebone **Summary API** in **one** downstream call when it is "
-        "live (`source: SUMMARY_API`); until then from `GET /subscriptions/{familyId}/devices` **alone, also "
-        "one call** (`source: DEVICE_APIS`), which gives each member's tags - enough for *which services are "
-        "on*, but not live feature status, so status is `UNKNOWN` in fallback. The per-member `/filter`, "
-        "`/applications` and `/scheduled-filter` reads are **not** made here - they are the settings screen "
-        "below and are paid only when a member is opened. **The contract does not change when the Summary "
-        "API ships** - only `source` does.\n\n"
-        "**Member settings screen** - `GET /protection?membershipId=MEM-0002&include=SERVICES,FILTER,APPS,SCHEDULE`. "
-        "**One** app round-trip; BEFE fans out to Whalebone in parallel.\n\n"
-        "**Guard.** `FILTER`, `APPS` and `SCHEDULE` are per-device downstream, so they **require "
-        "`membershipId`**. Asking for them family-wide is `400 SH-40002`, which makes the 3n fan-out "
-        "unrepresentable rather than merely discouraged.\n\n"
-        "**Caching.** Responses carry a strong `ETag`. Send `If-None-Match` and get `304` when nothing "
-        "changed - this matters because the app catalogue is ~18 KB and semi-static. `blockedOnly=true` "
-        "returns the per-member flags without the catalogues, for the refresh after a save."),
+        "Returns protection status in one call; `include` selects which sections come back.\n\n"
+        "- **Family view** - call with no `membershipId`: every member and which services are on.\n"
+        "- **Member settings** - pass `membershipId` with `include=SERVICES,FILTER,APPS,SCHEDULE` for that "
+        "member's services, content filter, apps and schedule.\n\n"
+        "`FILTER`, `APPS` and `SCHEDULE` are per-member, so they require `membershipId` (otherwise "
+        "`400 SH-40002`). Responses carry a strong `ETag`: send it back in `If-None-Match` to get `304` "
+        "when nothing has changed."),
     "parameters": [P_MEMBER_OPT,
         {"name": "include", "in": "query", "required": False, "type": "array",
          "collectionFormat": "multi", "items": {"type": "string", "enum": INCLUDE},
@@ -322,41 +227,24 @@ EX_WRITE = {"data": {"catalogueVersion": "2026-11-28", "members": [
 
 P["/protection"]["post"] = {
     "tags": ["Protection - write"],
-    "summary": "The single protection write - services, content filter, apps and schedule in one call",
+    "summary": "Update a member's protection settings",
     "operationId": "updateProtection",
     "description": (
-        "Mirrors `GET /protection`: the same four sections go in that come out.\n\n"
-        "**One idiom.** Every section is an array of `{subject, desiredState}`. There is no "
-        "`ENABLE`/`DISABLE`/`ADD`/`REMOVE` verb - the desired state *is* the request, so nothing can "
-        "disagree with the payload, and you can enable one service while disabling another in the "
-        "same call.\n\n"
-        "**Send only what changes.** Every Whalebone PUT behind this endpoint is a full replacement, "
-        "so BEFE pre-reads the current object, merges your change and writes the complete object "
-        "back. Send `{\"categories\":[{\"category\":\"SOCIAL_MEDIA\",\"blocked\":true}]}` and the "
-        "other nineteen content types are untouched. A naive pass-through would have marked them all "
-        "*not blocked* - silently switching off adult-content filtering, the device-safety threat "
-        "types and `advertisement`, which **is** ad blocking. One toggle, three services off.\n\n"
-        "**`schedule` is the one exception: it replaces the whole schedule.** Whalebone schedule "
-        "entries have no id, so there is nothing stable to merge on. `[]` clears it. This asymmetry is "
-        "in the data, not a design choice, so it is named here rather than hidden.\n\n"
-        "**Provisioning is handled.** If the member has no Whalebone device, enabling a service in "
-        "this call creates it first - `provisionedNow` and `billableNow` say what happened, so the "
-        "app never has to create a device before it can configure one.\n\n"
-        "**Two downstream calls per section, never three.** BEFE does not pre-flight a `GET device` to "
-        "check provisioning - each section's own `GET`/`PUT` (`/filter`, `/applications`, "
-        "`/scheduled-filter`, or `GET device`+`PUT device` for `services`) is the whole flow, and its own "
-        "`404` is `SH-40402`. The sections map to four independent objects and run in parallel, so a write "
-        "touching all four is at most four downstream calls. See `BEFE-Protection-Flow-and-API-Binding.md`.\n\n"
-        "**Scope is an explicit list.** `membershipIds` is required with at least one entry. Apply "
-        "one change to several members by listing them; 'turn everything off for the whole family' is "
-        "that list with every member in it. There is deliberately no `scope: FAMILY` flag: it would "
-        "be meaningful for `services` and meaningless for the three per-device sections, giving a body "
-        "that passes the schema and then fails at runtime. Nor does an omitted field mean the whole "
-        "family: a dropped `membershipIds` is a `400`, never a family-wide write.\n\n"
-        "**Partial application.** Nothing is rolled back - Whalebone has no transaction - so `status` "
-        "is `PARTIAL` and every entry in `results[]` names its own section, subject and outcome."),
+        "Writes the same four sections `GET /protection` returns: services, content filter, apps and "
+        "schedule. Each section is an array of `{subject, desiredState}` - the desired state is the "
+        "request, so one call can turn things on and off together.\n\n"
+        "- **Send only what changes.** BEFE reads the current settings, merges your change and writes "
+        "them back, so unsent items are left untouched. (`schedule` is the exception: it replaces the "
+        "whole schedule; `[]` clears it.)\n"
+        "- **`membershipIds`** lists the members to apply the change to, at least one.\n"
+        "- **Provisioning is automatic.** If a member has no Whalebone device, enabling a service "
+        "creates one first; `provisionedNow` and `billableNow` report what happened.\n"
+        "- **Partial results.** When some changes fail, `status` is `PARTIAL` and each entry in "
+        "`results[]` carries its own section, subject and outcome."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
+                    "description": "The members to apply to (`membershipIds`) and the sections to "
+                                   "change: services, filter, apps and schedule.",
                     "schema": {"$ref": "#/definitions/ProtectionWriteRequest"}}],
     "responses": dict(
         ok("Applied. `status` is PARTIAL when some changes failed - read results[].",
@@ -387,23 +275,18 @@ EX_CONSENT = ok_env({"results": [
 
 P["/protection/consent"] = {"post": {
     "tags": ["Protection - write"],
-    "summary": "Ask one or more members to consent to a service being turned on",
+    "summary": "Request a member's consent to turn on a service",
     "operationId": "requestProtectionConsent",
     "description": (
-        "Sends the consent request to each member's own phone. **No Whalebone call is made** - nothing "
-        "is enabled and nothing becomes billable until the member accepts. Whalebone has no concept of "
-        "consent, so this is entirely BEFE state.\n\n"
-        "This is a **separate operation, not a flag on the write**, which is the point. Requesting "
-        "consent touches no settings, makes no downstream call and starts no billing - it does none of "
-        "the things `POST /protection` does - so it is a different operation and gets its own "
-        "endpoint rather than a boolean that changes what the write means.\n\n"
-        "Call it when `POST /protection` returns **`412 SH-41201`**. A member who has already accepted "
-        "is returned as `ACCEPTED` with no request sent, so this is safe to call without checking "
-        "first. Requests expire after 7 days; sending again to a `PENDING` member re-sends and resets "
-        "the clock.\n\n"
-        "Consent is not required for the admin's own device - that returns `NOT_REQUIRED`."),
+        "Sends a consent request to each member's phone. Nothing is enabled and nothing becomes "
+        "billable until the member accepts - no Whalebone call is made here.\n\n"
+        "Call this when `POST /protection` returns `412 SH-41201`. A member who has already accepted "
+        "returns `ACCEPTED` with no new request, and the admin's own device returns `NOT_REQUIRED`, so "
+        "it is safe to call without checking first. Requests expire after 7 days; re-sending to a "
+        "`PENDING` member resets the clock."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
+                    "description": "The members to ask and the service to request consent for.",
                     "schema": {"$ref": "#/definitions/ConsentRequest"}}],
     "responses": dict(
         ok("Per member and service: the consent state after the call", "ConsentApiResponse", EX_CONSENT),
@@ -422,26 +305,18 @@ EX_LISTS = ok_env({"familyId": "FAM1024", "scope": "FAMILY",
 
 P["/protection/lists"] = {"post": {
     "tags": ["Protection - lists"],
-    "summary": "Set domains on the family allow / deny list (admin only)",
+    "summary": "Update the family allow / deny list (admin only)",
     "operationId": "updateProtectionLists",
     "description": (
-        "**Family-scoped and admin-only, by downstream constraint.** Whalebone's `/whitelist` and "
-        "`/blacklist` hang off the subscription and take **no `device_id`**. There is one list per family "
-        "and it applies to every device in it.\n\n"
-        "This is open decision **P-1**, the one hard blocker in the integration: the Figma shows "
-        "'Blocked websites (3)' and 'Always allowed' *on Riya's member screen*. BEFE cannot deliver that "
-        "and cannot fake it - there is no per-device dimension to simulate with. The response therefore "
-        "always states `appliesTo` so the UI cannot imply otherwise. Resolving P-1 means moving Websites to "
-        "a family-level screen, or keeping it per-member with explicit 'applies to everyone' copy.\n\n"
-        "**Same idiom as every other write:** `{domain, listed}`. `listed: true` puts a domain on the "
-        "list, `false` takes it off, and BEFE merges onto the current list - a raw PUT would drop every "
-        "other domain, since Whalebone replaces the whole list.\n\n"
-        "**There is no way to replace the whole list.** On a list shared by the whole family, replace is "
-        "a lost update waiting to happen: the admin reads the list, another change lands, and the replace "
-        "silently deletes it. The delta form is both simpler and safer, and a manage-list screen already "
-        "holds the current list from the read, so it can send the difference."),
+        "Adds or removes domains on the family allow/deny list. Each entry is `{domain, listed}` - "
+        "`listed: true` adds a domain, `false` removes it - and BEFE merges onto the current list "
+        "rather than replacing it.\n\n"
+        "The list is **family-wide**: Whalebone keeps one list per family with no per-member scope, so "
+        "it applies to every member and the response always states `appliesTo`. Only the family admin "
+        "may change it."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
+                    "description": "Domains to add or remove, each as `{domain, listed}`.",
                     "schema": {"$ref": "#/definitions/ListsWriteRequest"}}],
     "responses": dict(
         ok("The complete lists after the change", "ListsApiResponse", EX_LISTS),
@@ -476,31 +351,15 @@ EX_ACT = ok_env({"familyId": "FAM1024", "membershipId": "MEM-0002",
 
 P["/protection/activity"] = {"get": {
     "tags": ["Protection - activity"],
-    "summary": "Blocked activity and counts - threats, scam links, content and ads in one feed",
+    "summary": "Read blocked activity and counts",
     "operationId": "getProtectionActivity",
     "description": (
-        "One feed over four different downstream sources: `/events/search` (dangerous websites), "
-        "`/urlevents/search` (scam links), and `/content/search` + `/content/stats` for content and ads. "
-        "BEFE normalises them into one `ActivityEvent` shape so the app renders one list.\n\n"
-        "`countsOnly=true` returns `counts` without `events` - for the badges on the view page.\n\n"
-        "**Known downstream limits, surfaced honestly in `range`:**\n"
-        "- `/events/search` and `/urlevents/search` accept **`days=N` only**. A calendar month "
-        "('Blocked this month') is **not expressible**; `granularity` returns `ROLLING_DAYS` so the UI "
-        "labels it 'last 30 days' rather than 'this month'. `/content/search` does take a real range, so "
-        "`granularity` is `CALENDAR` when only content and ad data is requested.\n"
-        "- `/urlevents/search` has no published spec (register item W-1), so `sourceChannel` - the SMS / "
-        "WhatsApp / browser origin the Figma shows - returns `UNKNOWN` until it arrives. The field exists "
-        "so no contract change is needed when it does.\n"
-        "- `narrative` ('What it tried') comes from the **BEFE** copy store (register items B-5, P-2), not "
-        "from Whalebone, and is null when no template matches.\n"
-        "- **`/content/search` and `/content/stats` are specified and due 2026-12-18.** Until then "
-        "`category=CONTENT` and `category=ADS` return `501 SH-50100`; `THREATS` and `SCAM_LINKS` work "
-        "now. Those two content endpoints *do* take `timestamp_from`/`timestamp_to`, so once live a "
-        "calendar month is expressible for content and ads - `granularity` returns `CALENDAR` when a "
-        "request is served from them alone.\n"
-        "- `outcome: BYPASSED`, `blockedBy` and `isThreat` come from the content records "
-        "(`action`, `blocked_by`, `threat`) and are only populated for CONTENT and ADS.\n"
-        "- `seen` is BEFE-owned alert read state (register item B-6)."),
+        "One feed of blocked activity - threats, scam links, blocked content and blocked ads - with "
+        "counts, for a member or the whole family. Use `category` to filter and `countsOnly=true` to "
+        "get just the badge counts without the event list.\n\n"
+        "`range` reports the window actually returned. Content and ad events (`category=CONTENT` or "
+        "`ADS`) return `501 SH-50100` until the Whalebone content endpoints ship; `THREATS` and "
+        "`SCAM_LINKS` work now."),
     "parameters": [P_MEMBER_OPT,
         {"name": "category", "in": "query", "required": False, "type": "array",
          "collectionFormat": "multi", "items": {"type": "string", "enum": ACT_CAT},
@@ -509,7 +368,8 @@ P["/protection/activity"] = {"get": {
          "maximum": 90, "description": "Rolling window. Whalebone caps event history at 90 days."},
         {"name": "countsOnly", "in": "query", "required": False, "type": "boolean", "default": False,
          "description": "Return counts without the event list."},
-        {"name": "limit", "in": "query", "required": False, "type": "integer", "default": 50, "maximum": 200},
+        {"name": "limit", "in": "query", "required": False, "type": "integer", "default": 50, "maximum": 200,
+         "description": "Max events per page. Default 50, max 200."},
         {"name": "cursor", "in": "query", "required": False, "type": "string",
          "description": "Opaque cursor from `nextCursor`; wraps Whalebone's `scroll`."},
         P_TRACE],
@@ -528,19 +388,18 @@ EX_PAIR = ok_env({"membershipId": "MEM-0002", "action": "PAIR", "status": "ISSUE
 
 P["/protection/pairing"] = {"post": {
     "tags": ["Protection - pairing"],
-    "summary": "Issue (PAIR) or revoke (UNPAIR) the Whalebone app pairing token",
+    "summary": "Issue or revoke the app pairing token",
     "operationId": "updateProtectionPairing",
     "description": (
-        "**The Whalebone API key must never reach the handset.** BEFE calls `pair-app` server-side and "
-        "returns only the short-lived, single-use pairing token the app needs. A second `PAIR` invalidates "
-        "the previous token - `previousTokenInvalidated` says so, so the UI can warn before reissuing to a "
-        "device that may still be waiting.\n\n"
-        "`UNPAIR` revokes at Whalebone. On-device features (`DNS_NOT_RUNNING`, `VPN_NOT_ALLOWED`, "
-        "`ACCESSIBILITY_NOT_RUNNING`, `APP_NOT_PAIRED`) then report as inactive through "
-        "`FeatureState.inactivityReason`, which is how the app knows to prompt for pairing rather than "
-        "showing a broken toggle."),
+        "Pairs or unpairs the member's device with Whalebone.\n\n"
+        "- `PAIR` returns a short-lived, single-use pairing token for the app. The Whalebone API key "
+        "never reaches the handset. A second `PAIR` invalidates the previous token - "
+        "`previousTokenInvalidated` says so.\n"
+        "- `UNPAIR` revokes pairing at Whalebone. On-device features then report inactive via "
+        "`inactivityReason`, so the app knows to prompt for pairing rather than show a broken toggle."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
+                    "description": "The member and whether to `PAIR` or `UNPAIR`.",
                     "schema": {"$ref": "#/definitions/PairingRequest"}}],
     "responses": dict(
         ok("Pairing token issued or revoked", "PairingApiResponse", EX_PAIR),
