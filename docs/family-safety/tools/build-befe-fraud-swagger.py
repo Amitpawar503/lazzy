@@ -46,13 +46,18 @@ WHAT LAYER-1 STILL DOES - and this is the whole integration surface:
 v2.0: FIELD-FOR-FIELD WITH THE DOWNSTREAM
 -----------------------------------------
 v1.x added BEFE-composed fields on top of FSC - membershipId, display names, a
-`narrative` line, `availableActions`, `unread`, `startedAt` - and a two-section
-write with arrays of items. v2.0 drops all of it. The read now returns exactly
-the fields of FSC's `SpamAlertInfo`, plus `actionsTaken[]` for the log FSC does
-not keep; the write body is exactly FSC's `RequestSpamAlertActionPojo`, one
-action on one alert. Nothing else.
+`narrative` line, `availableActions`, `unread`, `startedAt`, an `actionsTaken[]`
+log - and a two-section write with arrays of items. v2.0 drops all of it. There
+is now a one-to-one correspondence with three FSC schemas and nothing beside it:
 
-That is a smaller contract than the one it replaces, and three things move to
+    GET  response alert  ==  SpamAlertInfo            (13 fields)
+    POST request body    ==  RequestSpamAlertActionPojo (6 fields, 3 required)
+    POST response data   ==  ResponseGenericPojo      (3 fields)
+
+All three are asserted against fsc-swagger-v2.2.json at build time, so the spec
+cannot be emitted if any of them drifts.
+
+That is a smaller contract than the one it replaces, and four things move to
 the client as a result - which is the trade, stated plainly rather than hidden:
 
 * There is no `availableActions`, so the app decides which buttons to offer
@@ -66,6 +71,16 @@ the client as a result - which is the trade, stated plainly rather than hidden:
   UI policy, not a contract feature; full MSISDNs still never reach a log.
 * There is no `unread`, so the badge is per-device, in app storage. Read state
   had no FSC endpoint and no longer has a BEFE field either.
+* There is no `actionsTaken[]` and no action log on the wire. FSC returns none
+  (F-4) and BEFE no longer adds one, so a responder hub cannot show who warned
+  whom and when, and two responders can warn the same member without either
+  seeing the other's action. BEFE still writes `fraud_action_log` for audit;
+  it is simply not a response field any more.
+
+The POST answers with FSC's `{responseCode, responseMessage, transactionId}`
+and nothing else. It does NOT return the updated alert, and BEFE performs no
+re-read to build one: a client that needs the new state calls GET afterwards,
+which during a live call it is polling anyway.
 
 `responderMsisdn` moves into the request body because that is where FSC takes
 it. It is therefore CLIENT-ASSERTED, and BEFE must still check it against the
@@ -206,37 +221,19 @@ ALL_READ = {"SH-40001", "SH-40101", "SH-40301", "SH-40401", "SH-40403",
 ALL_WRITE = ALL_READ | {"SH-40302", "SH-40904", "SH-50101"}
 
 # ---------------------------------------------------------------- the alert ---
-D["ResponderAction"] = {
-    "type": "object", "title": "ResponderAction",
-    "description": "One action a responder has already taken on this alert - the "
-                   "five fields FSC's action request carries, read back. "
-                   "BEFE-held: " + FSC_FETCH + " returns only the alert's current "
-                   "`status`, with no record of who did what or when, so the log "
-                   "that lets the UI say 'you warned Mom at 1:42 pm' is kept here "
-                   "(open item F-4 asks FSC to return it instead).",
-    "properties": {
-        "action": s("string", "What was done.", enum=ACTIONS),
-        "byMsisdn": s("string", "The `responderMsisdn` that was sent.",
-                      example="9810000001"),
-        "at": s("string", "The `actionTimestamp` that was sent, or server receipt "
-                "time when the client sent none.", format="date-time"),
-        "message": s("string", "The note or warning text sent, if any; else null."),
-        "outcome": s("string", "APPLIED when the downstream accepted it and something "
-                     "acts on it, RECORDED_ONLY when FSC stored the action but no "
-                     "system acts on it yet (END_CALL, BLOCK_NUMBER), FAILED otherwise.",
-                     enum=["APPLIED", "RECORDED_ONLY", "FAILED"]),
-    },
-    "required": ["action", "at", "outcome"]}
-
 D["FraudAlert"] = {
     "type": "object", "title": "FraudAlert",
     "description": "One fraud / spam call alert. **Field-for-field with FSC's "
-                   "`SpamAlertInfo`** - the thirteen fields below are exactly what "
-                   "the downstream returns, in the order it declares them - plus "
-                   "`actionsTaken[]`, which FSC does not keep (open item F-4).\n\n"
+                   "`SpamAlertInfo`**: these thirteen fields are exactly what the "
+                   "downstream returns, in the order it declares them, and nothing "
+                   "else is added.\n\n"
                    "Live while `callActive` is true: `callTimerSeconds` and `otpCount` "
                    "move during the call. The app derives which buttons to offer from "
-                   "`status` and `callActive`.",
+                   "`status` and `callActive`.\n\n"
+                   "There is no action log. FSC returns none (open item F-4) and BEFE "
+                   "no longer adds one, so the alert carries its current `status` and "
+                   "nothing about how it got there - a responder hub cannot show who "
+                   "warned whom and when from this payload.",
     "properties": {
         "alertId": s("string", "Unique id of the alert. This is the id Layer-1 hands "
                      "over in `activeAlert.alertId` when `alertType` is FRAUD_SPAM.",
@@ -274,12 +271,6 @@ D["FraudAlert"] = {
                             "`capturedData`."),
         "lastUpdatedOn": s("string", "When this alert was last updated.",
                            format="date-time"),
-        "actionsTaken": {"type": "array",
-                         "items": {"$ref": "#/definitions/ResponderAction"},
-                         "description": "What responders have already done, newest "
-                                        "first. Empty array on a fresh alert, never "
-                                        "null. The one field here that FSC does not "
-                                        "return."},
     },
     "required": ["alertId", "memberMsisdn", "alertType", "status"]}
 
@@ -305,20 +296,24 @@ D["FraudAlertListData"] = {
 
 D["FraudActionData"] = {
     "type": "object", "title": "FraudActionData",
-    "description": "The alert as it stands after the action, so the screen re-renders "
-                   "without a second read.",
+    "description": "**FSC's `ResponseGenericPojo`, field for field.** The downstream "
+                   "action API answers with three fields and nothing else, so this "
+                   "does too - no alert is returned and no re-read is performed.\n\n"
+                   "The alert's new state is therefore not in this response. A client "
+                   "that needs to re-render calls `GET /fraud-alerts?alertId=...` "
+                   "afterwards, which during a live call it is polling anyway.",
     "properties": {
-        "alert": {"$ref": "#/definitions/FraudAlert"},
-        "outcome": s("string", "APPLIED when something downstream acted on it, "
-                     "RECORDED_ONLY when FSC stored the action but nothing acts on it "
-                     "yet (END_CALL, BLOCK_NUMBER - open items F-1 and F-2), SKIPPED "
-                     "when the alert was already in that state and no call was made.",
-                     enum=["APPLIED", "RECORDED_ONLY", "SKIPPED"]),
-        "memberNotified": s("boolean", "Whether the member was actually sent "
-                            "something. False for MARK_SAFE, which is a responder-side "
-                            "judgement and deliberately silent."),
+        "responseCode": s("string", "FSC's response code, passed through.",
+                          example="0"),
+        "responseMessage": s("string", "FSC's response message, passed through.",
+                             example="SUCCESS"),
+        "transactionId": s("string", "FSC's transaction id for this action. Not the "
+                           "same thing as `traceId`: `traceId` is the BEFE request "
+                           "trace, this is the downstream's own handle, and a support "
+                           "query about a missing warning needs this one.",
+                           example="TXN-99812"),
     },
-    "required": ["alert", "outcome"]}
+    "required": ["responseCode"]}
 
 D["FraudAlertListApiResponse"] = envelope("FraudAlertListApiResponse",
                                           "FraudAlertListData")
@@ -343,17 +338,17 @@ D["FraudActionRequest"] = strict("FraudActionRequest",
                  "words - use it when there is nothing to add. MARK_SAFE closes the "
                  "alert as a false positive and tells nobody. END_CALL and "
                  "BLOCK_NUMBER are accepted by the contract but have no downstream "
-                 "effect yet: FSC records them, nothing acts on them, and they come "
-                 "back `RECORDED_ONLY` - or `501 SH-50101` where the deployment has "
-                 "them switched off. Open items F-1 and F-2.",
+                 "effect yet: FSC records them and nothing acts on them. A deployment "
+                 "with them switched off returns `501 SH-50101`; one without returns "
+                 "an ordinary `200`, which the response cannot be told apart from a "
+                 "real one. Open items F-1 and F-2.",
                  enum=ACTIONS),
      "actionTimestamp": s("string", "When the action was taken. Optional; server "
                           "receipt time is used when it is absent, and a timestamp "
                           "more than 5 minutes from server time is rejected with "
                           "`400 SH-40001` rather than trusted.", format="date-time"),
-     "message": s("string", "Optional warning text / note shown or logged. Read by "
-                  "WARN; carried into `actionsTaken[].message` for every action.",
-                  maxLength=280),
+     "message": s("string", "Optional warning text / note shown or logged. "
+                  "Read by WARN; forwarded to FSC for every action.", maxLength=280),
      "additionalData": s("string", "Any additional data. Opaque to BEFE and forwarded "
                          "to FSC unchanged.")},
     ["alertId", "responderMsisdn", "action"])
@@ -368,41 +363,24 @@ EX_LIST = {
             "callTimerSeconds": 184, "callActive": True, "status": "Active",
             "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
             "additionalData": None,
-            "lastUpdatedOn": "2026-12-08T13:42:04Z",
-            "actionsTaken": []
+            "lastUpdatedOn": "2026-12-08T13:42:04Z"
         }, {
             "alertId": "SPM-88197", "familyId": "FAM1024",
             "memberMsisdn": "9810000003", "callerMsisdn": "+918012345612",
             "alertType": "SPAM", "riskLevel": "LOW", "otpCount": 0,
             "callTimerSeconds": 46, "callActive": False, "status": "Warned",
             "capturedData": None, "additionalData": None,
-            "lastUpdatedOn": "2026-12-08T11:02:10Z",
-            "actionsTaken": [{"action": "WARN", "byMsisdn": "9810000001",
-                              "at": "2026-12-08T11:02:10Z",
-                              "message": "Don't share any OTP",
-                              "outcome": "APPLIED"}]
+            "lastUpdatedOn": "2026-12-08T11:02:10Z"
         }],
         "pollAfterSeconds": 5},
     "traceId": "dajkkl_12373", "status": "SUCCESS",
     "message": "Fraud alerts fetched successfully", "errors": None, "statusCode": 200}
 
 EX_ACTION = {
-    "data": {
-        "alert": {
-            "alertId": "SPM-88213", "familyId": "FAM1024",
-            "memberMsisdn": "9810000002", "callerMsisdn": "+914412345677",
-            "alertType": "OTP", "riskLevel": "HIGH", "otpCount": 3,
-            "callTimerSeconds": 212, "callActive": True, "status": "Warned",
-            "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
-            "additionalData": None,
-            "lastUpdatedOn": "2026-12-08T13:42:40Z",
-            "actionsTaken": [{"action": "WARN", "byMsisdn": "9810000001",
-                              "at": "2026-12-08T13:42:40Z",
-                              "message": "Don't share any OTP - hang up",
-                              "outcome": "APPLIED"}]},
-        "outcome": "APPLIED", "memberNotified": True},
+    "data": {"responseCode": "0", "responseMessage": "SUCCESS",
+             "transactionId": "TXN-99812"},
     "traceId": "dajkkl_12374", "status": "SUCCESS",
-    "message": "Warning sent to the member", "errors": None, "statusCode": 200}
+    "message": "Action recorded", "errors": None, "statusCode": 200}
 
 # -------------------------------------------------------------------- paths ---
 P_TRACE = {"name": "X-Request-ID", "in": "header", "required": False, "type": "string",
@@ -418,10 +396,9 @@ P["/fraud-alerts"] = {"get": {
         "The circle's live alerts, newest first. With `alertId` the array holds "
         "that one alert; without it, everything currently open.\n\n"
         "**Each alert is FSC's `SpamAlertInfo`, unchanged** - the same thirteen "
-        "fields, names and types, plus `actionsTaken[]`, the responder log FSC "
-        "does not keep. The app resolves `memberMsisdn` against the circle it "
-        "already holds from Layer-1 `/home`, and derives which buttons to offer "
-        "from `status` and `callActive`.\n\n"
+        "fields, names and types, and nothing else. The app resolves "
+        "`memberMsisdn` against the circle it already holds from Layer-1 `/home`, "
+        "and derives which buttons to offer from `status` and `callActive`.\n\n"
         "**This is live data and is never cached.** It is served "
         "`Cache-Control: no-store` with no ETag: `callTimerSeconds` moves every "
         "second, so a validator would miss on every request and buy nothing. Read "
@@ -468,22 +445,21 @@ P["/fraud-alerts"]["post"] = {
         "does not publish a list of what is currently valid, so the client decides: "
         "END_CALL on an ended call and WARN on an alert already Safe come back "
         "`409 SH-40904`, after the user has pressed. "
-        "END_CALL and BLOCK_NUMBER have no downstream effect at all yet - they are "
-        "recorded and return `RECORDED_ONLY`, or `501 SH-50101` where the deployment "
-        "has them off (open items F-1, F-2).\n\n"
+        "END_CALL and BLOCK_NUMBER have no downstream effect at all yet - FSC "
+        "records them and nothing acts on them. With them switched off the deployment "
+        "returns `501 SH-50101`; with them on, the answer is an ordinary `200` the "
+        "client cannot tell from a real one - so do not offer either button until "
+        "open items F-1 and F-2 close.\n\n"
         "**Not idempotent, deliberately.** Two WARNs send two warnings, because the "
         "second is a real decision a responder made. Send `Idempotency-Key` to make a "
         "retry safe; within the key's 24-hour window the stored result is returned "
-        "instead of warning the member twice. An action that would not change the "
-        "alert's state comes back `SKIPPED` with no downstream call.\n\n"
-        "The response carries the alert as it stands afterwards - the same "
-        "`FraudAlert` the read returns - so the screen re-renders without a second "
-        "request. BEFE re-reads the alert from " + FSC_FETCH + " to build it, because "
-        "FSC's action response is a bare `{responseCode, responseMessage, "
-        "transactionId}`; that is one extra downstream GET per action, which is "
-        "cheaper than the round trip it saves the handset.\n\n"
-        "Downstream: " + FSC_ACTION + ", then " + FSC_FETCH + " for the refreshed "
-        "alert.",
+        "instead of warning the member twice.\n\n"
+        "**The response is FSC's `{responseCode, responseMessage, transactionId}`, "
+        "passed through.** No alert comes back and no re-read is performed, so the "
+        "alert's new state is not in this response: a client that needs to "
+        "re-render calls `GET /fraud-alerts?alertId=...` afterwards, which during a "
+        "live call it is polling anyway.\n\n"
+        "Downstream: " + FSC_ACTION + ". One call, passed through.",
     "parameters": [P_TRACE,
                    {"name": "Idempotency-Key", "in": "header", "required": False,
                     "type": "string",
@@ -493,7 +469,7 @@ P["/fraud-alerts"]["post"] = {
                    {"name": "body", "in": "body", "required": True,
                     "schema": {"$ref": "#/definitions/FraudActionRequest"}}],
     "responses": dict({"200": {
-        "description": "Recorded. `data.alert` is the alert as it stands afterwards.",
+        "description": "Recorded. `data` is FSC's response, passed through.",
         "schema": {"$ref": "#/definitions/FraudActionApiResponse"},
         "examples": {"application/json": EX_ACTION}}}, **err_responses(ALL_WRITE))}
 
@@ -562,9 +538,13 @@ if __name__ == "__main__":
     fsc = json.load(io.open(os.path.join(HERE, "fsc-swagger-v2.2.json"),
                             encoding="utf-8"))
     want = list(fsc["definitions"]["SpamAlertInfo"]["properties"])
-    got = [k for k in D["FraudAlert"]["properties"] if k != "actionsTaken"]
+    got = list(D["FraudAlert"]["properties"])
     assert got == want, "FraudAlert drifted from SpamAlertInfo:\n  fsc  %s\n  befe %s" % (
         want, got)
+    wres = list(fsc["definitions"]["ResponseGenericPojo"]["properties"])
+    gres = list(D["FraudActionData"]["properties"])
+    assert gres == wres, "FraudActionData drifted from ResponseGenericPojo:\n  fsc  %s\n  befe %s" % (
+        wres, gres)
     wreq = fsc["definitions"]["RequestSpamAlertActionPojo"]
     assert list(D["FraudActionRequest"]["properties"]) == list(wreq["properties"]), \
         "FraudActionRequest drifted from RequestSpamAlertActionPojo"
@@ -572,8 +552,9 @@ if __name__ == "__main__":
         "required fields drifted from RequestSpamAlertActionPojo"
     assert (D["FraudActionRequest"]["properties"]["action"]["enum"]
             == wreq["properties"]["action"]["enum"]), "action enum drifted"
-    print("field-for-field with FSC SpamAlertInfo (%d) and "
-          "RequestSpamAlertActionPojo (%d): ok" % (len(want), len(wreq["properties"])))
+    print("field-for-field with FSC SpamAlertInfo (%d), "
+          "RequestSpamAlertActionPojo (%d) and ResponseGenericPojo (%d): ok"
+          % (len(want), len(wreq["properties"]), len(wres)))
 
     blob = json.dumps(SPEC)
     import re

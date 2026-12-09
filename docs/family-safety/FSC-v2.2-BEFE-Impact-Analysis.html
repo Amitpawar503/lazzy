@@ -349,23 +349,26 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 <tr>
 <td><code>GET /fraud-alerts</code></td>
 <td><code>GET /fraud/alert/fetch</code></td>
-<td><code>SpamAlertInfo</code> (13 fields, unchanged) + <code>actionsTaken[]</code></td>
+<td><code>SpamAlertInfo</code> — 13 fields, unchanged, nothing added</td>
 </tr>
 <tr>
 <td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fraud/alert/action</code></td>
-<td><code>RequestSpamAlertActionPojo</code>, forwarded as-is</td>
+<td>in: <code>RequestSpamAlertActionPojo</code> · out: <code>ResponseGenericPojo</code></td>
 </tr>
 </tbody>
 </table>
-<p>The read returns exactly the fields FSC returns, in FSC's own order and under
-FSC's own names, plus <code>actionsTaken[]</code> — the responder log <code>SpamAlertInfo</code> does
-not carry (<strong>F-4</strong>). The write body is exactly <code>RequestSpamAlertActionPojo</code>:</p>
+<p>Three schemas, one-to-one with FSC's, and nothing beside them: the read's alert
+is <code>SpamAlertInfo</code>, the write's body is <code>RequestSpamAlertActionPojo</code>, and the
+write's <code>data</code> is <code>ResponseGenericPojo</code>. Same names, same order, same types, no
+additions. The write body:</p>
 <pre><code class="language-json">{ &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;responderMsisdn&quot;: &quot;9810000001&quot;, &quot;action&quot;: &quot;WARN&quot;,
   &quot;actionTimestamp&quot;: &quot;2026-12-09T04:45:40.626Z&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot;,
   &quot;additionalData&quot;: null }
 </code></pre>
-<p><strong>Both are build-enforced, not just documented.</strong> <code>tools/build-befe-fraud-swagger.py</code>
+<p>and the write answers with FSC's <code>{responseCode, responseMessage, transactionId}</code> —
+not the updated alert, and with no re-read performed to build one.</p>
+<p><strong>All three are build-enforced, not just documented.</strong> <code>tools/build-befe-fraud-swagger.py</code>
 asserts the field lists, the required list and the <code>action</code> enum against
 <code>fsc-swagger-v2.2.json</code> and refuses to emit the spec if any of them drift;
 <code>tools/validate-befe-specs.py</code> repeats the check against the committed JSON, so a
@@ -392,12 +395,21 @@ got in §3: make the drift fail the build rather than return a null at runtime.<
 <td><code>actions[]</code> stayed a batch</td>
 <td>One action, one alert, one downstream call. The batch shape no longer validates</td>
 </tr>
+<tr>
+<td><code>actionsTaken[]</code> still showed who acted and when</td>
+<td>Removed. FSC returns no log, so BEFE returns none either; it keeps one for audit, off the wire</td>
+</tr>
+<tr>
+<td>the write returned the updated alert</td>
+<td>The write returns FSC's three fields. No alert, no re-read</td>
+</tr>
 </tbody>
 </table>
-<p>Six composed fields went with it — <code>membershipId</code>, <code>memberDisplayName</code>,
-<code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, plus <code>activeCount</code> on the
-container — and <code>additionalData</code> came back, because FSC returns it.</p>
-<p><strong>Three jobs moved to the client</strong>, and they are the real content of this change:</p>
+<p>Seven composed fields went with it — <code>membershipId</code>, <code>memberDisplayName</code>,
+<code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>actionsTaken[]</code>, plus
+<code>activeCount</code> on the container — and <code>additionalData</code> came back, because FSC
+returns it.</p>
+<p><strong>Four jobs moved to the client</strong>, and they are the real content of this change:</p>
 <table>
 <thead>
 <tr>
@@ -418,9 +430,27 @@ container — and <code>additionalData</code> came back, because FSC returns it.
 <td>The unread badge (was <code>unread</code>)</td>
 <td>Per-device, in app storage. No cross-device sync</td>
 </tr>
+<tr>
+<td>Re-reading after a write (was the alert in the write's response)</td>
+<td>A <code>GET</code> after the <code>POST</code>. During a live call the client is polling every 5 s anyway, so in the case that matters it is a call it was about to make</td>
+</tr>
 </tbody>
 </table>
-<h4>The one thing that got riskier, not just smaller</h4>
+<h4>Two things the trim costs outright</h4>
+<p><strong>No action log anywhere on the wire.</strong> FSC returns none and BEFE no longer adds
+one, so a responder hub shows <em>Warned</em> and nothing about how it got there: no
+&quot;you warned Mom at 1:42 pm&quot;, and two responders can warn the same member seconds
+apart without either seeing the other. The record still exists in
+<code>fraud_action_log</code> for audit. <strong>F-4</strong> asks FSC to return it on <code>SpamAlertInfo</code>,
+and if it does the field comes back at no cost, because it would then be part of
+the downstream contract rather than something BEFE composes.</p>
+<p><strong><code>END_CALL</code> and <code>BLOCK_NUMBER</code> can no longer report themselves as inert.</strong> v1.x
+returned <code>outcome: RECORDED_ONLY</code>, which said in the payload that FSC had stored
+the action and nothing had acted on it. With the <code>outcome</code> field gone, a
+deployment that does not return <code>501 SH-50101</code> answers those two actions with an
+ordinary <code>200</code> — indistinguishable from success. Until F-1 and F-2 close, either
+the <code>501</code> stays switched on or those two buttons are not offered.</p>
+<h4>And one that got riskier, not just smaller</h4>
 <p><code>responderMsisdn</code> is now in the request body, because that is where FSC takes it.
 In v1.x the responder was resolved from the token and never appeared in the
 request, so acting as somebody else was <strong>unrepresentable</strong>. It is now
@@ -432,8 +462,9 @@ forwarding, both returning <code>403 SH-40302</code>:</p>
 <li>that caller is a responder or admin in the circle.</li>
 </ol>
 <p>Check 1 is new in v2.0 and is not optional: without it the body is an
-impersonation primitive, and <code>actionsTaken[]</code> would name whoever the caller
-claimed to be. The two conditions are counted separately in observability
+impersonation primitive, and the audit log would name whoever the caller
+claimed to be — which, with <code>actionsTaken[]</code> also gone, nobody would see until
+the dispute reached the audit trail. The two conditions are counted separately in observability
 (<code>BEFE-FraudAlert-HLD-LLD.md</code> §6.7) precisely because one of them means
 &quot;a member tried an action they may not take&quot; and the other means
 &quot;somebody sent another member's number&quot;.</p>
@@ -493,9 +524,9 @@ claimed to be. The two conditions are counted separately in observability
 </tr>
 <tr>
 <td><strong>F-4</strong></td>
-<td>FSC returns no action log — only the current <code>status</code>; BEFE keeps its own</td>
+<td>FSC returns no action log — only the current <code>status</code>. Since v2.0 BEFE does not return one either, so no screen can show who acted and when; the record is audit-only</td>
 <td>FSC</td>
-<td>No</td>
+<td>No, but it is a visible product gap</td>
 </tr>
 <tr>
 <td><strong>F-5</strong></td>
@@ -560,7 +591,7 @@ claimed to be. The two conditions are counted separately in observability
 </tr>
 <tr>
 <td><code>befe-fraud-swagger.json</code> / <code>.html</code></td>
-<td><strong>New</strong> — v2.0, field-for-field with FSC's <code>SpamAlertInfo</code> and <code>RequestSpamAlertActionPojo</code></td>
+<td><strong>New</strong> — v2.0, field-for-field with FSC's <code>SpamAlertInfo</code>, <code>RequestSpamAlertActionPojo</code> and <code>ResponseGenericPojo</code></td>
 </tr>
 <tr>
 <td><code>tools/apply-fsc-v22.py</code></td>

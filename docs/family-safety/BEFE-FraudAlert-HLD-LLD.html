@@ -31,7 +31,7 @@ flowchart LR
   subgraph BEFE["Channel BE / Guardian"]
     L1["Layer-1<br/>/home /members /history<br/>FLAT envelope · ETagged"]
     FB["Fraud BEFE<br/>/fraud-alerts<br/>WRAPPED · no-store"]
-    STORE[("BEFE store<br/>consent · read state<br/>action log · copy")]
+    STORE[("BEFE store<br/>consent · audit log<br/>idempotency · copy")]
   end
 
   subgraph DOWN["Downstream"]
@@ -79,8 +79,8 @@ found convenient to compose.</p>
 <td>FSC has no notion of it. A fraud alert tells the circle a named relative is on a call with a specific number — call metadata about an adult, shown to their family</td>
 </tr>
 <tr>
-<td><strong>Action log</strong></td>
-<td><code>SpamAlertInfo</code> carries only the current <code>status</code>. Without our own log the UI cannot say &quot;you warned Mom at 1:42 pm&quot; (open item F-4). It is the <strong>one field</strong> the read adds to FSC's payload</td>
+<td><strong>Audit log</strong></td>
+<td><code>SpamAlertInfo</code> carries only the current <code>status</code>, so there is no downstream record of who acted and when. BEFE keeps one for <strong>audit only</strong> — since v2.0 it is not returned on any response, so no screen can show it (open item F-4)</td>
 </tr>
 <tr>
 <td><strong>Responder authority</strong></td>
@@ -145,8 +145,6 @@ sequenceDiagram
   S-->>B: granted
   B->>N: GET /fraud/alert/fetch?familyId
   N-->>B: spamAlertInfo[] (MSISDNs, otpCount, callTimerSeconds, status)
-  B->>S: action log for these alerts
-  S-->>B: actionsTaken=[]
   B-->>A: 200 no-store · spamAlertInfo passed through · pollAfterSeconds=5
   A->>A: match memberMsisdn to Mom from the Layer-1 circle
 
@@ -161,10 +159,8 @@ sequenceDiagram
   U-->>B: yes (ADMIN)
   B->>N: POST /fraud/alert/action (body forwarded unchanged)
   N-->>B: responseCode 0
-  B->>S: append to action log
-  B->>N: GET /fraud/alert/fetch?alertId (refresh for the response)
-  N-->>B: status=Warned
-  B-->>A: 200 · data.alert refreshed · outcome=APPLIED
+  B->>S: append to audit log
+  B-->>A: 200 · responseCode · responseMessage · transactionId
 
   N->>N: call ends
   A->>B: GET /fraud-alerts
@@ -172,10 +168,11 @@ sequenceDiagram
   A->>A: stop offering END_CALL
 
 </div>
-<p>Three steps carry the weight of v2.0, and two of them are steps the app takes on its own.</p>
-<p><strong>Step 12</strong> is the app naming the member. v1.x returned <code>membershipId</code> and <code>memberDisplayName</code>; v2.0 returns neither, so the app matches <code>memberMsisdn</code> against the circle it already holds from Layer-1 <code>/home</code>. That match is also why <code>memberMsisdn</code> is no longer masked — see §6.4.</p>
-<p><strong>Step 16</strong> is the impersonation check. <code>responderMsisdn</code> arrives in the request body now, so BEFE compares it with the authenticated caller before anything is forwarded; step 17 then checks that caller may act at all. Skip step 16 and the action log names whoever the caller claimed to be.</p>
-<p><strong>Step 28</strong> is the cost of dropping <code>availableActions</code>, stated plainly: nothing tells the app that <code>END_CALL</code> has stopped being valid except <code>callActive</code> going false at step 27, and the app has to notice by itself. Miss it and the user presses a button that returns <code>409</code>.</p>
+<p>Four steps carry the weight of v2.0, and two of them are steps the app takes on its own.</p>
+<p><strong>Step 10</strong> is the app naming the member. v1.x returned <code>membershipId</code> and <code>memberDisplayName</code>; v2.0 returns neither, so the app matches <code>memberMsisdn</code> against the circle it already holds from Layer-1 <code>/home</code>. That match is also why <code>memberMsisdn</code> is no longer masked — see §6.4.</p>
+<p><strong>Step 14</strong> is the impersonation check. <code>responderMsisdn</code> arrives in the request body now, so BEFE compares it with the authenticated caller before anything is forwarded; step 15 then checks that caller may act at all. Skip step 14 and the audit log names whoever the caller claimed to be.</p>
+<p><strong>Step 20</strong> is FSC's three fields, passed through. The write does not return the alert and BEFE does not re-read it, so the screen's new state comes from the next poll — which during a live call is 5 seconds away.</p>
+<p><strong>Step 24</strong> is the cost of dropping <code>availableActions</code>, stated plainly: nothing tells the app that <code>END_CALL</code> has stopped being valid except <code>callActive</code> going false at step 23, and the app has to notice by itself. Miss it and the user presses a button that returns <code>409</code>.</p>
 <hr>
 <h2>4. Sequence: consent refused</h2>
 <div class="mermaid" id="mmd_2">
@@ -245,8 +242,8 @@ stateDiagram-v2
 <tr>
 <td><code>fraud_action_log</code></td>
 <td><code>(alert_id, seq)</code></td>
-<td><code>action</code>, <code>by_membership_id</code>, <code>by_msisdn</code>, <code>at</code>, <code>message</code>, <code>outcome</code>, <code>downstream_code</code></td>
-<td>90 days (audit)</td>
+<td><code>action</code>, <code>by_membership_id</code>, <code>by_msisdn</code>, <code>at</code>, <code>message</code>, <code>downstream_code</code>, <code>transaction_id</code></td>
+<td>90 days (<strong>audit only — never returned</strong>)</td>
 </tr>
 <tr>
 <td><code>fraud_alert_cache</code></td>
@@ -269,7 +266,8 @@ stateDiagram-v2
 </tbody>
 </table>
 <p><code>fraud_alert_read</code> is gone in v2.0: read state has no field on either operation, so there is nothing to persist. <code>fraud_copy</code> stays, but it now feeds push notifications and history copy — BEFE's own output — rather than a <code>narrative</code> field on the read.</p>
-<p><code>fraud_action_log</code> keeps <code>by_msisdn</code> as well as <code>by_membership_id</code>, because <code>actionsTaken[].byMsisdn</code> is what the response returns and the membership id is no longer on the wire. It is stored for 90 days as audit data and <strong>never written to an application log in full</strong>.</p>
+<p><code>fraud_action_log</code> is now <strong>audit only</strong>. v2.0 removed <code>actionsTaken[]</code> from the read, so nothing in the API surfaces it; it exists so that a dispute about who warned whom can be answered, and so <code>Idempotency-Key</code> replay has something to replay. It keeps <code>by_msisdn</code> alongside <code>by_membership_id</code> because the membership id is no longer on the wire anywhere, and <code>transaction_id</code> because that is the handle FSC support will ask for. Never written to an application log in full.</p>
+<p><strong>This is a product gap, not a technical one.</strong> No screen can show &quot;you warned Mom at 1:42 pm&quot;, and two responders can warn the same member seconds apart without either seeing the other. <strong>F-4</strong> asks FSC to return the log on <code>SpamAlertInfo</code>; if it does, the field comes back for free, because it would then be part of the downstream contract rather than something BEFE composes.</p>
 <p><code>fraud_alert_cache</code> is <strong>not</strong> a response cache — the response is <code>no-store</code>. It exists so that marking an alert read, or rendering history copy, does not require a downstream call, and so an FSC blip does not blank a sheet the user is looking at.</p>
 <h3>6.2 Which actions are valid — and who decides now</h3>
 <p>v1.x derived <code>availableActions</code> server-side and returned it. v2.0 does not return
@@ -353,7 +351,7 @@ both MSISDNs are now passed through as FSC sends them.</p>
 <tr>
 <td>in <code>fraud_action_log</code></td>
 <td>membership id only</td>
-<td>membership id <strong>and</strong> MSISDN, as audit data, 90 days</td>
+<td>membership id <strong>and</strong> MSISDN, as audit data, 90 days, never returned</td>
 </tr>
 <tr>
 <td>sent back by the client</td>
@@ -454,7 +452,7 @@ needs no field and no contract change.</p>
 </tr>
 <tr>
 <td>store unavailable</td>
-<td>serve FSC data with <code>actionsTaken = []</code>; the read degrades, <strong>the write is refused</strong> — an unlogged responder action is worse than a failed one</td>
+<td><strong>the read is unaffected</strong> — v2.0 serves FSC's payload straight through and needs no store. <strong>The write is refused</strong>: an unlogged responder action is worse than a failed one</td>
 </tr>
 <tr>
 <td>FSC action returns 5xx</td>
@@ -463,13 +461,12 @@ needs no field and no contract change.</p>
 </tbody>
 </table>
 <h3>6.7 Observability</h3>
-<p>Per request: <code>traceId</code>, <code>familyId</code>, <code>alertId</code>, caller role, action, <code>outcome</code>, FSC latency, cache-served flag. Alerts worth paging on: <code>501</code> rate &gt; 0 and <code>409 SH-40904</code> rate climbing (a client's action rules have drifted from the server's — <strong>F-11</strong>, and the metric that decides whether a derived field has to come back), <code>412</code> rate climbing (consent capture is broken), fetch p99 &gt; 3 s during active calls, and any <code>403 SH-40302</code> burst — which since v2.0 means either a non-responder trying actions or <strong>somebody sending another member's <code>responderMsisdn</code></strong>, and the two must be counted separately.</p>
+<p>Per request: <code>traceId</code>, <code>familyId</code>, <code>alertId</code>, caller role, action, FSC <code>responseCode</code> and <code>transactionId</code>, FSC latency, cache-served flag. Alerts worth paging on: <code>501</code> rate &gt; 0 and <code>409 SH-40904</code> rate climbing (a client's action rules have drifted from the server's — <strong>F-11</strong>, and the metric that decides whether a derived field has to come back), <code>412</code> rate climbing (consent capture is broken), fetch p99 &gt; 3 s during active calls, and any <code>403 SH-40302</code> burst — which since v2.0 means either a non-responder trying actions or <strong>somebody sending another member's <code>responderMsisdn</code></strong>, and the two must be counted separately.</p>
 <h3>6.8 Build order</h3>
 <ol>
 <li><code>GET /fraud-alerts</code> as a pass-through of <code>spamAlertInfo[]</code>, plus <code>pollAfterSeconds</code> — read-only, no UCM, shippable alone</li>
 <li><code>fraud_consent</code> + the <code>412</code> gate — <strong>before</strong> any pilot, not after</li>
-<li><code>POST /fraud-alerts</code> for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>: the impersonation check, the responder check, the action log, and the refresh read that builds the response. <strong>The two checks ship with the endpoint, not after it</strong></li>
-<li><code>actionsTaken[]</code> on the read, from the log written in step 3</li>
+<li><code>POST /fraud-alerts</code> for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>: the impersonation check, the responder check, and the audit log. The response is FSC's three fields passed through — there is no refresh read to build. <strong>The two checks ship with the endpoint, not after it</strong></li>
 <li>Push integration — needs F-7 resolved</li>
 <li><code>END_CALL</code> / <code>BLOCK_NUMBER</code> — needs F-1 / F-2, plus a legal basis for acting on a third party's call</li>
 </ol>

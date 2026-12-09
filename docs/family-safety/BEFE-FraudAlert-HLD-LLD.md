@@ -19,7 +19,7 @@ flowchart LR
   subgraph BEFE["Channel BE / Guardian"]
     L1["Layer-1<br/>/home /members /history<br/>FLAT envelope · ETagged"]
     FB["Fraud BEFE<br/>/fraud-alerts<br/>WRAPPED · no-store"]
-    STORE[("BEFE store<br/>consent · read state<br/>action log · copy")]
+    STORE[("BEFE store<br/>consent · audit log<br/>idempotency · copy")]
   end
 
   subgraph DOWN["Downstream"]
@@ -63,7 +63,7 @@ found convenient to compose.
 | BEFE state | Why it cannot live downstream |
 |---|---|
 | **Consent** | FSC has no notion of it. A fraud alert tells the circle a named relative is on a call with a specific number — call metadata about an adult, shown to their family |
-| **Action log** | `SpamAlertInfo` carries only the current `status`. Without our own log the UI cannot say "you warned Mom at 1:42 pm" (open item F-4). It is the **one field** the read adds to FSC's payload |
+| **Audit log** | `SpamAlertInfo` carries only the current `status`, so there is no downstream record of who acted and when. BEFE keeps one for **audit only** — since v2.0 it is not returned on any response, so no screen can show it (open item F-4) |
 | **Responder authority** | FSC accepts any `responderMsisdn` sent to it, and v2.0 puts that field in the request body — so BEFE must check it both ways: that it is the caller's own number, and that the caller may act at all |
 | **Poll cadence** | `pollAfterSeconds` is not derivable from the alerts, and the alternative is every handset choosing its own interval |
 | **Idempotency replay** | `Idempotency-Key` for 24 hours, so a retried `WARN` does not warn twice |
@@ -102,8 +102,6 @@ sequenceDiagram
   S-->>B: granted
   B->>N: GET /fraud/alert/fetch?familyId
   N-->>B: spamAlertInfo[] (MSISDNs, otpCount, callTimerSeconds, status)
-  B->>S: action log for these alerts
-  S-->>B: actionsTaken=[]
   B-->>A: 200 no-store · spamAlertInfo passed through · pollAfterSeconds=5
   A->>A: match memberMsisdn to Mom from the Layer-1 circle
 
@@ -118,10 +116,8 @@ sequenceDiagram
   U-->>B: yes (ADMIN)
   B->>N: POST /fraud/alert/action (body forwarded unchanged)
   N-->>B: responseCode 0
-  B->>S: append to action log
-  B->>N: GET /fraud/alert/fetch?alertId (refresh for the response)
-  N-->>B: status=Warned
-  B-->>A: 200 · data.alert refreshed · outcome=APPLIED
+  B->>S: append to audit log
+  B-->>A: 200 · responseCode · responseMessage · transactionId
 
   N->>N: call ends
   A->>B: GET /fraud-alerts
@@ -129,13 +125,15 @@ sequenceDiagram
   A->>A: stop offering END_CALL
 ```
 
-Three steps carry the weight of v2.0, and two of them are steps the app takes on its own.
+Four steps carry the weight of v2.0, and two of them are steps the app takes on its own.
 
-**Step 12** is the app naming the member. v1.x returned `membershipId` and `memberDisplayName`; v2.0 returns neither, so the app matches `memberMsisdn` against the circle it already holds from Layer-1 `/home`. That match is also why `memberMsisdn` is no longer masked — see §6.4.
+**Step 10** is the app naming the member. v1.x returned `membershipId` and `memberDisplayName`; v2.0 returns neither, so the app matches `memberMsisdn` against the circle it already holds from Layer-1 `/home`. That match is also why `memberMsisdn` is no longer masked — see §6.4.
 
-**Step 16** is the impersonation check. `responderMsisdn` arrives in the request body now, so BEFE compares it with the authenticated caller before anything is forwarded; step 17 then checks that caller may act at all. Skip step 16 and the action log names whoever the caller claimed to be.
+**Step 14** is the impersonation check. `responderMsisdn` arrives in the request body now, so BEFE compares it with the authenticated caller before anything is forwarded; step 15 then checks that caller may act at all. Skip step 14 and the audit log names whoever the caller claimed to be.
 
-**Step 28** is the cost of dropping `availableActions`, stated plainly: nothing tells the app that `END_CALL` has stopped being valid except `callActive` going false at step 27, and the app has to notice by itself. Miss it and the user presses a button that returns `409`.
+**Step 20** is FSC's three fields, passed through. The write does not return the alert and BEFE does not re-read it, so the screen's new state comes from the next poll — which during a live call is 5 seconds away.
+
+**Step 24** is the cost of dropping `availableActions`, stated plainly: nothing tells the app that `END_CALL` has stopped being valid except `callActive` going false at step 23, and the app has to notice by itself. Miss it and the user presses a button that returns `409`.
 
 ---
 
@@ -200,14 +198,16 @@ Once an alert ages out of the live window `GET /fraud-alerts` returns `404 SH-40
 | Table | Key | Holds | Retention |
 |---|---|---|---|
 | `fraud_consent` | `(membership_id)` | `state` (GRANTED/REFUSED/PENDING), `decided_at`, `source` | life of membership |
-| `fraud_action_log` | `(alert_id, seq)` | `action`, `by_membership_id`, `by_msisdn`, `at`, `message`, `outcome`, `downstream_code` | 90 days (audit) |
+| `fraud_action_log` | `(alert_id, seq)` | `action`, `by_membership_id`, `by_msisdn`, `at`, `message`, `downstream_code`, `transaction_id` | 90 days (**audit only — never returned**) |
 | `fraud_alert_cache` | `(alert_id)` | last FSC snapshot + `fetched_at` | 15 min after close |
 | `fraud_copy` | `(alert_type, risk_level, locale, version)` | push / history copy template | versioned |
 | `fraud_idempotency` | `(key)` | stored write result | 24 h |
 
 `fraud_alert_read` is gone in v2.0: read state has no field on either operation, so there is nothing to persist. `fraud_copy` stays, but it now feeds push notifications and history copy — BEFE's own output — rather than a `narrative` field on the read.
 
-`fraud_action_log` keeps `by_msisdn` as well as `by_membership_id`, because `actionsTaken[].byMsisdn` is what the response returns and the membership id is no longer on the wire. It is stored for 90 days as audit data and **never written to an application log in full**.
+`fraud_action_log` is now **audit only**. v2.0 removed `actionsTaken[]` from the read, so nothing in the API surfaces it; it exists so that a dispute about who warned whom can be answered, and so `Idempotency-Key` replay has something to replay. It keeps `by_msisdn` alongside `by_membership_id` because the membership id is no longer on the wire anywhere, and `transaction_id` because that is the handle FSC support will ask for. Never written to an application log in full.
+
+**This is a product gap, not a technical one.** No screen can show "you warned Mom at 1:42 pm", and two responders can warn the same member seconds apart without either seeing the other. **F-4** asks FSC to return the log on `SpamAlertInfo`; if it does, the field comes back for free, because it would then be part of the downstream contract rather than something BEFE composes.
 
 `fraud_alert_cache` is **not** a response cache — the response is `no-store`. It exists so that marking an alert read, or rendering history copy, does not require a downstream call, and so an FSC blip does not blank a sheet the user is looking at.
 
@@ -265,7 +265,7 @@ both MSISDNs are now passed through as FSC sends them.
 | `memberMsisdn` on the wire | masked | **unmasked** — the app's only key into its own circle |
 | `callerMsisdn` on the wire | masked | passed through as captured |
 | in application logs | never in full | **unchanged: never in full**, masked at the log appender |
-| in `fraud_action_log` | membership id only | membership id **and** MSISDN, as audit data, 90 days |
+| in `fraud_action_log` | membership id only | membership id **and** MSISDN, as audit data, 90 days, never returned |
 | sent back by the client | — | never: `BLOCK_NUMBER` acts from the `alertId` |
 
 The member's own number is one the app already holds from Layer-1 `/home`, so
@@ -297,19 +297,18 @@ needs no field and no contract change.
 |---|---|
 | FSC fetch times out | serve `fraud_alert_cache` with its `fetched_at`; never a blank sheet mid-call |
 | UCM unavailable | **reads are unaffected** — v2.0 resolves no names. Writes are refused `403`: the responder check cannot be made, and failing closed is the only safe direction |
-| store unavailable | serve FSC data with `actionsTaken = []`; the read degrades, **the write is refused** — an unlogged responder action is worse than a failed one |
+| store unavailable | **the read is unaffected** — v2.0 serves FSC's payload straight through and needs no store. **The write is refused**: an unlogged responder action is worse than a failed one |
 | FSC action returns 5xx | `502`, nothing appended to the log, no optimistic UI state |
 
 ### 6.7 Observability
 
-Per request: `traceId`, `familyId`, `alertId`, caller role, action, `outcome`, FSC latency, cache-served flag. Alerts worth paging on: `501` rate > 0 and `409 SH-40904` rate climbing (a client's action rules have drifted from the server's — **F-11**, and the metric that decides whether a derived field has to come back), `412` rate climbing (consent capture is broken), fetch p99 > 3 s during active calls, and any `403 SH-40302` burst — which since v2.0 means either a non-responder trying actions or **somebody sending another member's `responderMsisdn`**, and the two must be counted separately.
+Per request: `traceId`, `familyId`, `alertId`, caller role, action, FSC `responseCode` and `transactionId`, FSC latency, cache-served flag. Alerts worth paging on: `501` rate > 0 and `409 SH-40904` rate climbing (a client's action rules have drifted from the server's — **F-11**, and the metric that decides whether a derived field has to come back), `412` rate climbing (consent capture is broken), fetch p99 > 3 s during active calls, and any `403 SH-40302` burst — which since v2.0 means either a non-responder trying actions or **somebody sending another member's `responderMsisdn`**, and the two must be counted separately.
 
 ### 6.8 Build order
 
 1. `GET /fraud-alerts` as a pass-through of `spamAlertInfo[]`, plus `pollAfterSeconds` — read-only, no UCM, shippable alone
 2. `fraud_consent` + the `412` gate — **before** any pilot, not after
-3. `POST /fraud-alerts` for `WARN` / `NOTIFY_MEMBER` / `MARK_SAFE`: the impersonation check, the responder check, the action log, and the refresh read that builds the response. **The two checks ship with the endpoint, not after it**
-4. `actionsTaken[]` on the read, from the log written in step 3
+3. `POST /fraud-alerts` for `WARN` / `NOTIFY_MEMBER` / `MARK_SAFE`: the impersonation check, the responder check, and the audit log. The response is FSC's three fields passed through — there is no refresh read to build. **The two checks ship with the endpoint, not after it**
 5. Push integration — needs F-7 resolved
 6. `END_CALL` / `BLOCK_NUMBER` — needs F-1 / F-2, plus a legal basis for acting on a third party's call
 

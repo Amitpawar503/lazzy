@@ -68,20 +68,47 @@
 <td><strong>3</strong></td>
 <td><code>GET /fraud-alerts</code></td>
 <td><code>GET /fsc/api/v1/fraud/alert/fetch</code></td>
-<td><code>SpamAlertInfo</code> + <code>actionsTaken[]</code></td>
+<td><code>SpamAlertInfo</code>, as-is</td>
 </tr>
 <tr>
 <td><strong>4</strong></td>
 <td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fsc/api/v1/fraud/alert/action</code></td>
-<td><code>RequestSpamAlertActionPojo</code>, as-is</td>
+<td>in: <code>RequestSpamAlertActionPojo</code> · out: <code>ResponseGenericPojo</code></td>
 </tr>
 </tbody>
 </table>
-<p>The read returns exactly the thirteen fields of FSC's <code>SpamAlertInfo</code>, in the order FSC declares them, with no renames and nothing composed on top — plus <code>actionsTaken[]</code>, because FSC keeps no record of who acted and when (<strong>F-4</strong>). The write body is exactly FSC's <code>RequestSpamAlertActionPojo</code>. <strong>BEFE forwards; it does not translate.</strong></p>
-<p>Both are enforced, not just documented: <code>tools/build-befe-fraud-swagger.py</code> and <code>tools/validate-befe-specs.py</code> both assert the field lists against <code>fsc-swagger-v2.2.json</code> and fail the build if either drifts.</p>
+<p>Three schemas, one-to-one with FSC's, and nothing beside them:</p>
+<table>
+<thead>
+<tr>
+<th>Here</th>
+<th>FSC v2.2</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>each alert on the read</td>
+<td><code>SpamAlertInfo</code></td>
+<td>13</td>
+</tr>
+<tr>
+<td>the write body</td>
+<td><code>RequestSpamAlertActionPojo</code></td>
+<td>6, three required</td>
+</tr>
+<tr>
+<td><code>data</code> on the write's response</td>
+<td><code>ResponseGenericPojo</code></td>
+<td>3</td>
+</tr>
+</tbody>
+</table>
+<p>No renames, no additions, nothing composed on top. <strong>BEFE forwards; it does not translate.</strong></p>
+<p>All three are enforced, not just documented: <code>tools/build-befe-fraud-swagger.py</code> and <code>tools/validate-befe-specs.py</code> both assert the field lists against <code>fsc-swagger-v2.2.json</code> and fail the build if any of them drifts.</p>
 <h3>What this costs, and who pays it</h3>
-<p>This is narrower than the v1.x contract it replaces. v1.x added <code>membershipId</code>, display names, a <code>narrative</code> line, <code>availableActions</code> and <code>unread</code>, and shaped the write as two sections of arrays. All of that is gone, and three jobs move to the client:</p>
+<p>This is narrower than the v1.x contract it replaces. v1.x added <code>membershipId</code>, display names, a <code>narrative</code> line, <code>availableActions</code>, <code>unread</code> and an <code>actionsTaken[]</code> log, shaped the write as two sections of arrays, and answered that write with the updated alert. All of that is gone, and four jobs move to the client:</p>
 <table>
 <thead>
 <tr>
@@ -101,6 +128,14 @@
 <tr>
 <td><code>unread</code> drove a cross-device badge</td>
 <td>Per-device, in app storage. Read state never had an FSC endpoint and no longer has a BEFE field</td>
+</tr>
+<tr>
+<td><code>actionsTaken[]</code> showed who acted and when</td>
+<td>Nothing shows it. FSC returns no log and BEFE no longer adds one — see §3</td>
+</tr>
+<tr>
+<td>the write returned the updated alert</td>
+<td>The write returns FSC's three fields. A client that needs the new state calls <code>GET</code> afterwards</td>
 </tr>
 <tr>
 <td><code>narrative</code> gave one wording to app, push and history</td>
@@ -186,8 +221,7 @@
       &quot;callTimerSeconds&quot;: 184, &quot;callActive&quot;: true, &quot;status&quot;: &quot;Active&quot;,
       &quot;capturedData&quot;: &quot;keywords=bank,blocked,urgent; bank=HDFC&quot;,
       &quot;additionalData&quot;: null,
-      &quot;lastUpdatedOn&quot;: &quot;2026-12-08T13:42:04Z&quot;,
-      &quot;actionsTaken&quot;: []
+      &quot;lastUpdatedOn&quot;: &quot;2026-12-08T13:42:04Z&quot;
     }],
     &quot;pollAfterSeconds&quot;: 5
   },
@@ -195,15 +229,15 @@
   &quot;message&quot;: &quot;Fraud alerts fetched successfully&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
 }
 </code></pre>
-<p>Thirteen fields from FSC, then <code>actionsTaken[]</code>. <code>pollAfterSeconds</code> sits beside <code>alerts[]</code>, not inside an alert; it is kept because it is <strong>not derivable</strong> from the payload and the alternative is every handset picking its own interval. <code>activeCount</code> was dropped for the opposite reason — the client can count <code>status == &quot;Active&quot;</code> itself.</p>
-<h3><code>actionsTaken[]</code> — the one field FSC does not return</h3>
-<pre><code class="language-json">&quot;actionsTaken&quot;: [
-  { &quot;action&quot;: &quot;WARN&quot;, &quot;byMsisdn&quot;: &quot;9810000001&quot;, &quot;at&quot;: &quot;2026-12-08T11:02:10Z&quot;,
-    &quot;message&quot;: &quot;Don't share any OTP&quot;, &quot;outcome&quot;: &quot;APPLIED&quot; }
-]
-</code></pre>
-<p>The five fields of the action request, read back. <code>SpamAlertInfo</code> carries only the alert's current <code>status</code>, so there is no way to show &quot;you warned Mom at 1:42 pm&quot; from FSC alone, and a responder hub without that line is a hub where two people warn the same member twice. BEFE keeps the log; <strong>F-4</strong> asks FSC to return it so BEFE would not have to.</p>
-<p><code>outcome</code> is <code>APPLIED</code>, <code>RECORDED_ONLY</code> (FSC stored it, nothing acts on it — <code>END_CALL</code>, <code>BLOCK_NUMBER</code>) or <code>FAILED</code>.</p>
+<p>Thirteen fields from FSC and nothing else. <code>pollAfterSeconds</code> sits beside <code>alerts[]</code>, not inside an alert; it is kept because it is <strong>not derivable</strong> from the payload and the alternative is every handset picking its own interval. <code>activeCount</code> was dropped for the opposite reason — the client can count <code>status == &quot;Active&quot;</code> itself.</p>
+<h3>There is no action log</h3>
+<p>v1.x returned <code>actionsTaken[]</code> — who warned, when, with what text — built from a BEFE-side log, because <code>SpamAlertInfo</code> carries only the alert's current <code>status</code>. v2.0 removed it, so the payload now says what state the alert is in and nothing about how it got there.</p>
+<p>Two things follow, and they are worth deciding on before build rather than after:</p>
+<ul>
+<li>The UI cannot say <em>&quot;you warned Mom at 1:42 pm.&quot;</em> It can only say <em>Warned</em>.</li>
+<li>Two responders can warn the same member within seconds of each other, and neither screen will show that the other already did.</li>
+</ul>
+<p>BEFE still writes <code>fraud_action_log</code> for audit — the record exists, it is simply not on the wire. <strong>F-4</strong> asks FSC to return the log on <code>SpamAlertInfo</code>; if it does, this becomes a field that costs nothing, because it would then be part of the downstream contract rather than something BEFE composes.</p>
 <h3>Deriving the buttons, now that the server does not</h3>
 <table>
 <thead>
@@ -272,16 +306,19 @@
 <tr>
 <td><code>END_CALL</code></td>
 <td>Would end the member's live call</td>
-<td>✖ <code>RECORDED_ONLY</code>, or <strong><code>501 SH-50101</code></strong> — open item F-1</td>
+<td>✖ recorded only; <strong><code>501 SH-50101</code></strong> where switched off — F-1</td>
 </tr>
 <tr>
 <td><code>BLOCK_NUMBER</code></td>
 <td>Would block the caller</td>
-<td>✖ <code>RECORDED_ONLY</code>, or <strong><code>501 SH-50101</code></strong> — open item F-2</td>
+<td>✖ recorded only; <strong><code>501 SH-50101</code></strong> where switched off — F-2</td>
 </tr>
 </tbody>
 </table>
-<p>The last two are in the contract because FSC accepts them and the product asked for them. With <code>availableActions</code> gone there is nothing to withhold them from, so the client must know not to offer them — and if it does, the explicit <code>501</code> is what stops a button that appears to work and does nothing.</p>
+<p>The last two are in the contract because FSC accepts them and the product asked for them. With <code>availableActions</code> gone there is nothing to withhold them from, so the client must know not to offer them.</p>
+<blockquote>
+<p><strong>Worth being blunt about.</strong> With the <code>outcome</code> field gone too, a deployment that does <em>not</em> return <code>501</code> answers <code>END_CALL</code> with an ordinary <code>200</code> — FSC recorded it, nothing ended the call, and <strong>the response is indistinguishable from success.</strong> Until F-1 and F-2 close, either keep the <code>501</code> switched on or do not offer these two buttons at all.</p>
+</blockquote>
 <p><code>BLOCK_NUMBER</code> sends no caller number. The <code>alertId</code> carries it, and BEFE blocks server-side — so the unmasked caller MSISDN is never something the handset has to hold or hand back.</p>
 <h3><code>responderMsisdn</code> is client-asserted — and that is a security boundary</h3>
 <p>FSC performs <strong>no actor authorisation of any kind</strong>: it records whatever <code>responderMsisdn</code> it is sent. The field is in the body because that is where FSC takes it, which means the caller is now asserting who they are. BEFE must therefore do two checks before forwarding, and <code>403 SH-40302</code> covers both:</p>
@@ -295,7 +332,7 @@
 <tbody>
 <tr>
 <td><code>responderMsisdn</code> <strong>is</strong> the authenticated caller's own number</td>
-<td>Any member can act as any other, and <code>actionsTaken[]</code> names the wrong person</td>
+<td>Any member can act as any other, and the audit log names the wrong person</td>
 </tr>
 <tr>
 <td>the caller is a <strong>responder or admin</strong> in the circle</td>
@@ -308,19 +345,17 @@
 <p><strong>Not idempotent by default</strong>, because two <code>WARN</code>s are two decisions a responder made. Send <code>Idempotency-Key</code> to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice. An action that would not change the alert's state comes back <code>SKIPPED</code> with no downstream call.</p>
 <pre><code class="language-json">{
   &quot;data&quot;: {
-    &quot;alert&quot;: { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;…&quot;: &quot;…&quot;, &quot;status&quot;: &quot;Warned&quot;,
-               &quot;actionsTaken&quot;: [ { &quot;action&quot;: &quot;WARN&quot;, &quot;byMsisdn&quot;: &quot;9810000001&quot;,
-                                   &quot;at&quot;: &quot;2026-12-08T13:42:40Z&quot;,
-                                   &quot;message&quot;: &quot;Don't share any OTP - hang up&quot;,
-                                   &quot;outcome&quot;: &quot;APPLIED&quot; } ] },
-    &quot;outcome&quot;: &quot;APPLIED&quot;, &quot;memberNotified&quot;: true
+    &quot;responseCode&quot;: &quot;0&quot;,
+    &quot;responseMessage&quot;: &quot;SUCCESS&quot;,
+    &quot;transactionId&quot;: &quot;TXN-99812&quot;
   },
   &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
-  &quot;message&quot;: &quot;Warning sent to the member&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+  &quot;message&quot;: &quot;Action recorded&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
 }
 </code></pre>
-<p>The response carries <strong>the same <code>FraudAlert</code> the read returns</strong>, as it stands after the action, so the screen re-renders without a second request. FSC's action response is a bare <code>{responseCode, responseMessage, transactionId}</code>, so BEFE re-reads the alert to build this — one extra downstream <code>GET</code> per action, cheaper than the round trip it saves the handset.</p>
-<p><code>memberNotified</code> is <code>false</code> for <code>MARK_SAFE</code>, which is a responder-side judgement and deliberately silent.</p>
+<p><strong><code>data</code> is FSC's <code>ResponseGenericPojo</code>, passed through.</strong> The downstream action API answers with three fields, so this does too. No alert comes back and BEFE performs no re-read to build one.</p>
+<p><code>transactionId</code> is not <code>traceId</code>. <code>traceId</code> is the BEFE request trace; <code>transactionId</code> is FSC's own handle for the action, and it is the one a support query about a missing warning needs.</p>
+<p>The alert's new state is therefore <strong>not</strong> in this response. A client that needs to re-render calls <code>GET /fraud-alerts?alertId=…</code> afterwards — which, during a live call, it is polling every 5 seconds anyway, so in the case that matters the extra call is one the client was about to make.</p>
 <hr>
 <h2>5. Read state — why there is no field for it</h2>
 <p>v1.1 carried <code>unread</code> on the alert and a <code>read[]</code> section on the write. Both are gone, and nothing replaced them.</p>
@@ -465,12 +500,12 @@
 <tr>
 <td><code>GET /fraud-alerts</code></td>
 <td><code>GET /fraud/alert/fetch</code> → <code>spamAlertInfo[]</code></td>
-<td><code>actionsTaken[]</code>, <code>pollAfterSeconds</code>, consent gate — nothing else</td>
+<td><code>pollAfterSeconds</code>, consent gate — nothing else</td>
 </tr>
 <tr>
 <td><code>POST /fraud-alerts</code></td>
-<td><code>POST /fraud/alert/action</code>, then a re-read for the response</td>
-<td>responder + impersonation checks, action log, idempotency</td>
+<td><code>POST /fraud/alert/action</code> → <code>ResponseGenericPojo</code></td>
+<td>responder + impersonation checks, audit log, idempotency</td>
 </tr>
 <tr>
 <td><em>(history)</em></td>
@@ -485,7 +520,7 @@
 </tbody>
 </table>
 <h3>Field mapping</h3>
-<p>Thirteen fields, thirteen fields, no renames. The table is short because the contract is the downstream contract.</p>
+<p>Thirteen fields, thirteen fields, no renames and no additions. The table is short because the contract is the downstream contract.</p>
 <table>
 <thead>
 <tr>
@@ -540,14 +575,9 @@
 <td><code>lastUpdatedOn</code></td>
 <td></td>
 </tr>
-<tr>
-<td>—</td>
-<td><code>actionsTaken[]</code></td>
-<td>the only addition. FSC keeps no action log — F-4</td>
-</tr>
 </tbody>
 </table>
-<p>Removed in v2.0: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>activeCount</code>.</p>
+<p>Nothing is added. Removed in v2.0: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>actionsTaken</code>, and <code>activeCount</code> on the container.</p>
 <table>
 <thead>
 <tr>
@@ -567,6 +597,20 @@
 <tr>
 <td>—</td>
 <td>nothing added; <code>additionalProperties: false</code></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>FSC <code>ResponseGenericPojo</code></th>
+<th>BEFE <code>data</code> on the write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>responseCode</code>, <code>responseMessage</code>, <code>transactionId</code></td>
+<td>identical, passed through</td>
 </tr>
 </tbody>
 </table>
@@ -614,9 +658,9 @@
 </tr>
 <tr>
 <td><strong>F-4</strong></td>
-<td>FSC returns no action log, only the current <code>status</code></td>
+<td>FSC returns no action log, only the current <code>status</code> — and since v2.0 BEFE does not return one either, so no screen can show who acted and when</td>
 <td>FSC</td>
-<td>No — BEFE keeps its own</td>
+<td>No, but it is a visible product gap</td>
 </tr>
 <tr>
 <td><strong>F-5</strong></td>
@@ -663,7 +707,7 @@
 <tr>
 <td>2.0</td>
 <td>9 Dec 2026</td>
-<td><strong>Field-for-field with the downstream.</strong> The read returns exactly FSC's <code>SpamAlertInfo</code> (13 fields, FSC's own order and names) plus <code>actionsTaken[]</code>; the write body is exactly <code>RequestSpamAlertActionPojo</code>, one action on one alert. Removed from the read: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>activeCount</code>. Re-added: <code>additionalData</code>. The write loses <code>actions[]</code> / <code>read[]</code> and gains <code>responderMsisdn</code>, <code>actionTimestamp</code>, <code>additionalData</code>; <code>responderMsisdn</code> is client-asserted and <strong>must</strong> be checked against the authenticated caller (§4). Read state has no field at all (§5). <code>memberMsisdn</code> is now unmasked, because nothing else identifies the member (§6). No <code>PARTIAL</code>. <strong>Breaking.</strong></td>
+<td><strong>Field-for-field with the downstream, in three schemas and nothing beside them.</strong> The read returns exactly FSC's <code>SpamAlertInfo</code> — 13 fields, FSC's own order and names, <strong>nothing added</strong>. The write body is exactly <code>RequestSpamAlertActionPojo</code>, one action on one alert; its response <code>data</code> is exactly <code>ResponseGenericPojo</code> (<code>responseCode</code>, <code>responseMessage</code>, <code>transactionId</code>), <strong>not</strong> the updated alert, and BEFE performs no re-read to build one.<br><br>Removed from the read: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>actionsTaken[]</code>, and <code>activeCount</code> on the container. Re-added: <code>additionalData</code>. The write loses <code>actions[]</code> / <code>read[]</code> and gains <code>responderMsisdn</code>, <code>actionTimestamp</code>, <code>additionalData</code>.<br><br>Consequences, all documented in the sections named: <code>responderMsisdn</code> is client-asserted and <strong>must</strong> be checked against the authenticated caller (§4); no screen can show who acted and when (§3, F-4); read state has no field at all (§5); <code>memberMsisdn</code> is unmasked, because nothing else identifies the member (§6); <code>END_CALL</code> / <code>BLOCK_NUMBER</code> without the <code>501</code> are indistinguishable from success (§4). No <code>PARTIAL</code>. <strong>Breaking.</strong></td>
 </tr>
 <tr>
 <td>1.1</td>

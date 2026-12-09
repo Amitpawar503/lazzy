@@ -32,22 +32,32 @@ One read, one write — 1:1 with the two FSC endpoints, **and field-for-field wi
 
 | § | Operation | Downstream | Payload |
 |---|---|---|---|
-| **3** | `GET /fraud-alerts` | `GET /fsc/api/v1/fraud/alert/fetch` | `SpamAlertInfo` + `actionsTaken[]` |
-| **4** | `POST /fraud-alerts` | `POST /fsc/api/v1/fraud/alert/action` | `RequestSpamAlertActionPojo`, as-is |
+| **3** | `GET /fraud-alerts` | `GET /fsc/api/v1/fraud/alert/fetch` | `SpamAlertInfo`, as-is |
+| **4** | `POST /fraud-alerts` | `POST /fsc/api/v1/fraud/alert/action` | in: `RequestSpamAlertActionPojo` · out: `ResponseGenericPojo` |
 
-The read returns exactly the thirteen fields of FSC's `SpamAlertInfo`, in the order FSC declares them, with no renames and nothing composed on top — plus `actionsTaken[]`, because FSC keeps no record of who acted and when (**F-4**). The write body is exactly FSC's `RequestSpamAlertActionPojo`. **BEFE forwards; it does not translate.**
+Three schemas, one-to-one with FSC's, and nothing beside them:
 
-Both are enforced, not just documented: `tools/build-befe-fraud-swagger.py` and `tools/validate-befe-specs.py` both assert the field lists against `fsc-swagger-v2.2.json` and fail the build if either drifts.
+| Here | FSC v2.2 | Fields |
+|---|---|---|
+| each alert on the read | `SpamAlertInfo` | 13 |
+| the write body | `RequestSpamAlertActionPojo` | 6, three required |
+| `data` on the write's response | `ResponseGenericPojo` | 3 |
+
+No renames, no additions, nothing composed on top. **BEFE forwards; it does not translate.**
+
+All three are enforced, not just documented: `tools/build-befe-fraud-swagger.py` and `tools/validate-befe-specs.py` both assert the field lists against `fsc-swagger-v2.2.json` and fail the build if any of them drifts.
 
 ### What this costs, and who pays it
 
-This is narrower than the v1.x contract it replaces. v1.x added `membershipId`, display names, a `narrative` line, `availableActions` and `unread`, and shaped the write as two sections of arrays. All of that is gone, and three jobs move to the client:
+This is narrower than the v1.x contract it replaces. v1.x added `membershipId`, display names, a `narrative` line, `availableActions`, `unread` and an `actionsTaken[]` log, shaped the write as two sections of arrays, and answered that write with the updated alert. All of that is gone, and four jobs move to the client:
 
 | Was | Now |
 |---|---|
 | `availableActions` told the UI which buttons to offer | The app derives them from `status` and `callActive`. `409 SH-40904` / `501 SH-50101` are the only guard, and they arrive **after** the user has pressed — see **F-11** |
 | `membershipId` + `memberDisplayName` named the member | The app matches `memberMsisdn` against the circle it already holds from Layer-1 `/home`. This is why `memberMsisdn` is now returned **unmasked** — see §6 |
 | `unread` drove a cross-device badge | Per-device, in app storage. Read state never had an FSC endpoint and no longer has a BEFE field |
+| `actionsTaken[]` showed who acted and when | Nothing shows it. FSC returns no log and BEFE no longer adds one — see §3 |
+| the write returned the updated alert | The write returns FSC's three fields. A client that needs the new state calls `GET` afterwards |
 | `narrative` gave one wording to app, push and history | Each surface composes its own copy |
 
 ---
@@ -84,8 +94,7 @@ A client polling faster gets `429 SH-42901`.
       "callTimerSeconds": 184, "callActive": true, "status": "Active",
       "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
       "additionalData": null,
-      "lastUpdatedOn": "2026-12-08T13:42:04Z",
-      "actionsTaken": []
+      "lastUpdatedOn": "2026-12-08T13:42:04Z"
     }],
     "pollAfterSeconds": 5
   },
@@ -94,20 +103,18 @@ A client polling faster gets `429 SH-42901`.
 }
 ```
 
-Thirteen fields from FSC, then `actionsTaken[]`. `pollAfterSeconds` sits beside `alerts[]`, not inside an alert; it is kept because it is **not derivable** from the payload and the alternative is every handset picking its own interval. `activeCount` was dropped for the opposite reason — the client can count `status == "Active"` itself.
+Thirteen fields from FSC and nothing else. `pollAfterSeconds` sits beside `alerts[]`, not inside an alert; it is kept because it is **not derivable** from the payload and the alternative is every handset picking its own interval. `activeCount` was dropped for the opposite reason — the client can count `status == "Active"` itself.
 
-### `actionsTaken[]` — the one field FSC does not return
+### There is no action log
 
-```json
-"actionsTaken": [
-  { "action": "WARN", "byMsisdn": "9810000001", "at": "2026-12-08T11:02:10Z",
-    "message": "Don't share any OTP", "outcome": "APPLIED" }
-]
-```
+v1.x returned `actionsTaken[]` — who warned, when, with what text — built from a BEFE-side log, because `SpamAlertInfo` carries only the alert's current `status`. v2.0 removed it, so the payload now says what state the alert is in and nothing about how it got there.
 
-The five fields of the action request, read back. `SpamAlertInfo` carries only the alert's current `status`, so there is no way to show "you warned Mom at 1:42 pm" from FSC alone, and a responder hub without that line is a hub where two people warn the same member twice. BEFE keeps the log; **F-4** asks FSC to return it so BEFE would not have to.
+Two things follow, and they are worth deciding on before build rather than after:
 
-`outcome` is `APPLIED`, `RECORDED_ONLY` (FSC stored it, nothing acts on it — `END_CALL`, `BLOCK_NUMBER`) or `FAILED`.
+* The UI cannot say *"you warned Mom at 1:42 pm."* It can only say *Warned*.
+* Two responders can warn the same member within seconds of each other, and neither screen will show that the other already did.
+
+BEFE still writes `fraud_action_log` for audit — the record exists, it is simply not on the wire. **F-4** asks FSC to return the log on `SpamAlertInfo`; if it does, this becomes a field that costs nothing, because it would then be part of the downstream contract rather than something BEFE composes.
 
 ### Deriving the buttons, now that the server does not
 
@@ -144,10 +151,12 @@ That table is the client's copy of what `availableActions` used to carry. It is 
 | `WARN` | Member sees the responder's warning during the call | ✔ recorded and delivered |
 | `NOTIFY_MEMBER` | Stock notification, no responder text | ✔ recorded and delivered |
 | `MARK_SAFE` | Closes the alert as a false positive, silently | ✔ recorded |
-| `END_CALL` | Would end the member's live call | ✖ `RECORDED_ONLY`, or **`501 SH-50101`** — open item F-1 |
-| `BLOCK_NUMBER` | Would block the caller | ✖ `RECORDED_ONLY`, or **`501 SH-50101`** — open item F-2 |
+| `END_CALL` | Would end the member's live call | ✖ recorded only; **`501 SH-50101`** where switched off — F-1 |
+| `BLOCK_NUMBER` | Would block the caller | ✖ recorded only; **`501 SH-50101`** where switched off — F-2 |
 
-The last two are in the contract because FSC accepts them and the product asked for them. With `availableActions` gone there is nothing to withhold them from, so the client must know not to offer them — and if it does, the explicit `501` is what stops a button that appears to work and does nothing.
+The last two are in the contract because FSC accepts them and the product asked for them. With `availableActions` gone there is nothing to withhold them from, so the client must know not to offer them.
+
+> **Worth being blunt about.** With the `outcome` field gone too, a deployment that does *not* return `501` answers `END_CALL` with an ordinary `200` — FSC recorded it, nothing ended the call, and **the response is indistinguishable from success.** Until F-1 and F-2 close, either keep the `501` switched on or do not offer these two buttons at all.
 
 `BLOCK_NUMBER` sends no caller number. The `alertId` carries it, and BEFE blocks server-side — so the unmasked caller MSISDN is never something the handset has to hold or hand back.
 
@@ -157,7 +166,7 @@ FSC performs **no actor authorisation of any kind**: it records whatever `respon
 
 | Check | Without it |
 |---|---|
-| `responderMsisdn` **is** the authenticated caller's own number | Any member can act as any other, and `actionsTaken[]` names the wrong person |
+| `responderMsisdn` **is** the authenticated caller's own number | Any member can act as any other, and the audit log names the wrong person |
 | the caller is a **responder or admin** in the circle | Any member can warn, silence or block on another member's behalf |
 
 This is the one place where the field-for-field body costs something real. In v1.x the responder was resolved from the token and never appeared in the request, so impersonation was unrepresentable; now it is representable and refused. **The check is not optional, and a deployment that skips it ships an impersonation primitive.**
@@ -169,21 +178,20 @@ This is the one place where the field-for-field body costs something real. In v1
 ```json
 {
   "data": {
-    "alert": { "alertId": "SPM-88213", "…": "…", "status": "Warned",
-               "actionsTaken": [ { "action": "WARN", "byMsisdn": "9810000001",
-                                   "at": "2026-12-08T13:42:40Z",
-                                   "message": "Don't share any OTP - hang up",
-                                   "outcome": "APPLIED" } ] },
-    "outcome": "APPLIED", "memberNotified": true
+    "responseCode": "0",
+    "responseMessage": "SUCCESS",
+    "transactionId": "TXN-99812"
   },
   "traceId": "dajkkl_12374", "status": "SUCCESS",
-  "message": "Warning sent to the member", "errors": null, "statusCode": 200
+  "message": "Action recorded", "errors": null, "statusCode": 200
 }
 ```
 
-The response carries **the same `FraudAlert` the read returns**, as it stands after the action, so the screen re-renders without a second request. FSC's action response is a bare `{responseCode, responseMessage, transactionId}`, so BEFE re-reads the alert to build this — one extra downstream `GET` per action, cheaper than the round trip it saves the handset.
+**`data` is FSC's `ResponseGenericPojo`, passed through.** The downstream action API answers with three fields, so this does too. No alert comes back and BEFE performs no re-read to build one.
 
-`memberNotified` is `false` for `MARK_SAFE`, which is a responder-side judgement and deliberately silent.
+`transactionId` is not `traceId`. `traceId` is the BEFE request trace; `transactionId` is FSC's own handle for the action, and it is the one a support query about a missing warning needs.
+
+The alert's new state is therefore **not** in this response. A client that needs to re-render calls `GET /fraud-alerts?alertId=…` afterwards — which, during a live call, it is polling every 5 seconds anyway, so in the case that matters the extra call is one the client was about to make.
 
 ---
 
@@ -250,14 +258,14 @@ The member's own number is one the app already holds from Layer-1 `/home`, so ma
 
 | BEFE | FSC v2.2 | BEFE adds |
 |---|---|---|
-| `GET /fraud-alerts` | `GET /fraud/alert/fetch` → `spamAlertInfo[]` | `actionsTaken[]`, `pollAfterSeconds`, consent gate — nothing else |
-| `POST /fraud-alerts` | `POST /fraud/alert/action`, then a re-read for the response | responder + impersonation checks, action log, idempotency |
+| `GET /fraud-alerts` | `GET /fraud/alert/fetch` → `spamAlertInfo[]` | `pollAfterSeconds`, consent gate — nothing else |
+| `POST /fraud-alerts` | `POST /fraud/alert/action` → `ResponseGenericPojo` | responder + impersonation checks, audit log, idempotency |
 | *(history)* | `GET /history/fetch?eventType=FRAUD` | served by **Layer-1**, not here |
 | *(push)* | `POST /alarm/incoming`? | **undocumented — open item F-7** |
 
 ### Field mapping
 
-Thirteen fields, thirteen fields, no renames. The table is short because the contract is the downstream contract.
+Thirteen fields, thirteen fields, no renames and no additions. The table is short because the contract is the downstream contract.
 
 | FSC `SpamAlertInfo` | BEFE `FraudAlert` | Note |
 |---|---|---|
@@ -270,15 +278,18 @@ Thirteen fields, thirteen fields, no renames. The table is short because the con
 | `capturedData` | `capturedData` | **opaque string**, not parsed — open item F-3 |
 | `additionalData` | `additionalData` | opaque, same as `capturedData`. Re-added in v2.0 |
 | `lastUpdatedOn` | `lastUpdatedOn` | |
-| — | `actionsTaken[]` | the only addition. FSC keeps no action log — F-4 |
 
-Removed in v2.0: `membershipId`, `memberDisplayName`, `narrative`, `availableActions`, `unread`, `startedAt`, `activeCount`.
+Nothing is added. Removed in v2.0: `membershipId`, `memberDisplayName`, `narrative`, `availableActions`, `unread`, `startedAt`, `actionsTaken`, and `activeCount` on the container.
 
 | FSC `RequestSpamAlertActionPojo` | BEFE `FraudActionRequest` |
 |---|---|
 | `alertId`, `responderMsisdn`, `action` (required) | identical |
 | `actionTimestamp`, `message`, `additionalData` | identical |
 | — | nothing added; `additionalProperties: false` |
+
+| FSC `ResponseGenericPojo` | BEFE `data` on the write |
+|---|---|
+| `responseCode`, `responseMessage`, `transactionId` | identical, passed through |
 
 ---
 
@@ -291,7 +302,7 @@ Removed in v2.0: `membershipId`, `memberDisplayName`, `narrative`, `availableAct
 | **F-1** | `END_CALL` recorded, nothing acts on it; also needs a network capability and a legal basis for acting on a third party's call | FSC + Network + Legal | That action |
 | **F-2** | `BLOCK_NUMBER` recorded, not applied | FSC + Network | That action |
 | **F-3** | `capturedData` has no published schema | FSC | Showing anything from it |
-| **F-4** | FSC returns no action log, only the current `status` | FSC | No — BEFE keeps its own |
+| **F-4** | FSC returns no action log, only the current `status` — and since v2.0 BEFE does not return one either, so no screen can show who acted and when | FSC | No, but it is a visible product gap |
 | **F-5** | `WARN` vs `NOTIFY_MEMBER` overlap — confirm the product difference or drop one | Product | No |
 | **F-8** | 502 code differs between Protection and the rest | BEFE | No |
 | **F-11** | No `availableActions`: a user can press a button that then fails `409` / `501`. Accepted consequence of the field-for-field read | App + Product | No — measure the 409 rate in pilot |
@@ -304,5 +315,5 @@ Removed in v2.0: `membershipId`, `memberDisplayName`, `narrative`, `availableAct
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 8 Dec 2026 | First cut against FSC v2.2. Wrapped envelope, consent gate, responder authorisation, `availableActions`. No change to Layer-1 or Layer-2. |
-| 2.0 | 9 Dec 2026 | **Field-for-field with the downstream.** The read returns exactly FSC's `SpamAlertInfo` (13 fields, FSC's own order and names) plus `actionsTaken[]`; the write body is exactly `RequestSpamAlertActionPojo`, one action on one alert. Removed from the read: `membershipId`, `memberDisplayName`, `narrative`, `availableActions`, `unread`, `startedAt`, `activeCount`. Re-added: `additionalData`. The write loses `actions[]` / `read[]` and gains `responderMsisdn`, `actionTimestamp`, `additionalData`; `responderMsisdn` is client-asserted and **must** be checked against the authenticated caller (§4). Read state has no field at all (§5). `memberMsisdn` is now unmasked, because nothing else identifies the member (§6). No `PARTIAL`. **Breaking.** |
+| 2.0 | 9 Dec 2026 | **Field-for-field with the downstream, in three schemas and nothing beside them.** The read returns exactly FSC's `SpamAlertInfo` — 13 fields, FSC's own order and names, **nothing added**. The write body is exactly `RequestSpamAlertActionPojo`, one action on one alert; its response `data` is exactly `ResponseGenericPojo` (`responseCode`, `responseMessage`, `transactionId`), **not** the updated alert, and BEFE performs no re-read to build one.<br><br>Removed from the read: `membershipId`, `memberDisplayName`, `narrative`, `availableActions`, `unread`, `startedAt`, `actionsTaken[]`, and `activeCount` on the container. Re-added: `additionalData`. The write loses `actions[]` / `read[]` and gains `responderMsisdn`, `actionTimestamp`, `additionalData`.<br><br>Consequences, all documented in the sections named: `responderMsisdn` is client-asserted and **must** be checked against the authenticated caller (§4); no screen can show who acted and when (§3, F-4); read state has no field at all (§5); `memberMsisdn` is unmasked, because nothing else identifies the member (§6); `END_CALL` / `BLOCK_NUMBER` without the `501` are indistinguishable from success (§4). No `PARTIAL`. **Breaking.** |
 | 1.1 | 9 Dec 2026 | **Three operations → two**, 1:1 with the two FSC endpoints. `POST /fraud-alerts/{alertId}/actions` and `POST /fraud-alerts/read` are replaced by a single `POST /fraud-alerts` with `actions[]` and `read[]` sections, the same shape as `POST /protection`. Read state keeps its behaviour but stops being an endpoint with no downstream. Authorisation is now per section, documented in §4. Results are per item with partial application. |

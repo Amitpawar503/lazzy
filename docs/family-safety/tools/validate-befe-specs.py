@@ -184,12 +184,18 @@ if fops != 2:
 _fsc = json.load(open(os.path.join(ROOT, "fsc-swagger-v2.2.json"),
                       encoding="utf-8"))["definitions"]
 _want = list(_fsc["SpamAlertInfo"]["properties"])
-_got = [k for k in fraud["definitions"]["FraudAlert"]["properties"]
-        if k != "actionsTaken"]
-print("   FraudAlert == SpamAlertInfo (%d fields) + actionsTaken: %s"
+_got = list(fraud["definitions"]["FraudAlert"]["properties"])
+print("   FraudAlert == SpamAlertInfo (%d fields, nothing added): %s"
       % (len(_want), "ok" if _got == _want else "DRIFTED"))
 if _got != _want:
     print("      fsc  %s\n      befe %s" % (_want, _got))
+    fail += 1
+_wres = list(_fsc["ResponseGenericPojo"]["properties"])
+_gres = list(fraud["definitions"]["FraudActionData"]["properties"])
+print("   FraudActionData == ResponseGenericPojo (%d fields): %s"
+      % (len(_wres), "ok" if _gres == _wres else "DRIFTED"))
+if _gres != _wres:
+    print("      fsc  %s\n      befe %s" % (_wres, _gres))
     fail += 1
 _wreq = _fsc["RequestSpamAlertActionPojo"]
 _greq = fraud["definitions"]["FraudActionRequest"]
