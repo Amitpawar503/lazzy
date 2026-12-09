@@ -42,6 +42,15 @@ WHAT LAYER-1 STILL DOES - and this is the whole integration surface:
    needed no new field, which is why nothing in it had to change.
    Fraud HISTORY stays in Layer-1 GET /history (eventType=FRAUD). Live state
    here, settled history there - one boundary, easy to remember.
+
+SHAPE: one read and one write, 1:1 with the two FSC endpoints. An earlier cut
+had a third operation, POST /fraud-alerts/read, for the unread badge. It had no
+downstream at all, and a BEFE surface wider than the downstream it fronts is a
+surface somebody has to justify later. Read state is now a section of the single
+write, beside the responder actions - the same two-section, array-of-items shape
+as POST /protection, so both BEFE writes read alike. The cost is that
+authorisation is per section rather than per endpoint, which is documented on
+the operation: `actions` needs a responder, `read` needs only membership.
 """
 import io
 import json
@@ -273,76 +282,104 @@ D["FraudAlertListData"] = {
     },
     "required": ["alerts", "pollAfterSeconds"]}
 
-D["FraudActionData"] = {
-    "type": "object", "title": "FraudActionData",
-    "description": "What the action did.",
+D["FraudWriteResult"] = {
+    "type": "object", "title": "FraudWriteResult",
+    "description": "What happened to ONE item of the write. Every entry names its own "
+                   "section and alert, so a partially applied write is readable without "
+                   "matching results back to request positions.",
     "properties": {
-        "alertId": s("string", "The alert acted on."),
-        "action": s("string", "Echo of the action performed.", enum=ACTIONS),
-        "outcome": s("string", "APPLIED, or RECORDED_ONLY when FSC stored the action "
-                     "but nothing downstream acts on it yet.",
-                     enum=["APPLIED", "RECORDED_ONLY"]),
-        "status": s("string", "The alert's state after the action.",
-                    enum=["Active", "Warned", "Ended", "Safe"]),
+        "section": s("string", "Which part of the body this came from.",
+                     enum=["actions", "read"]),
+        "alertId": s("string", "The alert this result is about."),
+        "action": s("string", "[actions] Echo of the action performed; null for a "
+                    "`read` entry.", enum=ACTIONS),
+        "status": s("string",
+                    "APPLIED - done, and something downstream acted on it. "
+                    "RECORDED_ONLY - FSC stored the action but nothing acts on it yet "
+                    "(END_CALL, BLOCK_NUMBER). "
+                    "SKIPPED - already in that state; no call was made. "
+                    "FAILED - see `errorCode`.",
+                    enum=["APPLIED", "RECORDED_ONLY", "SKIPPED", "FAILED"]),
+        "message": s("string", "Human-readable outcome."),
+        "errorCode": s("string", "SH code when `status` is FAILED; else null. An "
+                       "unknown or aged-out `alertId` fails this one entry with "
+                       "SH-40403 rather than the whole request."),
+        "alertStatus": s("string", "The alert's state after this item.",
+                         enum=["Active", "Warned", "Ended", "Safe"]),
         "availableActions": {"type": "array", "items": s("string", "", enum=ACTIONS),
-                             "description": "What is still possible, so the UI can "
-                                            "re-render without a second read."},
-        "memberNotified": s("boolean", "Whether the member was actually sent "
-                            "something. False for MARK_SAFE, which is a responder-side "
-                            "judgement and deliberately silent."),
+                             "description": "What is still possible for this alert, so "
+                                            "the screen can re-render without a second "
+                                            "read."},
+        "memberNotified": s("boolean", "Whether the member was actually sent something. "
+                            "False for MARK_SAFE, which is a responder-side judgement "
+                            "and deliberately silent, and for every `read` entry."),
     },
-    "required": ["alertId", "action", "outcome", "status"]}
+    "required": ["section", "alertId", "status"]}
 
-D["FraudReadData"] = {
-    "type": "object", "title": "FraudReadData",
-    "description": "Result of marking alerts read.",
+D["FraudWriteData"] = {
+    "type": "object", "title": "FraudWriteData",
+    "description": "Outcome of the write, one entry per item sent.",
     "properties": {
-        "marked": {"type": "array", "items": s("string", ""),
-                   "description": "Alert ids now marked read for the caller."},
-        "unknown": {"type": "array", "items": s("string", ""),
-                    "description": "Ids that matched no live alert. Reported rather "
-                                   "than failing the call: an id that has aged out is "
-                                   "not an error worth losing the other nine over - "
-                                   "`status` is PARTIAL when this is non-empty."},
-        "unreadRemaining": s("integer", "Unread alerts still left for the caller.",
-                             format="int32"),
+        "results": {"type": "array", "items": {"$ref": "#/definitions/FraudWriteResult"},
+                    "description": "One entry per item in the request, in the order "
+                                   "sent."},
+        "unreadRemaining": s("integer", "Unread alerts still left for the caller, so a "
+                             "badge can be set from the write alone.", format="int32"),
     },
-    "required": ["marked", "unreadRemaining"]}
+    "required": ["results"]}
 
 D["FraudAlertListApiResponse"] = envelope("FraudAlertListApiResponse",
                                           "FraudAlertListData", "")
-D["FraudActionApiResponse"] = envelope("FraudActionApiResponse", "FraudActionData", "")
-D["FraudReadApiResponse"] = envelope("FraudReadApiResponse", "FraudReadData", "")
+D["FraudWriteApiResponse"] = envelope("FraudWriteApiResponse", "FraudWriteData", "")
 
 # ----------------------------------------------------------------- requests ---
-D["FraudActionRequest"] = strict("FraudActionRequest",
-    "The responder action. `alertId` is in the path, not here - every action "
-    "targets an alert that already exists, because alerts are raised by the "
-    "network and never created by the app. That is why this body has no "
-    "conditionally-required id and no field that applies to only some actions.",
-    {"action": s("string",
+D["FraudActionItem"] = strict("FraudActionItem",
+    "One responder action on one alert.",
+    {"alertId": s("string", "The alert to act on.", example="SPM-88213"),
+     "action": s("string",
                  "What to do. WARN sends the member a warning they see during the "
                  "call. NOTIFY_MEMBER sends a notification without the responder's "
                  "words - use it when there is nothing to add. MARK_SAFE closes the "
                  "alert as a false positive and tells nobody. END_CALL and "
                  "BLOCK_NUMBER are accepted by the contract but have no downstream "
-                 "effect yet (501 SH-50101) - check `availableActions` before "
-                 "offering them.",
+                 "effect yet - they come back as RECORDED_ONLY, and "
+                 "`availableActions` leaves them out.",
                  enum=ACTIONS),
-     "message": s("string", "[WARN] The warning text. Ignored by every other "
-                  "action, and the only field here that is action-specific, so it "
-                  "is documented rather than enforced by a second schema.",
-                  maxLength=280)},
-    ["action"])
+     "message": s("string", "[WARN] The warning text. Ignored by every other action, "
+                  "and the only field here that is action-specific.", maxLength=280)},
+    ["alertId", "action"])
 
-D["FraudReadRequest"] = strict("FraudReadRequest",
-    "Alerts to mark read for the calling member. A list, because the hub marks "
-    "everything on screen read at once and one call per alert would be a burst "
-    "of writes every time somebody opens a tab.",
-    {"alertIds": {"type": "array", "items": s("string", ""), "minItems": 1,
-                  "description": "Ids to mark read. Unknown ids come back in "
-                                 "`unknown` instead of failing the call."}},
-    ["alertIds"])
+D["FraudReadItem"] = strict("FraudReadItem",
+    "Read state of one alert, for the calling member only.",
+    {"alertId": s("string", "The alert.", example="SPM-88197"),
+     "read": s("boolean", "true marks it read, false marks it unread. Named for what "
+               "it does, so there is no MARK_READ/MARK_UNREAD verb that could "
+               "disagree with the payload.")},
+    ["alertId", "read"])
+
+D["FraudWriteRequest"] = strict("FraudWriteRequest",
+    "The single fraud write. Two sections, each an array of items that name their own "
+    "alert - the same shape as `POST /protection`, so the two BEFE writes read alike.\n\n"
+    "Send either section or both. `{}` is rejected by the schema itself "
+    "(`minProperties: 1`), so a write that does nothing cannot be expressed rather "
+    "than being caught at runtime. Nothing is rolled back if one item fails: `status` "
+    "comes back PARTIAL and every entry in `results[]` names its own section, alert "
+    "and outcome.\n\n"
+    "**Authorisation is per section, not per endpoint.** `actions` requires the caller "
+    "to be a responder or admin; `read` requires only circle membership, because it "
+    "notifies nobody and changes no alert. A body carrying only `read` therefore never "
+    "trips the responder check.",
+    {"actions": {"type": "array", "minItems": 1,
+                 "items": {"$ref": "#/definitions/FraudActionItem"},
+                 "description": "Responder actions. Each entry names its alert, so one "
+                                "call can warn on one alert and close another."},
+     "read": {"type": "array", "minItems": 1,
+              "items": {"$ref": "#/definitions/FraudReadItem"},
+              "description": "Per-viewer read state. A list because the hub clears a "
+                             "screenful at once, and one call per alert would be a "
+                             "burst of writes every time somebody opens a tab."}},
+    [])
+D["FraudWriteRequest"]["minProperties"] = 1   # `{}` is a write that does nothing
 
 # ------------------------------------------------------------------ examples ---
 EX_LIST = {
@@ -380,18 +417,26 @@ EX_LIST = {
     "traceId": "dajkkl_12373", "status": "SUCCESS",
     "message": "Fraud alerts fetched successfully", "errors": None, "statusCode": 200}
 
-EX_ACTION = {
-    "data": {"alertId": "SPM-88213", "action": "WARN", "outcome": "APPLIED",
-             "status": "Warned",
+EX_WRITE = {
+    "data": {
+        "results": [
+            {"section": "actions", "alertId": "SPM-88213", "action": "WARN",
+             "status": "APPLIED", "message": "Warning sent to the member",
+             "errorCode": None, "alertStatus": "Warned",
              "availableActions": ["NOTIFY_MEMBER", "MARK_SAFE"],
              "memberNotified": True},
-    "traceId": "dajkkl_12374", "status": "SUCCESS",
-    "message": "Warning sent to the member", "errors": None, "statusCode": 200}
-
-EX_READ = {
-    "data": {"marked": ["SPM-88213", "SPM-88197"], "unknown": [], "unreadRemaining": 0},
-    "traceId": "dajkkl_12375", "status": "SUCCESS",
-    "message": "Alerts marked read", "errors": None, "statusCode": 200}
+            {"section": "actions", "alertId": "SPM-88100", "action": "MARK_SAFE",
+             "status": "FAILED", "message": "Alert not found or aged out",
+             "errorCode": "SH-40403", "alertStatus": None,
+             "availableActions": [], "memberNotified": False},
+            {"section": "read", "alertId": "SPM-88197", "action": None,
+             "status": "APPLIED", "message": "Marked read", "errorCode": None,
+             "alertStatus": "Warned", "availableActions": ["MARK_SAFE"],
+             "memberNotified": False}],
+        "unreadRemaining": 0},
+    "traceId": "dajkkl_12374", "status": "PARTIAL",
+    "message": "2 of 3 items applied - read results[]", "errors": None,
+    "statusCode": 200}
 
 # -------------------------------------------------------------------- paths ---
 P_TRACE = {"name": "X-Request-ID", "in": "header", "required": False, "type": "string",
@@ -434,72 +479,72 @@ P["/fraud-alerts"] = {"get": {
                                       "description": "Always `no-store`."}},
         "examples": {"application/json": EX_LIST}}}, **err_responses(ALL_READ))}}
 
-P["/fraud-alerts/{alertId}/actions"] = {"post": {
+P["/fraud-alerts"]["post"] = {
     "tags": ["Fraud alerts"],
-    "summary": "Record a responder action on one alert (warn, notify, mark safe).",
-    "operationId": "actOnFraudAlert",
+    "summary": "The single fraud write - responder actions and read state in one call.",
+    "operationId": "updateFraudAlerts",
     "description":
-        "**Responders only.** FSC performs no actor authorisation - it accepts any "
-        "`responderMsisdn` sent to it - so BEFE checks the caller is a responder or "
-        "admin in the circle before calling downstream, and returns 403 SH-40302 "
-        "otherwise. Without that check any member could warn, silence or block on "
-        "another member's behalf.\n\n"
-        "**Ask `availableActions` first.** The read tells you which actions are "
-        "valid for the alert's current state; this endpoint returns 409 SH-40904 for "
-        "anything else, and 501 SH-50101 for the two actions with no downstream "
-        "capability yet. The response repeats `availableActions` so the screen can "
-        "re-render without a second read.\n\n"
+        "Mirrors `GET /fraud-alerts`: the alerts that come out are the alerts that go "
+        "in. Two sections, each an array of items that name their own alert, which is "
+        "the same shape as `POST /protection` - the two BEFE writes read alike.\n\n"
+        "**`actions` is responders only.** FSC performs no actor authorisation - it "
+        "accepts whatever `responderMsisdn` it is sent - so BEFE resolves the caller "
+        "against the circle and returns `403 SH-40302` if they may not act. Without "
+        "that check any member could warn, silence or block on another member's "
+        "behalf. **`read` is not**: it notifies nobody and changes no alert, so any "
+        "member of the circle may mark their own view read, and a body carrying only "
+        "`read` never trips the responder check. Authorisation is evaluated per "
+        "section.\n\n"
+        "**Ask `availableActions` first.** The read states which actions are valid for "
+        "an alert right now; anything else comes back as a FAILED entry with "
+        "`SH-40904`. Each result repeats `availableActions`, so the screen re-renders "
+        "without a second read.\n\n"
+        "**Partial application.** Nothing is rolled back - there is no transaction "
+        "across FSC and the BEFE store - so one bad item does not lose the rest: "
+        "`status` is `PARTIAL` and every entry in `results[]` names its own section, "
+        "alert and outcome. An unknown or aged-out `alertId` fails that entry with "
+        "`SH-40403` rather than the whole request.\n\n"
         "**Not idempotent, deliberately.** Two WARNs send two warnings, because the "
-        "second one is a real decision a responder made. Send `Idempotency-Key` to "
-        "make a retry safe; within the key's 24-hour window the stored result is "
-        "returned instead of warning the member twice.\n\n"
-        "Downstream: " + FSC_ACTION + " with the caller resolved to "
-        "`responderMsisdn`.",
+        "second is a real decision a responder made. Send `Idempotency-Key` to make a "
+        "retry safe; within the key's 24-hour window the stored result is returned "
+        "instead of warning the member twice. The `read` section is idempotent on its "
+        "own - marking a read alert read again is `SKIPPED`.\n\n"
+        "Downstream: " + FSC_ACTION + ", once per `actions` entry, with the caller "
+        "resolved to `responderMsisdn`. The `read` section makes no downstream call - "
+        "FSC has no concept of read or unread.",
     "parameters": [P_TRACE,
                    {"name": "Idempotency-Key", "in": "header", "required": False,
                     "type": "string",
                     "description": "Opaque key, max 64 chars. Replays the stored "
                                    "result for 24 hours instead of acting twice."},
-                   {"name": "alertId", "in": "path", "required": True, "type": "string",
-                    "description": "The alert to act on."},
                    P_FAMILY,
                    {"name": "body", "in": "body", "required": True,
-                    "schema": {"$ref": "#/definitions/FraudActionRequest"}}],
+                    "schema": {"$ref": "#/definitions/FraudWriteRequest"}}],
     "responses": dict({"200": {
-        "description": "Action recorded. `outcome` says whether anything downstream "
-                       "acted on it.",
-        "schema": {"$ref": "#/definitions/FraudActionApiResponse"},
-        "examples": {"application/json": EX_ACTION}}}, **err_responses(ALL_WRITE))}}
-
-P["/fraud-alerts/read"] = {"post": {
-    "tags": ["Fraud alerts"],
-    "summary": "Mark alerts read for the calling member (badge state).",
-    "operationId": "markFraudAlertsRead",
-    "description":
-        "Clears the unread badge for the caller only - it is per-viewer state, not a "
-        "property of the alert, so one responder reading an alert does not clear it "
-        "for the rest of the circle.\n\n"
-        "Entirely BEFE state: FSC has no concept of read or unread. Notifying nobody "
-        "and changing no alert, this is the one write here that needs no responder "
-        "check - any member of the circle may mark their own view read.\n\n"
-        "Unknown or aged-out ids come back in `unknown` with `status: PARTIAL` rather "
-        "than failing the call.",
-    "parameters": [P_TRACE, P_FAMILY,
-                   {"name": "body", "in": "body", "required": True,
-                    "schema": {"$ref": "#/definitions/FraudReadRequest"}}],
-    "responses": dict({"200": {
-        "description": "Marked. PARTIAL when some ids were unknown.",
-        "schema": {"$ref": "#/definitions/FraudReadApiResponse"},
-        "examples": {"application/json": EX_READ}}},
-        **err_responses(ALL_READ - {"SH-40403"}))}}
+        "description": "Applied. `status` is PARTIAL when some items failed - read "
+                       "results[].",
+        "schema": {"$ref": "#/definitions/FraudWriteApiResponse"},
+        "examples": {"application/json": EX_WRITE}}}, **err_responses(ALL_WRITE))}
 
 # -------------------------------------------------------------- description ---
 DESC = """App-facing BEFE for the Airtel Family Safety fraud / spam call alerts.
 App -> Channel BE (Guardian) -> FSC fraud APIs (`/fsc`), with UCM for names and
 the circle's responder list.
 
-Three operations: read the live alerts, act on one as a responder, mark them
-read. Every response is wrapped in `{data, traceId, status, message, errors,
+One read and one write, matching the two FSC endpoints 1:1:
+
+| BEFE | FSC v2.2 |
+|---|---|
+| `GET /fraud-alerts` | `GET /fraud/alert/fetch` |
+| `POST /fraud-alerts` | `POST /fraud/alert/action` |
+
+The write carries two sections - `actions` (responder actions) and `read`
+(per-viewer badge state) - each an array of items that name their own alert,
+the same shape as `POST /protection`. Read state has no FSC endpoint and does
+not get an endpoint of its own here either: it is a section of the one write,
+so the BEFE surface does not grow past what the downstream actually offers.
+
+Every response is wrapped in `{data, traceId, status, message, errors,
 statusCode}`.
 
 ## Why this is its own BEFE
@@ -569,7 +614,7 @@ Wiring, sequence diagrams and the HLD/LLD live beside this spec, not in it:
 SPEC = {
     "swagger": "2.0",
     "info": {"title": "Airtel Family Safety - BEFE (Guardian) Fraud Alert API",
-             "version": "1.0", "description": DESC},
+             "version": "1.1", "description": DESC},
     "host": "guardian.airtel.com",
     "basePath": "/befe/fsc/v1",
     "schemes": ["https"],

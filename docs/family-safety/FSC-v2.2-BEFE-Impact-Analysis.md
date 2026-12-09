@@ -159,7 +159,7 @@ Also: FSC's `scheduleTime` regex is now enforced at the edge; `GET /checkins` ac
 Layer-1 GET /home
   └── member.activeAlert { alertType: "FRAUD_SPAM", alertId: "SPM-88213" }
         └──> Fraud BEFE  GET /fraud-alerts?alertId=SPM-88213     (detail)
-             Fraud BEFE  POST /fraud-alerts/{alertId}/actions    (warn / notify / mark safe)
+             Fraud BEFE  POST /fraud-alerts                       (warn / notify / mark safe)
 
 Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 ```
@@ -168,15 +168,23 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 
 The validator enforces both halves — it fails if the handoff field disappears, and it fails if `callTimerSeconds`, `callActive` or `otpCount` ever leak into Layer-1.
 
-### The three operations
+### Two operations, 1:1 with the downstream
 
 | Operation | Downstream | Notes |
 |---|---|---|
 | `GET /fraud-alerts` | `GET /fraud/alert/fetch` + UCM | Live list, or one by `alertId`. `no-store`, `pollAfterSeconds` ∈ {5, 60, 0} |
-| `POST /fraud-alerts/{alertId}/actions` | `POST /fraud/alert/action` | Responder-only. `alertId` in the path, so no conditionally-required id |
-| `POST /fraud-alerts/read` | *(none — BEFE state)* | Per-viewer badge state; batch, because the hub clears a screenful at once |
+| `POST /fraud-alerts` | `POST /fraud/alert/action` | Two sections: `actions[]` (responder-only) and `read[]` (per-viewer badge state, no downstream) |
 
-`alertId` sits in the path rather than the body on purpose. Every fraud action targets an alert that already exists — alerts are raised by the network, never created by the app — so unlike `CheckinActionRequest` (12 fields, 1 required, 5 actions) this body has **no conditionally-required id and one optional field**. That avoids repeating finding **F-5** in a new spec.
+The write uses the **same shape as `POST /protection`** — sections, each an array of items that name their own subject:
+
+```json
+{ "actions": [ {"alertId": "SPM-88213", "action": "WARN", "message": "…"} ],
+  "read":    [ {"alertId": "SPM-88197", "read": true} ] }
+```
+
+Every item names its own `alertId` unconditionally, so there is no field that is required for some actions and meaningless for others — the defect finding **F-5** flagged in `CheckinActionRequest` (12 fields, 1 required, 5 actions) is not repeated. `read: true` is a state named for what it does, matching Protection's `blocked` / `listed` / `enabled`; `action` stays a verb because sending a warning to a person is an event, not a state to converge on (`WARN` and `NOTIFY_MEMBER` both leave the alert `Warned`).
+
+Read state has no FSC endpoint and gets no BEFE endpoint either — **a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.** The cost, stated rather than hidden: authorisation is evaluated per section, not per endpoint. `actions` requires a responder or admin; `read` requires only circle membership, because it notifies nobody and changes no alert.
 
 `availableActions[]` on the read is the other half of that: the server states which actions are valid for the alert's current state, so the client never has to work out whether `END_CALL` applies, and an invalid combination is unrepresentable rather than rejected.
 

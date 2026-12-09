@@ -49,32 +49,29 @@
 <p>Layer-1 keeps its flat envelope; this spec does not touch it.</p>
 <hr>
 <h2>2. Operations</h2>
+<p>One read, one write — 1:1 with the two FSC endpoints.</p>
 <table>
 <thead>
 <tr>
-<th></th>
+<th>§</th>
 <th>Operation</th>
 <th>Downstream</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>2.1</strong></td>
+<td><strong>3</strong></td>
 <td><code>GET /fraud-alerts</code></td>
 <td><code>GET /fsc/api/v1/fraud/alert/fetch</code> + UCM</td>
 </tr>
 <tr>
-<td><strong>2.2</strong></td>
-<td><code>POST /fraud-alerts/{alertId}/actions</code></td>
+<td><strong>4</strong></td>
+<td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fsc/api/v1/fraud/alert/action</code></td>
-</tr>
-<tr>
-<td><strong>2.3</strong></td>
-<td><code>POST /fraud-alerts/read</code></td>
-<td><em>none — BEFE state</em></td>
 </tr>
 </tbody>
 </table>
+<p>The write carries two sections — <code>actions</code> (responder actions) and <code>read</code> (per-viewer badge state) — each an array of items that name their own alert. Read state has no FSC endpoint, and it does not get a BEFE endpoint of its own either: <strong>a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.</strong></p>
 <hr>
 <h2>3. <code>GET /fraud-alerts</code> — the live read</h2>
 <table>
@@ -168,10 +165,15 @@
 <p>The server states which actions will succeed for this alert, right now, given its state, the caller's role, and what the downstream can actually do. The UI renders exactly these buttons.</p>
 <p>That moves the &quot;is this action valid?&quot; question out of the request body and onto the server, where the state actually lives. The alternative is the pattern finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> — a body of twelve fields where only one is required and each action ignores most of them, so an invalid combination passes schema validation and fails at runtime. Here an invalid combination is not expressible in a valid UI, and if sent anyway it returns <code>409</code> rather than succeeding quietly.</p>
 <hr>
-<h2>4. <code>POST /fraud-alerts/{alertId}/actions</code> — responder action</h2>
-<pre><code class="language-json">{ &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot; }
+<h2>4. <code>POST /fraud-alerts</code> — the single write</h2>
+<pre><code class="language-json">{
+  &quot;actions&quot;: [ { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot; } ],
+  &quot;read&quot;:    [ { &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true } ]
+}
 </code></pre>
-<p>Two fields, one required. <code>alertId</code> is in the <strong>path</strong>, not the body: every fraud action targets an alert that already exists, because alerts are raised by the network and never created by the app. So unlike a check-in write, there is no id that is required for four actions out of five.</p>
+<p>Same shape as <code>POST /protection</code>: sections, each an array of items that name their own subject, so the two BEFE writes read alike. Send either section or both; <code>{}</code> is rejected by the schema itself (<code>minProperties: 1</code>), so a write that does nothing cannot be expressed.</p>
+<p><strong>Every item names its own <code>alertId</code></strong>, unconditionally — there is no field that is required for some actions and meaningless for others. That is the defect finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> (twelve fields, one required, five actions, each ignoring most of them), and it is not repeated here.</p>
+<p><code>read: true</code> / <code>false</code> is a state, named for what it does — the same rule as Protection's <code>blocked</code> / <code>listed</code> / <code>enabled</code>, so there is no <code>MARK_READ</code> verb that could disagree with the payload. <code>action</code> stays a verb, deliberately: sending a warning to a person is an <strong>event</strong>, not a state you can converge on. <code>WARN</code> and <code>NOTIFY_MEMBER</code> both leave the alert <code>Warned</code>, so a desired-state spelling could not tell them apart.</p>
 <table>
 <thead>
 <tr>
@@ -209,23 +211,60 @@
 </tbody>
 </table>
 <p>The last two are in the contract because FSC accepts them and the product asked for them, and they are withheld from <code>availableActions</code> until something downstream acts on them. A client that sends one anyway gets an explicit <code>501</code>, not a success — the failure worth avoiding is a button that appears to work and does nothing.</p>
-<p><strong>Responders only.</strong> FSC performs no actor authorisation — it accepts whatever <code>responderMsisdn</code> it is sent — so BEFE resolves the caller against the circle and returns <code>403 SH-40302</code> if they are not a responder or admin. Without that, any member could warn, silence or block on another member's behalf.</p>
+<p><strong>Authorisation is per section, not per endpoint.</strong> This is the one real cost of folding two concerns into one write, so it is stated plainly:</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Requires</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>actions</code></td>
+<td>responder or admin in the circle</td>
+<td>It notifies people and acts on a member's call</td>
+</tr>
+<tr>
+<td><code>read</code></td>
+<td>circle membership only</td>
+<td>It notifies nobody and changes no alert</td>
+</tr>
+</tbody>
+</table>
+<p>A body carrying only <code>read</code> therefore never trips the responder check. FSC performs no actor authorisation at all — it accepts whatever <code>responderMsisdn</code> it is sent — so the <code>actions</code> check is entirely ours; without it any member could warn, silence or block on another member's behalf. Failing it returns <code>403 SH-40302</code>.</p>
 <p><strong>Not idempotent by default</strong>, because two <code>WARN</code>s are two decisions a responder made. Send <code>Idempotency-Key</code> to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice.</p>
+<p><strong>Partial application.</strong> Nothing is rolled back — there is no transaction across FSC and the BEFE store — so one bad item does not lose the rest. An unknown or aged-out <code>alertId</code> fails <em>that entry</em> with <code>SH-40403</code>, not the whole request.</p>
 <pre><code class="language-json">{
-  &quot;data&quot;: { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;outcome&quot;: &quot;APPLIED&quot;,
-            &quot;status&quot;: &quot;Warned&quot;,
-            &quot;availableActions&quot;: [&quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;],
-            &quot;memberNotified&quot;: true },
-  &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
-  &quot;message&quot;: &quot;Warning sent to the member&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+  &quot;data&quot;: {
+    &quot;results&quot;: [
+      { &quot;section&quot;: &quot;actions&quot;, &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;,
+        &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;Warning sent to the member&quot;,
+        &quot;errorCode&quot;: null, &quot;alertStatus&quot;: &quot;Warned&quot;,
+        &quot;availableActions&quot;: [&quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;], &quot;memberNotified&quot;: true },
+      { &quot;section&quot;: &quot;actions&quot;, &quot;alertId&quot;: &quot;SPM-88100&quot;, &quot;action&quot;: &quot;MARK_SAFE&quot;,
+        &quot;status&quot;: &quot;FAILED&quot;, &quot;message&quot;: &quot;Alert not found or aged out&quot;,
+        &quot;errorCode&quot;: &quot;SH-40403&quot;, &quot;alertStatus&quot;: null,
+        &quot;availableActions&quot;: [], &quot;memberNotified&quot;: false },
+      { &quot;section&quot;: &quot;read&quot;, &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;action&quot;: null,
+        &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;Marked read&quot;, &quot;errorCode&quot;: null,
+        &quot;alertStatus&quot;: &quot;Warned&quot;, &quot;availableActions&quot;: [&quot;MARK_SAFE&quot;],
+        &quot;memberNotified&quot;: false }
+    ],
+    &quot;unreadRemaining&quot;: 0
+  },
+  &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;PARTIAL&quot;,
+  &quot;message&quot;: &quot;2 of 3 items applied - read results[]&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
 }
 </code></pre>
+<p>Each result repeats <code>availableActions</code>, so the screen re-renders without a second read. <code>unreadRemaining</code> lets a badge be set from the write alone.</p>
 <hr>
-<h2>5. <code>POST /fraud-alerts/read</code> — badge state</h2>
-<pre><code class="language-json">{ &quot;alertIds&quot;: [&quot;SPM-88213&quot;, &quot;SPM-88197&quot;] }
+<h2>5. The <code>read</code> section — badge state</h2>
+<pre><code class="language-json">{ &quot;read&quot;: [ { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;read&quot;: true }, { &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true } ] }
 </code></pre>
-<p>Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once. Unknown or aged-out ids come back in <code>unknown</code> with <code>status: PARTIAL</code> instead of failing the call — an id that expired is not worth losing the other nine over.</p>
-<p>Entirely BEFE state; FSC has no concept of read or unread. It notifies nobody and changes no alert, so it is the one write here that needs no responder check.</p>
+<p>Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once and one call per alert would be a burst of writes every time somebody opens a tab.</p>
+<p>Entirely BEFE state — FSC has no concept of read or unread, which is exactly why it is a section rather than an endpoint. Marking an already-read alert read again comes back <code>SKIPPED</code>, so this section is idempotent on its own even though the write as a whole is not.</p>
 <hr>
 <h2>6. Consent and masking</h2>
 <p>A fraud alert tells the circle that a <strong>named relative is on a call with a specific number</strong>. That is call metadata about an adult, shown to their family, so it is gated on the member's own consent:</p>
@@ -334,13 +373,13 @@
 <td><code>membershipId</code>, display names, <code>narrative</code>, <code>availableActions</code>, <code>actionsTaken</code>, <code>unread</code>, <code>pollAfterSeconds</code>, masking, consent gate</td>
 </tr>
 <tr>
-<td><code>POST …/actions</code></td>
-<td><code>POST /fraud/alert/action</code></td>
-<td>responder authorisation, action log, <code>outcome</code>, idempotency</td>
+<td><code>POST /fraud-alerts</code> → <code>actions[]</code></td>
+<td><code>POST /fraud/alert/action</code>, once per entry</td>
+<td>responder authorisation, action log, per-item <code>status</code>, idempotency</td>
 </tr>
 <tr>
-<td><code>POST /fraud-alerts/read</code></td>
-<td>—</td>
+<td><code>POST /fraud-alerts</code> → <code>read[]</code></td>
+<td><em>no downstream call</em></td>
 <td>all of it</td>
 </tr>
 <tr>
@@ -494,7 +533,12 @@
 <tr>
 <td>1.0</td>
 <td>8 Dec 2026</td>
-<td>First cut, against FSC v2.2. Three operations, wrapped envelope, consent gate, responder authorisation, <code>availableActions</code>. No change to Layer-1 or Layer-2.</td>
+<td>First cut against FSC v2.2. Wrapped envelope, consent gate, responder authorisation, <code>availableActions</code>. No change to Layer-1 or Layer-2.</td>
+</tr>
+<tr>
+<td>1.1</td>
+<td>9 Dec 2026</td>
+<td><strong>Three operations → two</strong>, 1:1 with the two FSC endpoints. <code>POST /fraud-alerts/{alertId}/actions</code> and <code>POST /fraud-alerts/read</code> are replaced by a single <code>POST /fraud-alerts</code> with <code>actions[]</code> and <code>read[]</code> sections, the same shape as <code>POST /protection</code>. Read state keeps its behaviour but stops being an endpoint with no downstream. Authorisation is now per section, documented in §4. Results are per item with partial application.</td>
 </tr>
 </tbody>
 </table>

@@ -58,6 +58,7 @@ flowchart LR
   style PUSH stroke-dasharray: 5 5
 
 </div>
+<p><strong>Two operations, 1:1 with FSC.</strong> <code>GET /fraud-alerts</code> fronts <code>/fraud/alert/fetch</code>; <code>POST /fraud-alerts</code> fronts <code>/fraud/alert/action</code> and also carries per-viewer read state as a second section. Read state has no downstream, and it deliberately does not get an endpoint of its own: a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later. The cost is that authorisation is evaluated <strong>per section</strong> — <code>actions</code> needs a responder, <code>read</code> needs only circle membership — rather than per endpoint.</p>
 <p>The dashed push path is <strong>open item F-7</strong> — undocumented in FSC v2.2. Until it exists the app learns about an alert by polling, which is not good enough for a safety feature: a fraud call lasts two minutes and a 60-second poll finds out halfway through.</p>
 <p>Layer-1 (blue) and the Fraud BEFE (red) touch at exactly one point: the <code>alertId</code> the Home screen already carries.</p>
 <hr>
@@ -130,13 +131,13 @@ sequenceDiagram
     B-->>A: callTimerSeconds advancing, otpCount=3
   end
 
-  A->>B: POST /fraud-alerts/SPM-88213/actions {action: WARN, message}
+  A->>B: POST /fraud-alerts  actions:[{alertId SPM-88213, action WARN, message}]
   B->>S: caller is a responder?
   S-->>B: yes (ADMIN)
   B->>N: POST /fraud/alert/action {alertId, responderMsisdn, WARN, message}
   N-->>B: responseCode 0
   B->>S: append to action log
-  B-->>A: 200 · status=Warned · availableActions=[NOTIFY_MEMBER, MARK_SAFE]
+  B-->>A: 200 · results[0].alertStatus=Warned · availableActions=[NOTIFY_MEMBER, MARK_SAFE]
 
   N->>N: call ends
   A->>B: GET /fraud-alerts
@@ -244,7 +245,9 @@ drop END_CALL        unless callActive                     (nothing to end)
 drop END_CALL        always                                (F-1: no downstream)
 drop BLOCK_NUMBER    always                                (F-2: no downstream)
 drop WARN, NOTIFY_MEMBER  if status in (Safe,)             (already judged benign)
-drop everything      if caller is not a responder/admin    (403 at the write anyway)
+drop everything      if caller is not a responder/admin    (the actions section
+                                                           is refused anyway; the
+                                                           read section is not)
 drop MARK_SAFE       if status == Safe                     (no-op)
 </code></pre>
 <p>The two <code>always</code> lines are the honest part: both actions are in the contract because FSC accepts them and the product asked for them, and both are withheld from <code>availableActions</code> until something downstream acts on them. A client that sends one anyway gets <code>501 SH-50101</code> rather than silent success — the failure mode that would otherwise be &quot;the button worked and nothing happened&quot;.</p>
@@ -350,7 +353,7 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 </tr>
 <tr>
 <td>store unavailable</td>
-<td>serve FSC data with <code>unread = null</code>, <code>actionsTaken = []</code>; reads degrade, <strong>writes are refused</strong> — an unlogged responder action is worse than a failed one</td>
+<td>serve FSC data with <code>unread = null</code>, <code>actionsTaken = []</code>; reads degrade, <strong>the <code>actions</code> section is refused</strong> — an unlogged responder action is worse than a failed one. The <code>read</code> section is store-only, so it fails too, reported per item rather than failing the whole write</td>
 </tr>
 <tr>
 <td>FSC action returns 5xx</td>
@@ -364,8 +367,8 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 <ol>
 <li><code>GET /fraud-alerts</code> against FSC + UCM, masking, narrative, <code>pollAfterSeconds</code> — read-only, shippable alone</li>
 <li><code>fraud_consent</code> + the <code>412</code> gate — <strong>before</strong> any pilot, not after</li>
-<li><code>POST /fraud-alerts/read</code> + badge state</li>
-<li><code>POST .../actions</code> for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>, with the responder check and the action log</li>
+<li>the <code>read</code> section of <code>POST /fraud-alerts</code> + badge state</li>
+<li>the <code>actions</code> section for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>, with the per-section responder check and the action log</li>
 <li>Push integration — needs F-7 resolved</li>
 <li><code>END_CALL</code> / <code>BLOCK_NUMBER</code> — needs F-1 / F-2, plus a legal basis for acting on a third party's call</li>
 </ol>

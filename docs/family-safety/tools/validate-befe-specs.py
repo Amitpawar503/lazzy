@@ -108,6 +108,72 @@ for name in SPECS:
                 fail += 1
     print("   %d response examples checked" % n)
 
+# --- fraud write body: accept what the docs promise, reject what they forbid ---
+print("\nfraud write-body behaviour")
+fraud = loaded["befe-fraud-swagger.json"]
+fbase = {"definitions": relax(fraud["definitions"])}
+
+
+def accepts(body):
+    sch = dict(fbase, **{"$ref": "#/definitions/FraudWriteRequest"})
+    return not list(Draft4Validator(sch).iter_errors(body))
+
+
+CASES = [
+    # (should be accepted, body, what the contract says)
+    (True,  {"actions": [{"alertId": "A1", "action": "WARN", "message": "hi"}]},
+     "a warn with text"),
+    (True,  {"actions": [{"alertId": "A1", "action": "MARK_SAFE"}]},
+     "message is optional"),
+    (True,  {"read": [{"alertId": "A1", "read": True}]},
+     "read section alone - never trips the responder check"),
+    (True,  {"read": [{"alertId": "A1", "read": False}]},
+     "read:false marks unread"),
+    (True,  {"actions": [{"alertId": "A1", "action": "WARN"}],
+             "read": [{"alertId": "A2", "read": True}]},
+     "both sections in one call"),
+    (True,  {"actions": [{"alertId": "A1", "action": "WARN"},
+                         {"alertId": "A2", "action": "MARK_SAFE"}]},
+     "different actions on different alerts in one call"),
+    (True,  {"actions": [{"alertId": "A1", "action": "END_CALL"}]},
+     "END_CALL is valid in the contract - it fails at runtime with 501, not in schema"),
+    (False, {"actions": [{"action": "WARN"}]},
+     "every item must name its alert"),
+    (False, {"read": [{"alertId": "A1"}]},
+     "a read item must say which way"),
+    (False, {"actions": [{"alertId": "A1", "action": "SHOUT"}]},
+     "unknown action"),
+    (False, {"actions": [{"alertId": "A1", "action": "WARN", "note": "x"}]},
+     "unknown field is rejected, not ignored"),
+    (False, {},
+     "an empty body is a write that does nothing"),
+    (False, {"actions": []},
+     "an empty section is a request that does nothing"),
+    (False, {"read": []},
+     "an empty section is a request that does nothing"),
+    (False, {"actions": [{"alertId": "A1", "action": "WARN", "message": "x" * 281}]},
+     "warning text is bounded"),
+]
+
+bad = 0
+for expected, body, why in CASES:
+    got = accepts(body)
+    if got != expected:
+        print("   FAIL %s: expected %s, got %s -- %s"
+              % (why, "accept" if expected else "reject",
+                 "accept" if got else "reject", json.dumps(body)[:90]))
+        bad += 1
+print("   %d behaviour cases checked" % len(CASES))
+fail += bad
+
+# the BEFE write surface must not be wider than the downstream it fronts
+fops = sum(len(v) for v in fraud["paths"].values())
+print("   fraud operations: %d (FSC fronts 2: /fraud/alert/fetch, /fraud/alert/action)"
+      % fops)
+if fops != 2:
+    print("   FAIL fraud BEFE has %d operations against 2 downstream" % fops)
+    fail += 1
+
 # --- cross-spec invariants ---------------------------------------------------
 print("\ncross-spec invariants")
 

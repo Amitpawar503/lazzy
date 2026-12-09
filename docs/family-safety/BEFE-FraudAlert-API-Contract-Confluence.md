@@ -27,11 +27,14 @@ Layer-1 keeps its flat envelope; this spec does not touch it.
 
 ## 2. Operations
 
-| | Operation | Downstream |
+One read, one write — 1:1 with the two FSC endpoints.
+
+| § | Operation | Downstream |
 |---|---|---|
-| **2.1** | `GET /fraud-alerts` | `GET /fsc/api/v1/fraud/alert/fetch` + UCM |
-| **2.2** | `POST /fraud-alerts/{alertId}/actions` | `POST /fsc/api/v1/fraud/alert/action` |
-| **2.3** | `POST /fraud-alerts/read` | *none — BEFE state* |
+| **3** | `GET /fraud-alerts` | `GET /fsc/api/v1/fraud/alert/fetch` + UCM |
+| **4** | `POST /fraud-alerts` | `POST /fsc/api/v1/fraud/alert/action` |
+
+The write carries two sections — `actions` (responder actions) and `read` (per-viewer badge state) — each an array of items that name their own alert. Read state has no FSC endpoint, and it does not get a BEFE endpoint of its own either: **a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.**
 
 ---
 
@@ -87,13 +90,20 @@ That moves the "is this action valid?" question out of the request body and onto
 
 ---
 
-## 4. `POST /fraud-alerts/{alertId}/actions` — responder action
+## 4. `POST /fraud-alerts` — the single write
 
 ```json
-{ "action": "WARN", "message": "Don't share any OTP" }
+{
+  "actions": [ { "alertId": "SPM-88213", "action": "WARN", "message": "Don't share any OTP" } ],
+  "read":    [ { "alertId": "SPM-88197", "read": true } ]
+}
 ```
 
-Two fields, one required. `alertId` is in the **path**, not the body: every fraud action targets an alert that already exists, because alerts are raised by the network and never created by the app. So unlike a check-in write, there is no id that is required for four actions out of five.
+Same shape as `POST /protection`: sections, each an array of items that name their own subject, so the two BEFE writes read alike. Send either section or both; `{}` is rejected by the schema itself (`minProperties: 1`), so a write that does nothing cannot be expressed.
+
+**Every item names its own `alertId`**, unconditionally — there is no field that is required for some actions and meaningless for others. That is the defect finding **F-5** flagged in `CheckinActionRequest` (twelve fields, one required, five actions, each ignoring most of them), and it is not repeated here.
+
+`read: true` / `false` is a state, named for what it does — the same rule as Protection's `blocked` / `listed` / `enabled`, so there is no `MARK_READ` verb that could disagree with the payload. `action` stays a verb, deliberately: sending a warning to a person is an **event**, not a state you can converge on. `WARN` and `NOTIFY_MEMBER` both leave the alert `Warned`, so a desired-state spelling could not tell them apart.
 
 | Action | Effect | Downstream today |
 |---|---|---|
@@ -105,32 +115,56 @@ Two fields, one required. `alertId` is in the **path**, not the body: every frau
 
 The last two are in the contract because FSC accepts them and the product asked for them, and they are withheld from `availableActions` until something downstream acts on them. A client that sends one anyway gets an explicit `501`, not a success — the failure worth avoiding is a button that appears to work and does nothing.
 
-**Responders only.** FSC performs no actor authorisation — it accepts whatever `responderMsisdn` it is sent — so BEFE resolves the caller against the circle and returns `403 SH-40302` if they are not a responder or admin. Without that, any member could warn, silence or block on another member's behalf.
+**Authorisation is per section, not per endpoint.** This is the one real cost of folding two concerns into one write, so it is stated plainly:
+
+| Section | Requires | Why |
+|---|---|---|
+| `actions` | responder or admin in the circle | It notifies people and acts on a member's call |
+| `read` | circle membership only | It notifies nobody and changes no alert |
+
+A body carrying only `read` therefore never trips the responder check. FSC performs no actor authorisation at all — it accepts whatever `responderMsisdn` it is sent — so the `actions` check is entirely ours; without it any member could warn, silence or block on another member's behalf. Failing it returns `403 SH-40302`.
 
 **Not idempotent by default**, because two `WARN`s are two decisions a responder made. Send `Idempotency-Key` to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice.
 
+**Partial application.** Nothing is rolled back — there is no transaction across FSC and the BEFE store — so one bad item does not lose the rest. An unknown or aged-out `alertId` fails *that entry* with `SH-40403`, not the whole request.
+
 ```json
 {
-  "data": { "alertId": "SPM-88213", "action": "WARN", "outcome": "APPLIED",
-            "status": "Warned",
-            "availableActions": ["NOTIFY_MEMBER", "MARK_SAFE"],
-            "memberNotified": true },
-  "traceId": "dajkkl_12374", "status": "SUCCESS",
-  "message": "Warning sent to the member", "errors": null, "statusCode": 200
+  "data": {
+    "results": [
+      { "section": "actions", "alertId": "SPM-88213", "action": "WARN",
+        "status": "APPLIED", "message": "Warning sent to the member",
+        "errorCode": null, "alertStatus": "Warned",
+        "availableActions": ["NOTIFY_MEMBER", "MARK_SAFE"], "memberNotified": true },
+      { "section": "actions", "alertId": "SPM-88100", "action": "MARK_SAFE",
+        "status": "FAILED", "message": "Alert not found or aged out",
+        "errorCode": "SH-40403", "alertStatus": null,
+        "availableActions": [], "memberNotified": false },
+      { "section": "read", "alertId": "SPM-88197", "action": null,
+        "status": "APPLIED", "message": "Marked read", "errorCode": null,
+        "alertStatus": "Warned", "availableActions": ["MARK_SAFE"],
+        "memberNotified": false }
+    ],
+    "unreadRemaining": 0
+  },
+  "traceId": "dajkkl_12374", "status": "PARTIAL",
+  "message": "2 of 3 items applied - read results[]", "errors": null, "statusCode": 200
 }
 ```
 
+Each result repeats `availableActions`, so the screen re-renders without a second read. `unreadRemaining` lets a badge be set from the write alone.
+
 ---
 
-## 5. `POST /fraud-alerts/read` — badge state
+## 5. The `read` section — badge state
 
 ```json
-{ "alertIds": ["SPM-88213", "SPM-88197"] }
+{ "read": [ { "alertId": "SPM-88213", "read": true }, { "alertId": "SPM-88197", "read": true } ] }
 ```
 
-Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once. Unknown or aged-out ids come back in `unknown` with `status: PARTIAL` instead of failing the call — an id that expired is not worth losing the other nine over.
+Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once and one call per alert would be a burst of writes every time somebody opens a tab.
 
-Entirely BEFE state; FSC has no concept of read or unread. It notifies nobody and changes no alert, so it is the one write here that needs no responder check.
+Entirely BEFE state — FSC has no concept of read or unread, which is exactly why it is a section rather than an endpoint. Marking an already-read alert read again comes back `SKIPPED`, so this section is idempotent on its own even though the write as a whole is not.
 
 ---
 
@@ -175,8 +209,8 @@ A fraud alert tells the circle that a **named relative is on a call with a speci
 | BEFE | FSC v2.2 | BEFE adds |
 |---|---|---|
 | `GET /fraud-alerts` | `GET /fraud/alert/fetch` → `spamAlertInfo[]` | `membershipId`, display names, `narrative`, `availableActions`, `actionsTaken`, `unread`, `pollAfterSeconds`, masking, consent gate |
-| `POST …/actions` | `POST /fraud/alert/action` | responder authorisation, action log, `outcome`, idempotency |
-| `POST /fraud-alerts/read` | — | all of it |
+| `POST /fraud-alerts` → `actions[]` | `POST /fraud/alert/action`, once per entry | responder authorisation, action log, per-item `status`, idempotency |
+| `POST /fraud-alerts` → `read[]` | *no downstream call* | all of it |
 | *(history)* | `GET /history/fetch?eventType=FRAUD` | served by **Layer-1**, not here |
 | *(push)* | `POST /alarm/incoming`? | **undocumented — open item F-7** |
 
@@ -216,4 +250,5 @@ A fraud alert tells the circle that a **named relative is on a call with a speci
 
 | Version | Date | Change |
 |---|---|---|
-| 1.0 | 8 Dec 2026 | First cut, against FSC v2.2. Three operations, wrapped envelope, consent gate, responder authorisation, `availableActions`. No change to Layer-1 or Layer-2. |
+| 1.0 | 8 Dec 2026 | First cut against FSC v2.2. Wrapped envelope, consent gate, responder authorisation, `availableActions`. No change to Layer-1 or Layer-2. |
+| 1.1 | 9 Dec 2026 | **Three operations → two**, 1:1 with the two FSC endpoints. `POST /fraud-alerts/{alertId}/actions` and `POST /fraud-alerts/read` are replaced by a single `POST /fraud-alerts` with `actions[]` and `read[]` sections, the same shape as `POST /protection`. Read state keeps its behaviour but stops being an endpoint with no downstream. Authorisation is now per section, documented in §4. Results are per item with partial application. |

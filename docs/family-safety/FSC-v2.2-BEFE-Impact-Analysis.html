@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><h1>FSC Swagger v2.2 → BEFE Impact Analysis</h1>
 <p><strong>Date</strong> 8 December 2026 · <strong>Downstream</strong> <code>fsc-swagger-v2.2.json</code> (was v2.1) · <strong>Specs touched</strong> <code>befe-layer1-swagger.json</code> v1.3 → <strong>v1.4</strong>, <code>befe-layer2-swagger.json</code> v1.4 → <strong>v1.5</strong>, <strong>new</strong> <code>befe-fraud-swagger.json</code> v1.0</p>
 <p>FSC v2.2 says it added fraud APIs, added per-member services, &quot;corrected few variable names&quot;, and regrouped device-status signals. Three of those four are small. One of them — the variable names — breaks every downstream parser BEFE has.</p>
@@ -330,13 +330,13 @@ NOT_SUBSCRIBED                          → pack state; not derivable from FSC v
 <pre><code>Layer-1 GET /home
   └── member.activeAlert { alertType: &quot;FRAUD_SPAM&quot;, alertId: &quot;SPM-88213&quot; }
         └──&gt; Fraud BEFE  GET /fraud-alerts?alertId=SPM-88213     (detail)
-             Fraud BEFE  POST /fraud-alerts/{alertId}/actions    (warn / notify / mark safe)
+             Fraud BEFE  POST /fraud-alerts                       (warn / notify / mark safe)
 
 Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 </code></pre>
 <p><code>AlertSummary.alertType</code> already had <code>FRAUD_SPAM</code>; <code>activeAlertsCount</code> already counted it; FSC history already returns <code>eventType: FRAUD</code>. <strong>Zero new fields in Layer-1, zero in Layer-2.</strong> The boundary is easy to state: live state in the Fraud BEFE, settled history in Layer-1.</p>
 <p>The validator enforces both halves — it fails if the handoff field disappears, and it fails if <code>callTimerSeconds</code>, <code>callActive</code> or <code>otpCount</code> ever leak into Layer-1.</p>
-<h3>The three operations</h3>
+<h3>Two operations, 1:1 with the downstream</h3>
 <table>
 <thead>
 <tr>
@@ -352,18 +352,18 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 <td>Live list, or one by <code>alertId</code>. <code>no-store</code>, <code>pollAfterSeconds</code> ∈ {5, 60, 0}</td>
 </tr>
 <tr>
-<td><code>POST /fraud-alerts/{alertId}/actions</code></td>
+<td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fraud/alert/action</code></td>
-<td>Responder-only. <code>alertId</code> in the path, so no conditionally-required id</td>
-</tr>
-<tr>
-<td><code>POST /fraud-alerts/read</code></td>
-<td><em>(none — BEFE state)</em></td>
-<td>Per-viewer badge state; batch, because the hub clears a screenful at once</td>
+<td>Two sections: <code>actions[]</code> (responder-only) and <code>read[]</code> (per-viewer badge state, no downstream)</td>
 </tr>
 </tbody>
 </table>
-<p><code>alertId</code> sits in the path rather than the body on purpose. Every fraud action targets an alert that already exists — alerts are raised by the network, never created by the app — so unlike <code>CheckinActionRequest</code> (12 fields, 1 required, 5 actions) this body has <strong>no conditionally-required id and one optional field</strong>. That avoids repeating finding <strong>F-5</strong> in a new spec.</p>
+<p>The write uses the <strong>same shape as <code>POST /protection</code></strong> — sections, each an array of items that name their own subject:</p>
+<pre><code class="language-json">{ &quot;actions&quot;: [ {&quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;…&quot;} ],
+  &quot;read&quot;:    [ {&quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true} ] }
+</code></pre>
+<p>Every item names its own <code>alertId</code> unconditionally, so there is no field that is required for some actions and meaningless for others — the defect finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> (12 fields, 1 required, 5 actions) is not repeated. <code>read: true</code> is a state named for what it does, matching Protection's <code>blocked</code> / <code>listed</code> / <code>enabled</code>; <code>action</code> stays a verb because sending a warning to a person is an event, not a state to converge on (<code>WARN</code> and <code>NOTIFY_MEMBER</code> both leave the alert <code>Warned</code>).</p>
+<p>Read state has no FSC endpoint and gets no BEFE endpoint either — <strong>a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.</strong> The cost, stated rather than hidden: authorisation is evaluated per section, not per endpoint. <code>actions</code> requires a responder or admin; <code>read</code> requires only circle membership, because it notifies nobody and changes no alert.</p>
 <p><code>availableActions[]</code> on the read is the other half of that: the server states which actions are valid for the alert's current state, so the client never has to work out whether <code>END_CALL</code> applies, and an invalid combination is unrepresentable rather than rejected.</p>
 <hr>
 <h2>6. Open items</h2>
@@ -504,5 +504,10 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 </table>
 <p>Also fixed in passing: <strong>Layer-1 and Layer-2 had the same nullability defect the Protection spec had.</strong> Every error example sends <code>data: null</code> and every success sends <code>errors: null</code>, which violated their declared types — a strictly generated client would have rejected every error response from both specs since v1.0. The derived <code>x-nullable</code> pass now runs over both (5 fields in Layer-1, 14 in Layer-2). All 157 response examples across the four specs validate.</p>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

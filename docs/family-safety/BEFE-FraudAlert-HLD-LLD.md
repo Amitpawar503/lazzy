@@ -46,6 +46,8 @@ flowchart LR
   style PUSH stroke-dasharray: 5 5
 ```
 
+**Two operations, 1:1 with FSC.** `GET /fraud-alerts` fronts `/fraud/alert/fetch`; `POST /fraud-alerts` fronts `/fraud/alert/action` and also carries per-viewer read state as a second section. Read state has no downstream, and it deliberately does not get an endpoint of its own: a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later. The cost is that authorisation is evaluated **per section** — `actions` needs a responder, `read` needs only circle membership — rather than per endpoint.
+
 The dashed push path is **open item F-7** — undocumented in FSC v2.2. Until it exists the app learns about an alert by polling, which is not good enough for a safety feature: a fraud call lasts two minutes and a 60-second poll finds out halfway through.
 
 Layer-1 (blue) and the Fraud BEFE (red) touch at exactly one point: the `alertId` the Home screen already carries.
@@ -100,13 +102,13 @@ sequenceDiagram
     B-->>A: callTimerSeconds advancing, otpCount=3
   end
 
-  A->>B: POST /fraud-alerts/SPM-88213/actions {action: WARN, message}
+  A->>B: POST /fraud-alerts  actions:[{alertId SPM-88213, action WARN, message}]
   B->>S: caller is a responder?
   S-->>B: yes (ADMIN)
   B->>N: POST /fraud/alert/action {alertId, responderMsisdn, WARN, message}
   N-->>B: responseCode 0
   B->>S: append to action log
-  B-->>A: 200 · status=Warned · availableActions=[NOTIFY_MEMBER, MARK_SAFE]
+  B-->>A: 200 · results[0].alertStatus=Warned · availableActions=[NOTIFY_MEMBER, MARK_SAFE]
 
   N->>N: call ends
   A->>B: GET /fraud-alerts
@@ -193,7 +195,9 @@ drop END_CALL        unless callActive                     (nothing to end)
 drop END_CALL        always                                (F-1: no downstream)
 drop BLOCK_NUMBER    always                                (F-2: no downstream)
 drop WARN, NOTIFY_MEMBER  if status in (Safe,)             (already judged benign)
-drop everything      if caller is not a responder/admin    (403 at the write anyway)
+drop everything      if caller is not a responder/admin    (the actions section
+                                                           is refused anyway; the
+                                                           read section is not)
 drop MARK_SAFE       if status == Safe                     (no-op)
 ```
 
@@ -233,7 +237,7 @@ Server-sent rather than client-chosen, because the alternative is every handset 
 |---|---|
 | FSC fetch times out | serve `fraud_alert_cache` with its `fetched_at`; never a blank sheet mid-call |
 | UCM unavailable | serve with `memberDisplayName = null`; a nameless alert beats no alert |
-| store unavailable | serve FSC data with `unread = null`, `actionsTaken = []`; reads degrade, **writes are refused** — an unlogged responder action is worse than a failed one |
+| store unavailable | serve FSC data with `unread = null`, `actionsTaken = []`; reads degrade, **the `actions` section is refused** — an unlogged responder action is worse than a failed one. The `read` section is store-only, so it fails too, reported per item rather than failing the whole write |
 | FSC action returns 5xx | `502`, nothing appended to the log, no optimistic UI state |
 
 ### 6.7 Observability
@@ -244,8 +248,8 @@ Per request: `traceId`, `familyId`, `alertId`, caller role, action, `outcome`, F
 
 1. `GET /fraud-alerts` against FSC + UCM, masking, narrative, `pollAfterSeconds` — read-only, shippable alone
 2. `fraud_consent` + the `412` gate — **before** any pilot, not after
-3. `POST /fraud-alerts/read` + badge state
-4. `POST .../actions` for `WARN` / `NOTIFY_MEMBER` / `MARK_SAFE`, with the responder check and the action log
+3. the `read` section of `POST /fraud-alerts` + badge state
+4. the `actions` section for `WARN` / `NOTIFY_MEMBER` / `MARK_SAFE`, with the per-section responder check and the action log
 5. Push integration — needs F-7 resolved
 6. `END_CALL` / `BLOCK_NUMBER` — needs F-1 / F-2, plus a legal basis for acting on a third party's call
 
