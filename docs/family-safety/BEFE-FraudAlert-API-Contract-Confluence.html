@@ -16,7 +16,7 @@
 </style>
 
 </head><body><h1>BEFE Fraud Alert — API Contract</h1>
-<p><strong>Spec</strong> <code>befe-fraud-swagger.json</code> v1.0 · <strong>Swagger UI</strong> <code>befe-fraud-swagger.html</code> · <strong>Host</strong> <code>guardian.airtel.com</code> · <strong>Base path</strong> <code>/befe/fsc/v1</code> · <strong>Date</strong> 8 December 2026</p>
+<p><strong>Spec</strong> <code>befe-fraud-swagger.json</code> v2.0 · <strong>Swagger UI</strong> <code>befe-fraud-swagger.html</code> · <strong>Host</strong> <code>guardian.airtel.com</code> · <strong>Base path</strong> <code>/befe/fsc/v1</code> · <strong>Date</strong> 9 December 2026</p>
 <p>Live fraud / spam call alerts for the Safety Circle. A <strong>separate BEFE</strong>: Layer-1 and Layer-2 are not modified to enable it. Design rationale in <code>BEFE-FraudAlert-HLD-LLD.md</code>; the FSC v2.2 delta in <code>FSC-v2.2-BEFE-Impact-Analysis.md</code>.</p>
 <hr>
 <h2>1. Scope</h2>
@@ -37,41 +37,77 @@
 <td>Creating an alert — the network raises them</td>
 </tr>
 <tr>
-<td>Per-viewer read/badge state</td>
-<td>Call recording, transcripts, caller identity beyond a masked MSISDN</td>
+<td>The responder log FSC does not keep</td>
+<td>Per-viewer read/badge state — no downstream, no BEFE field; app storage</td>
+</tr>
+<tr>
+<td></td>
+<td>Call recording, transcripts, caller identity beyond what FSC captured</td>
 </tr>
 </tbody>
 </table>
 <p><strong>Envelope</strong> — wrapped, as in Layer-2 and Protection:</p>
-<pre><code class="language-json">{ &quot;data&quot;: {…}, &quot;traceId&quot;: &quot;…&quot;, &quot;status&quot;: &quot;SUCCESS|FAILURE|PARTIAL&quot;,
+<pre><code class="language-json">{ &quot;data&quot;: {…}, &quot;traceId&quot;: &quot;…&quot;, &quot;status&quot;: &quot;SUCCESS|FAILURE&quot;,
   &quot;message&quot;: &quot;…&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200 }
 </code></pre>
-<p>Layer-1 keeps its flat envelope; this spec does not touch it.</p>
+<p>There is no <code>PARTIAL</code>: every write carries one action on one alert, so it either happened or it did not. Layer-1 keeps its flat envelope; this spec does not touch it.</p>
 <hr>
 <h2>2. Operations</h2>
-<p>One read, one write — 1:1 with the two FSC endpoints.</p>
+<p>One read, one write — 1:1 with the two FSC endpoints, <strong>and field-for-field with them</strong>.</p>
 <table>
 <thead>
 <tr>
 <th>§</th>
 <th>Operation</th>
 <th>Downstream</th>
+<th>Payload</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>3</strong></td>
 <td><code>GET /fraud-alerts</code></td>
-<td><code>GET /fsc/api/v1/fraud/alert/fetch</code> + UCM</td>
+<td><code>GET /fsc/api/v1/fraud/alert/fetch</code></td>
+<td><code>SpamAlertInfo</code> + <code>actionsTaken[]</code></td>
 </tr>
 <tr>
 <td><strong>4</strong></td>
 <td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fsc/api/v1/fraud/alert/action</code></td>
+<td><code>RequestSpamAlertActionPojo</code>, as-is</td>
 </tr>
 </tbody>
 </table>
-<p>The write carries two sections — <code>actions</code> (responder actions) and <code>read</code> (per-viewer badge state) — each an array of items that name their own alert. Read state has no FSC endpoint, and it does not get a BEFE endpoint of its own either: <strong>a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.</strong></p>
+<p>The read returns exactly the thirteen fields of FSC's <code>SpamAlertInfo</code>, in the order FSC declares them, with no renames and nothing composed on top — plus <code>actionsTaken[]</code>, because FSC keeps no record of who acted and when (<strong>F-4</strong>). The write body is exactly FSC's <code>RequestSpamAlertActionPojo</code>. <strong>BEFE forwards; it does not translate.</strong></p>
+<p>Both are enforced, not just documented: <code>tools/build-befe-fraud-swagger.py</code> and <code>tools/validate-befe-specs.py</code> both assert the field lists against <code>fsc-swagger-v2.2.json</code> and fail the build if either drifts.</p>
+<h3>What this costs, and who pays it</h3>
+<p>This is narrower than the v1.x contract it replaces. v1.x added <code>membershipId</code>, display names, a <code>narrative</code> line, <code>availableActions</code> and <code>unread</code>, and shaped the write as two sections of arrays. All of that is gone, and three jobs move to the client:</p>
+<table>
+<thead>
+<tr>
+<th>Was</th>
+<th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>availableActions</code> told the UI which buttons to offer</td>
+<td>The app derives them from <code>status</code> and <code>callActive</code>. <code>409 SH-40904</code> / <code>501 SH-50101</code> are the only guard, and they arrive <strong>after</strong> the user has pressed — see <strong>F-11</strong></td>
+</tr>
+<tr>
+<td><code>membershipId</code> + <code>memberDisplayName</code> named the member</td>
+<td>The app matches <code>memberMsisdn</code> against the circle it already holds from Layer-1 <code>/home</code>. This is why <code>memberMsisdn</code> is now returned <strong>unmasked</strong> — see §6</td>
+</tr>
+<tr>
+<td><code>unread</code> drove a cross-device badge</td>
+<td>Per-device, in app storage. Read state never had an FSC endpoint and no longer has a BEFE field</td>
+</tr>
+<tr>
+<td><code>narrative</code> gave one wording to app, push and history</td>
+<td>Each surface composes its own copy</td>
+</tr>
+</tbody>
+</table>
 <hr>
 <h2>3. <code>GET /fraud-alerts</code> — the live read</h2>
 <table>
@@ -144,36 +180,71 @@
 <pre><code class="language-json">{
   &quot;data&quot;: {
     &quot;alerts&quot;: [{
-      &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;familyId&quot;: &quot;FAM1024&quot;, &quot;membershipId&quot;: &quot;M002&quot;,
-      &quot;memberMsisdn&quot;: &quot;98100*****2&quot;, &quot;memberDisplayName&quot;: &quot;Mom&quot;,
-      &quot;callerMsisdn&quot;: &quot;+9144*****77&quot;,
-      &quot;alertType&quot;: &quot;OTP&quot;, &quot;riskLevel&quot;: &quot;HIGH&quot;, &quot;status&quot;: &quot;Active&quot;,
-      &quot;callActive&quot;: true, &quot;callTimerSeconds&quot;: 184, &quot;otpCount&quot;: 3,
-      &quot;narrative&quot;: &quot;Mom is on a call flagged as fraud - 3 OTPs were read out&quot;,
+      &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;familyId&quot;: &quot;FAM1024&quot;,
+      &quot;memberMsisdn&quot;: &quot;9810000002&quot;, &quot;callerMsisdn&quot;: &quot;+914412345677&quot;,
+      &quot;alertType&quot;: &quot;OTP&quot;, &quot;riskLevel&quot;: &quot;HIGH&quot;, &quot;otpCount&quot;: 3,
+      &quot;callTimerSeconds&quot;: 184, &quot;callActive&quot;: true, &quot;status&quot;: &quot;Active&quot;,
       &quot;capturedData&quot;: &quot;keywords=bank,blocked,urgent; bank=HDFC&quot;,
-      &quot;availableActions&quot;: [&quot;WARN&quot;, &quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;],
-      &quot;actionsTaken&quot;: [], &quot;unread&quot;: true,
-      &quot;startedAt&quot;: &quot;2026-12-08T13:39:00Z&quot;, &quot;lastUpdatedOn&quot;: &quot;2026-12-08T13:42:04Z&quot;
+      &quot;additionalData&quot;: null,
+      &quot;lastUpdatedOn&quot;: &quot;2026-12-08T13:42:04Z&quot;,
+      &quot;actionsTaken&quot;: []
     }],
-    &quot;activeCount&quot;: 1, &quot;pollAfterSeconds&quot;: 5
+    &quot;pollAfterSeconds&quot;: 5
   },
   &quot;traceId&quot;: &quot;dajkkl_12373&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
   &quot;message&quot;: &quot;Fraud alerts fetched successfully&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
 }
 </code></pre>
-<h3><code>availableActions</code> — why the read carries it</h3>
-<p>The server states which actions will succeed for this alert, right now, given its state, the caller's role, and what the downstream can actually do. The UI renders exactly these buttons.</p>
-<p>That moves the &quot;is this action valid?&quot; question out of the request body and onto the server, where the state actually lives. The alternative is the pattern finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> — a body of twelve fields where only one is required and each action ignores most of them, so an invalid combination passes schema validation and fails at runtime. Here an invalid combination is not expressible in a valid UI, and if sent anyway it returns <code>409</code> rather than succeeding quietly.</p>
+<p>Thirteen fields from FSC, then <code>actionsTaken[]</code>. <code>pollAfterSeconds</code> sits beside <code>alerts[]</code>, not inside an alert; it is kept because it is <strong>not derivable</strong> from the payload and the alternative is every handset picking its own interval. <code>activeCount</code> was dropped for the opposite reason — the client can count <code>status == &quot;Active&quot;</code> itself.</p>
+<h3><code>actionsTaken[]</code> — the one field FSC does not return</h3>
+<pre><code class="language-json">&quot;actionsTaken&quot;: [
+  { &quot;action&quot;: &quot;WARN&quot;, &quot;byMsisdn&quot;: &quot;9810000001&quot;, &quot;at&quot;: &quot;2026-12-08T11:02:10Z&quot;,
+    &quot;message&quot;: &quot;Don't share any OTP&quot;, &quot;outcome&quot;: &quot;APPLIED&quot; }
+]
+</code></pre>
+<p>The five fields of the action request, read back. <code>SpamAlertInfo</code> carries only the alert's current <code>status</code>, so there is no way to show &quot;you warned Mom at 1:42 pm&quot; from FSC alone, and a responder hub without that line is a hub where two people warn the same member twice. BEFE keeps the log; <strong>F-4</strong> asks FSC to return it so BEFE would not have to.</p>
+<p><code>outcome</code> is <code>APPLIED</code>, <code>RECORDED_ONLY</code> (FSC stored it, nothing acts on it — <code>END_CALL</code>, <code>BLOCK_NUMBER</code>) or <code>FAILED</code>.</p>
+<h3>Deriving the buttons, now that the server does not</h3>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Offer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code> is <code>Active</code> or <code>Warned</code></td>
+<td><code>WARN</code>, <code>NOTIFY_MEMBER</code>, <code>MARK_SAFE</code></td>
+</tr>
+<tr>
+<td><code>status</code> is <code>Ended</code> or <code>Safe</code></td>
+<td><code>MARK_SAFE</code> only when <code>status</code> is <code>Ended</code> — nothing on <code>Safe</code></td>
+</tr>
+<tr>
+<td><code>callActive</code> is <code>false</code></td>
+<td>never <code>END_CALL</code></td>
+</tr>
+<tr>
+<td>always, until F-1 / F-2 close</td>
+<td>treat <code>END_CALL</code> and <code>BLOCK_NUMBER</code> as unavailable</td>
+</tr>
+</tbody>
+</table>
+<p>That table is the client's copy of what <code>availableActions</code> used to carry. It is duplicated per platform, and it can go stale against the server's own rules — the accepted cost, recorded as <strong>F-11</strong>.</p>
 <hr>
-<h2>4. <code>POST /fraud-alerts</code> — the single write</h2>
+<h2>4. <code>POST /fraud-alerts</code> — one action on one alert</h2>
 <pre><code class="language-json">{
-  &quot;actions&quot;: [ { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot; } ],
-  &quot;read&quot;:    [ { &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true } ]
+  &quot;alertId&quot;: &quot;SPM-88213&quot;,
+  &quot;responderMsisdn&quot;: &quot;9810000001&quot;,
+  &quot;action&quot;: &quot;WARN&quot;,
+  &quot;actionTimestamp&quot;: &quot;2026-12-09T04:45:40.626Z&quot;,
+  &quot;message&quot;: &quot;Don't share any OTP&quot;,
+  &quot;additionalData&quot;: null
 }
 </code></pre>
-<p>Same shape as <code>POST /protection</code>: sections, each an array of items that name their own subject, so the two BEFE writes read alike. Send either section or both; <code>{}</code> is rejected by the schema itself (<code>minProperties: 1</code>), so a write that does nothing cannot be expressed.</p>
-<p><strong>Every item names its own <code>alertId</code></strong>, unconditionally — there is no field that is required for some actions and meaningless for others. That is the defect finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> (twelve fields, one required, five actions, each ignoring most of them), and it is not repeated here.</p>
-<p><code>read: true</code> / <code>false</code> is a state, named for what it does — the same rule as Protection's <code>blocked</code> / <code>listed</code> / <code>enabled</code>, so there is no <code>MARK_READ</code> verb that could disagree with the payload. <code>action</code> stays a verb, deliberately: sending a warning to a person is an <strong>event</strong>, not a state you can converge on. <code>WARN</code> and <code>NOTIFY_MEMBER</code> both leave the alert <code>Warned</code>, so a desired-state spelling could not tell them apart.</p>
+<p><strong>This is FSC's <code>RequestSpamAlertActionPojo</code>, field for field</strong> — same names, same types, the same three required fields (<code>alertId</code>, <code>responderMsisdn</code>, <code>action</code>). BEFE forwards it rather than translating it, so a field added downstream is one change here, not two. There is no batch and no sections: the v1.1 cut had arrays of items and a <code>read</code> section, and neither had a downstream to talk to.</p>
+<p><code>additionalProperties: false</code>, so an unknown field is rejected rather than silently dropped — including the v1.1 <code>actions[]</code> / <code>read[]</code> shape, which no longer validates.</p>
 <table>
 <thead>
 <tr>
@@ -201,79 +272,103 @@
 <tr>
 <td><code>END_CALL</code></td>
 <td>Would end the member's live call</td>
-<td>✖ <strong><code>501 SH-50101</code></strong> — open item F-1</td>
+<td>✖ <code>RECORDED_ONLY</code>, or <strong><code>501 SH-50101</code></strong> — open item F-1</td>
 </tr>
 <tr>
 <td><code>BLOCK_NUMBER</code></td>
 <td>Would block the caller</td>
-<td>✖ <strong><code>501 SH-50101</code></strong> — open item F-2</td>
+<td>✖ <code>RECORDED_ONLY</code>, or <strong><code>501 SH-50101</code></strong> — open item F-2</td>
 </tr>
 </tbody>
 </table>
-<p>The last two are in the contract because FSC accepts them and the product asked for them, and they are withheld from <code>availableActions</code> until something downstream acts on them. A client that sends one anyway gets an explicit <code>501</code>, not a success — the failure worth avoiding is a button that appears to work and does nothing.</p>
-<p><strong>Authorisation is per section, not per endpoint.</strong> This is the one real cost of folding two concerns into one write, so it is stated plainly:</p>
+<p>The last two are in the contract because FSC accepts them and the product asked for them. With <code>availableActions</code> gone there is nothing to withhold them from, so the client must know not to offer them — and if it does, the explicit <code>501</code> is what stops a button that appears to work and does nothing.</p>
+<p><code>BLOCK_NUMBER</code> sends no caller number. The <code>alertId</code> carries it, and BEFE blocks server-side — so the unmasked caller MSISDN is never something the handset has to hold or hand back.</p>
+<h3><code>responderMsisdn</code> is client-asserted — and that is a security boundary</h3>
+<p>FSC performs <strong>no actor authorisation of any kind</strong>: it records whatever <code>responderMsisdn</code> it is sent. The field is in the body because that is where FSC takes it, which means the caller is now asserting who they are. BEFE must therefore do two checks before forwarding, and <code>403 SH-40302</code> covers both:</p>
 <table>
 <thead>
 <tr>
-<th>Section</th>
-<th>Requires</th>
-<th>Why</th>
+<th>Check</th>
+<th>Without it</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>actions</code></td>
-<td>responder or admin in the circle</td>
-<td>It notifies people and acts on a member's call</td>
+<td><code>responderMsisdn</code> <strong>is</strong> the authenticated caller's own number</td>
+<td>Any member can act as any other, and <code>actionsTaken[]</code> names the wrong person</td>
 </tr>
 <tr>
-<td><code>read</code></td>
-<td>circle membership only</td>
-<td>It notifies nobody and changes no alert</td>
+<td>the caller is a <strong>responder or admin</strong> in the circle</td>
+<td>Any member can warn, silence or block on another member's behalf</td>
 </tr>
 </tbody>
 </table>
-<p>A body carrying only <code>read</code> therefore never trips the responder check. FSC performs no actor authorisation at all — it accepts whatever <code>responderMsisdn</code> it is sent — so the <code>actions</code> check is entirely ours; without it any member could warn, silence or block on another member's behalf. Failing it returns <code>403 SH-40302</code>.</p>
-<p><strong>Not idempotent by default</strong>, because two <code>WARN</code>s are two decisions a responder made. Send <code>Idempotency-Key</code> to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice.</p>
-<p><strong>Partial application.</strong> Nothing is rolled back — there is no transaction across FSC and the BEFE store — so one bad item does not lose the rest. An unknown or aged-out <code>alertId</code> fails <em>that entry</em> with <code>SH-40403</code>, not the whole request.</p>
+<p>This is the one place where the field-for-field body costs something real. In v1.x the responder was resolved from the token and never appeared in the request, so impersonation was unrepresentable; now it is representable and refused. <strong>The check is not optional, and a deployment that skips it ships an impersonation primitive.</strong></p>
+<p><code>actionTimestamp</code> is optional — server receipt time is used when it is absent — and a timestamp more than 5 minutes from server time is rejected with <code>400 SH-40001</code> rather than trusted into the log.</p>
+<p><strong>Not idempotent by default</strong>, because two <code>WARN</code>s are two decisions a responder made. Send <code>Idempotency-Key</code> to make a retry safe; within 24 hours the stored result is replayed instead of warning the member twice. An action that would not change the alert's state comes back <code>SKIPPED</code> with no downstream call.</p>
 <pre><code class="language-json">{
   &quot;data&quot;: {
-    &quot;results&quot;: [
-      { &quot;section&quot;: &quot;actions&quot;, &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;,
-        &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;Warning sent to the member&quot;,
-        &quot;errorCode&quot;: null, &quot;alertStatus&quot;: &quot;Warned&quot;,
-        &quot;availableActions&quot;: [&quot;NOTIFY_MEMBER&quot;, &quot;MARK_SAFE&quot;], &quot;memberNotified&quot;: true },
-      { &quot;section&quot;: &quot;actions&quot;, &quot;alertId&quot;: &quot;SPM-88100&quot;, &quot;action&quot;: &quot;MARK_SAFE&quot;,
-        &quot;status&quot;: &quot;FAILED&quot;, &quot;message&quot;: &quot;Alert not found or aged out&quot;,
-        &quot;errorCode&quot;: &quot;SH-40403&quot;, &quot;alertStatus&quot;: null,
-        &quot;availableActions&quot;: [], &quot;memberNotified&quot;: false },
-      { &quot;section&quot;: &quot;read&quot;, &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;action&quot;: null,
-        &quot;status&quot;: &quot;APPLIED&quot;, &quot;message&quot;: &quot;Marked read&quot;, &quot;errorCode&quot;: null,
-        &quot;alertStatus&quot;: &quot;Warned&quot;, &quot;availableActions&quot;: [&quot;MARK_SAFE&quot;],
-        &quot;memberNotified&quot;: false }
-    ],
-    &quot;unreadRemaining&quot;: 0
+    &quot;alert&quot;: { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;…&quot;: &quot;…&quot;, &quot;status&quot;: &quot;Warned&quot;,
+               &quot;actionsTaken&quot;: [ { &quot;action&quot;: &quot;WARN&quot;, &quot;byMsisdn&quot;: &quot;9810000001&quot;,
+                                   &quot;at&quot;: &quot;2026-12-08T13:42:40Z&quot;,
+                                   &quot;message&quot;: &quot;Don't share any OTP - hang up&quot;,
+                                   &quot;outcome&quot;: &quot;APPLIED&quot; } ] },
+    &quot;outcome&quot;: &quot;APPLIED&quot;, &quot;memberNotified&quot;: true
   },
-  &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;PARTIAL&quot;,
-  &quot;message&quot;: &quot;2 of 3 items applied - read results[]&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
+  &quot;traceId&quot;: &quot;dajkkl_12374&quot;, &quot;status&quot;: &quot;SUCCESS&quot;,
+  &quot;message&quot;: &quot;Warning sent to the member&quot;, &quot;errors&quot;: null, &quot;statusCode&quot;: 200
 }
 </code></pre>
-<p>Each result repeats <code>availableActions</code>, so the screen re-renders without a second read. <code>unreadRemaining</code> lets a badge be set from the write alone.</p>
+<p>The response carries <strong>the same <code>FraudAlert</code> the read returns</strong>, as it stands after the action, so the screen re-renders without a second request. FSC's action response is a bare <code>{responseCode, responseMessage, transactionId}</code>, so BEFE re-reads the alert to build this — one extra downstream <code>GET</code> per action, cheaper than the round trip it saves the handset.</p>
+<p><code>memberNotified</code> is <code>false</code> for <code>MARK_SAFE</code>, which is a responder-side judgement and deliberately silent.</p>
 <hr>
-<h2>5. The <code>read</code> section — badge state</h2>
-<pre><code class="language-json">{ &quot;read&quot;: [ { &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;read&quot;: true }, { &quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true } ] }
-</code></pre>
-<p>Per-viewer, so one responder reading an alert does not clear the badge for everyone else. A list, because the hub clears a screenful at once and one call per alert would be a burst of writes every time somebody opens a tab.</p>
-<p>Entirely BEFE state — FSC has no concept of read or unread, which is exactly why it is a section rather than an endpoint. Marking an already-read alert read again comes back <code>SKIPPED</code>, so this section is idempotent on its own even though the write as a whole is not.</p>
+<h2>5. Read state — why there is no field for it</h2>
+<p>v1.1 carried <code>unread</code> on the alert and a <code>read[]</code> section on the write. Both are gone, and nothing replaced them.</p>
+<p>FSC has no concept of read or unread, so every part of it was BEFE-invented: a field on a read that mirrors nothing downstream, and a write section that made no downstream call. Pinning the contract to the downstream removed the place it could live.</p>
+<p>The badge is therefore <strong>per-device, in app storage</strong>. What is lost is cross-device sync: reading an alert on the phone does not clear the dot on the tablet. What is gained is that the only write in this BEFE is one that something downstream actually performs.</p>
+<p>If cross-device badges turn out to matter, the honest fix is an FSC field or a BEFE endpoint that is argued for on its own merits — not a section smuggled into a write that otherwise mirrors the downstream exactly.</p>
 <hr>
 <h2>6. Consent and masking</h2>
 <p>A fraud alert tells the circle that a <strong>named relative is on a call with a specific number</strong>. That is call metadata about an adult, shown to their family, so it is gated on the member's own consent:</p>
 <ul>
 <li>No consent → <code>412 SH-41202</code>, <strong>no downstream call is made</strong>, and neither detail nor actions are served.</li>
-<li>The alert still counts toward <code>activeCount</code> and Layer-1's <code>activeAlertsCount</code>. Hiding its existence would be its own kind of dishonest; what is withheld is everything identifying.</li>
+<li>The alert still counts toward Layer-1's <code>activeAlertsCount</code>. Hiding its existence would be its own kind of dishonest; what is withheld is everything identifying.</li>
 <li>Consent is BEFE state — FSC has none — captured when the member joins the circle or first enables the feature. <strong>Where it is captured is a product decision still open</strong>, and it blocks the pilot, not the build.</li>
 </ul>
-<p><code>memberMsisdn</code> and <code>callerMsisdn</code> are masked in every response (<code>98100*****2</code>) and never logged in full. The unmasked caller number never reaches the handset at all: its only legitimate use is <code>BLOCK_NUMBER</code>, which BEFE performs server-side from the <code>alertId</code>.</p>
+<h3>Masking changed in v2.0, and it was forced</h3>
+<p>v1.x masked <code>memberMsisdn</code> and <code>callerMsisdn</code> in every response. With <code>membershipId</code> and <code>memberDisplayName</code> removed, <code>memberMsisdn</code> is the <strong>only</strong> way the app can tell which relative an alert is about — masking it would leave the feature unable to name the person it is warning you about. So both MSISDNs are now passed through as FSC sends them.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>v1.x</th>
+<th>v2.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memberMsisdn</code></td>
+<td>masked</td>
+<td><strong>unmasked</strong> — the app's only key into its own circle</td>
+</tr>
+<tr>
+<td><code>callerMsisdn</code></td>
+<td>masked</td>
+<td>passed through as captured</td>
+</tr>
+<tr>
+<td>in logs</td>
+<td>never in full</td>
+<td><strong>unchanged: never in full</strong></td>
+</tr>
+<tr>
+<td>sent back by the client</td>
+<td>—</td>
+<td>never; <code>BLOCK_NUMBER</code> acts from the <code>alertId</code></td>
+</tr>
+</tbody>
+</table>
+<p>The member's own number is one the app already holds from Layer-1 <code>/home</code>, so masking it bought nothing once the id was gone. Masking is now a <strong>logging and UI policy</strong> rather than a contract feature: full MSISDNs still never reach a log, and the UI can mask on screen if the product wants it. If the product would rather keep the caller number masked on the wire, that is a one-line change to the FSC client — it does not need a field.</p>
 <hr>
 <h2>7. Error codes</h2>
 <table>
@@ -303,7 +398,7 @@
 <tr>
 <td>403</td>
 <td><code>SH-40302</code></td>
-<td>Member but <strong>not a responder</strong> — BEFE-enforced; FSC does not check</td>
+<td><code>responderMsisdn</code> is not the authenticated caller, <strong>or</strong> the caller is not a responder — BEFE-enforced; FSC does not check either</td>
 </tr>
 <tr>
 <td>404</td>
@@ -370,17 +465,12 @@
 <tr>
 <td><code>GET /fraud-alerts</code></td>
 <td><code>GET /fraud/alert/fetch</code> → <code>spamAlertInfo[]</code></td>
-<td><code>membershipId</code>, display names, <code>narrative</code>, <code>availableActions</code>, <code>actionsTaken</code>, <code>unread</code>, <code>pollAfterSeconds</code>, masking, consent gate</td>
+<td><code>actionsTaken[]</code>, <code>pollAfterSeconds</code>, consent gate — nothing else</td>
 </tr>
 <tr>
-<td><code>POST /fraud-alerts</code> → <code>actions[]</code></td>
-<td><code>POST /fraud/alert/action</code>, once per entry</td>
-<td>responder authorisation, action log, per-item <code>status</code>, idempotency</td>
-</tr>
-<tr>
-<td><code>POST /fraud-alerts</code> → <code>read[]</code></td>
-<td><em>no downstream call</em></td>
-<td>all of it</td>
+<td><code>POST /fraud-alerts</code></td>
+<td><code>POST /fraud/alert/action</code>, then a re-read for the response</td>
+<td>responder + impersonation checks, action log, idempotency</td>
 </tr>
 <tr>
 <td><em>(history)</em></td>
@@ -395,6 +485,7 @@
 </tbody>
 </table>
 <h3>Field mapping</h3>
+<p>Thirteen fields, thirteen fields, no renames. The table is short because the contract is the downstream contract.</p>
 <table>
 <thead>
 <tr>
@@ -407,17 +498,22 @@
 <tr>
 <td><code>alertId</code></td>
 <td><code>alertId</code></td>
-<td>the id Layer-1 hands over</td>
+<td>the id Layer-1 hands over in <code>activeAlert.alertId</code></td>
+</tr>
+<tr>
+<td><code>familyId</code></td>
+<td><code>familyId</code></td>
+<td></td>
 </tr>
 <tr>
 <td><code>memberMsisdn</code></td>
-<td><code>memberMsisdn</code> + <code>membershipId</code> + <code>memberDisplayName</code></td>
-<td>masked; id and name resolved via UCM</td>
+<td><code>memberMsisdn</code></td>
+<td><strong>unmasked</strong> — the app's only key into its circle; never logged in full</td>
 </tr>
 <tr>
 <td><code>callerMsisdn</code></td>
 <td><code>callerMsisdn</code></td>
-<td>masked, never logged in full</td>
+<td>passed through; never logged in full</td>
 </tr>
 <tr>
 <td><code>alertType</code>, <code>riskLevel</code>, <code>status</code></td>
@@ -435,19 +531,42 @@
 <td><strong>opaque string</strong>, not parsed — open item F-3</td>
 </tr>
 <tr>
+<td><code>additionalData</code></td>
+<td><code>additionalData</code></td>
+<td>opaque, same as <code>capturedData</code>. Re-added in v2.0</td>
+</tr>
+<tr>
 <td><code>lastUpdatedOn</code></td>
 <td><code>lastUpdatedOn</code></td>
 <td></td>
 </tr>
 <tr>
 <td>—</td>
-<td><code>narrative</code>, <code>availableActions</code>, <code>actionsTaken</code>, <code>unread</code>, <code>startedAt</code></td>
-<td>BEFE-composed</td>
+<td><code>actionsTaken[]</code></td>
+<td>the only addition. FSC keeps no action log — F-4</td>
+</tr>
+</tbody>
+</table>
+<p>Removed in v2.0: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>activeCount</code>.</p>
+<table>
+<thead>
+<tr>
+<th>FSC <code>RequestSpamAlertActionPojo</code></th>
+<th>BEFE <code>FraudActionRequest</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>alertId</code>, <code>responderMsisdn</code>, <code>action</code> (required)</td>
+<td>identical</td>
 </tr>
 <tr>
-<td><code>additionalData</code></td>
-<td><em>dropped</em></td>
-<td>undocumented and unused; add it when it means something</td>
+<td><code>actionTimestamp</code>, <code>message</code>, <code>additionalData</code></td>
+<td>identical</td>
+</tr>
+<tr>
+<td>—</td>
+<td>nothing added; <code>additionalProperties: false</code></td>
 </tr>
 </tbody>
 </table>
@@ -512,6 +631,12 @@
 <td>No</td>
 </tr>
 <tr>
+<td><strong>F-11</strong></td>
+<td>No <code>availableActions</code>: a user can press a button that then fails <code>409</code> / <code>501</code>. Accepted consequence of the field-for-field read</td>
+<td>App + Product</td>
+<td>No — measure the 409 rate in pilot</td>
+</tr>
+<tr>
 <td>—</td>
 <td>Where consent is captured (circle join vs first alert)</td>
 <td>Product</td>
@@ -534,6 +659,11 @@
 <td>1.0</td>
 <td>8 Dec 2026</td>
 <td>First cut against FSC v2.2. Wrapped envelope, consent gate, responder authorisation, <code>availableActions</code>. No change to Layer-1 or Layer-2.</td>
+</tr>
+<tr>
+<td>2.0</td>
+<td>9 Dec 2026</td>
+<td><strong>Field-for-field with the downstream.</strong> The read returns exactly FSC's <code>SpamAlertInfo</code> (13 fields, FSC's own order and names) plus <code>actionsTaken[]</code>; the write body is exactly <code>RequestSpamAlertActionPojo</code>, one action on one alert. Removed from the read: <code>membershipId</code>, <code>memberDisplayName</code>, <code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, <code>activeCount</code>. Re-added: <code>additionalData</code>. The write loses <code>actions[]</code> / <code>read[]</code> and gains <code>responderMsisdn</code>, <code>actionTimestamp</code>, <code>additionalData</code>; <code>responderMsisdn</code> is client-asserted and <strong>must</strong> be checked against the authenticated caller (§4). Read state has no field at all (§5). <code>memberMsisdn</code> is now unmasked, because nothing else identifies the member (§6). No <code>PARTIAL</code>. <strong>Breaking.</strong></td>
 </tr>
 <tr>
 <td>1.1</td>

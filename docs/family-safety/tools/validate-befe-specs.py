@@ -115,44 +115,48 @@ fbase = {"definitions": relax(fraud["definitions"])}
 
 
 def accepts(body):
-    sch = dict(fbase, **{"$ref": "#/definitions/FraudWriteRequest"})
+    sch = dict(fbase, **{"$ref": "#/definitions/FraudActionRequest"})
     return not list(Draft4Validator(sch).iter_errors(body))
 
 
+TS = "2026-12-09T04:45:40.626Z"
 CASES = [
     # (should be accepted, body, what the contract says)
-    (True,  {"actions": [{"alertId": "A1", "action": "WARN", "message": "hi"}]},
-     "a warn with text"),
-    (True,  {"actions": [{"alertId": "A1", "action": "MARK_SAFE"}]},
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001", "action": "WARN",
+             "actionTimestamp": TS, "message": "hi", "additionalData": "x"},
+     "the full downstream body"),
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001", "action": "WARN"},
+     "only the three required fields"),
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001", "action": "MARK_SAFE"},
      "message is optional"),
-    (True,  {"read": [{"alertId": "A1", "read": True}]},
-     "read section alone - never trips the responder check"),
-    (True,  {"read": [{"alertId": "A1", "read": False}]},
-     "read:false marks unread"),
-    (True,  {"actions": [{"alertId": "A1", "action": "WARN"}],
-             "read": [{"alertId": "A2", "read": True}]},
-     "both sections in one call"),
-    (True,  {"actions": [{"alertId": "A1", "action": "WARN"},
-                         {"alertId": "A2", "action": "MARK_SAFE"}]},
-     "different actions on different alerts in one call"),
-    (True,  {"actions": [{"alertId": "A1", "action": "END_CALL"}]},
-     "END_CALL is valid in the contract - it fails at runtime with 501, not in schema"),
-    (False, {"actions": [{"action": "WARN"}]},
-     "every item must name its alert"),
-    (False, {"read": [{"alertId": "A1"}]},
-     "a read item must say which way"),
-    (False, {"actions": [{"alertId": "A1", "action": "SHOUT"}]},
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001", "action": "END_CALL"},
+     "END_CALL is valid in the contract - it fails at runtime with 501/409, not in schema"),
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001", "action": "BLOCK_NUMBER"},
+     "BLOCK_NUMBER likewise - no caller number is sent, the alertId carries it"),
+    (True,  {"alertId": "A1", "responderMsisdn": "9810000001",
+             "action": "NOTIFY_MEMBER"},
+     "NOTIFY_MEMBER needs no text"),
+    (False, {"responderMsisdn": "9810000001", "action": "WARN"},
+     "the body must name its alert"),
+    (False, {"alertId": "A1", "action": "WARN"},
+     "responderMsisdn is required - it is what the log records and what 403 checks"),
+    (False, {"alertId": "A1", "responderMsisdn": "9810000001"},
+     "an action is required - there is no default"),
+    (False, {"alertId": "A1", "responderMsisdn": "9810000001", "action": "SHOUT"},
      "unknown action"),
-    (False, {"actions": [{"alertId": "A1", "action": "WARN", "note": "x"}]},
+    (False, {"alertId": "A1", "responderMsisdn": "9810000001", "action": "WARN",
+             "note": "x"},
      "unknown field is rejected, not ignored"),
     (False, {},
      "an empty body is a write that does nothing"),
-    (False, {"actions": []},
-     "an empty section is a request that does nothing"),
-    (False, {"read": []},
-     "an empty section is a request that does nothing"),
-    (False, {"actions": [{"alertId": "A1", "action": "WARN", "message": "x" * 281}]},
+    (False, {"alertId": "A1", "responderMsisdn": "9810000001", "action": "WARN",
+             "message": "x" * 281},
      "warning text is bounded"),
+    (False, {"alertId": "A1", "responderMsisdn": "9810000001", "action": "WARN",
+             "actions": [{"alertId": "A2", "action": "WARN"}]},
+     "the pre-v2.0 batch shape no longer validates"),
+    (False, {"read": [{"alertId": "A1", "read": True}]},
+     "read state is not part of this contract any more"),
 ]
 
 bad = 0
@@ -172,6 +176,29 @@ print("   fraud operations: %d (FSC fronts 2: /fraud/alert/fetch, /fraud/alert/a
       % fops)
 if fops != 2:
     print("   FAIL fraud BEFE has %d operations against 2 downstream" % fops)
+    fail += 1
+
+# the fraud payloads must stay field-for-field with the downstream they front.
+# The generator asserts this too; it is repeated here so a hand-edit of the JSON
+# is caught as well.
+_fsc = json.load(open(os.path.join(ROOT, "fsc-swagger-v2.2.json"),
+                      encoding="utf-8"))["definitions"]
+_want = list(_fsc["SpamAlertInfo"]["properties"])
+_got = [k for k in fraud["definitions"]["FraudAlert"]["properties"]
+        if k != "actionsTaken"]
+print("   FraudAlert == SpamAlertInfo (%d fields) + actionsTaken: %s"
+      % (len(_want), "ok" if _got == _want else "DRIFTED"))
+if _got != _want:
+    print("      fsc  %s\n      befe %s" % (_want, _got))
+    fail += 1
+_wreq = _fsc["RequestSpamAlertActionPojo"]
+_greq = fraud["definitions"]["FraudActionRequest"]
+same = (list(_greq["properties"]) == list(_wreq["properties"])
+        and _greq["required"] == _wreq["required"]
+        and _greq["properties"]["action"]["enum"] == _wreq["properties"]["action"]["enum"])
+print("   FraudActionRequest == RequestSpamAlertActionPojo (%d fields, %d required): %s"
+      % (len(_wreq["properties"]), len(_wreq["required"]), "ok" if same else "DRIFTED"))
+if not same:
     fail += 1
 
 # --- cross-spec invariants ---------------------------------------------------

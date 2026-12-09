@@ -21,8 +21,8 @@
   "swagger": "2.0",
   "info": {
     "title": "Airtel Family Safety - BEFE (Guardian) Fraud Alert API",
-    "version": "1.1",
-    "description": "App-facing BEFE for the Airtel Family Safety fraud / spam call alerts.\nApp -> Channel BE (Guardian) -> FSC fraud APIs (`/fsc`), with UCM for names and\nthe circle's responder list.\n\nOne read and one write, matching the two FSC endpoints 1:1:\n\n| BEFE | FSC v2.2 |\n|---|---|\n| `GET /fraud-alerts` | `GET /fraud/alert/fetch` |\n| `POST /fraud-alerts` | `POST /fraud/alert/action` |\n\nThe write carries two sections - `actions` (responder actions) and `read`\n(per-viewer badge state) - each an array of items that name their own alert,\nthe same shape as `POST /protection`. Read state has no FSC endpoint and does\nnot get an endpoint of its own here either: it is a section of the one write,\nso the BEFE surface does not grow past what the downstream actually offers.\n\nEvery response is wrapped in `{data, traceId, status, message, errors,\nstatusCode}`.\n\n## Why this is its own BEFE\n\nFSC v2.2 added the fraud APIs; they are served here rather than from Layer-1 or\nLayer-2 because this data behaves differently from everything in those specs.\n`callTimerSeconds` changes every second, so these reads are uncached while\nLayer-1 `/home` is an ETagged aggregate - opposite cache headers cannot share an\nendpoint. The write is responder-only and partly acts on somebody else's phone,\nwhich is authority neither existing spec carries. And Layer-1 is live against\nshipped app builds with a flat envelope, so adding a resource there would mean\ntouching a handset contract to ship a new feature.\n\nThe seam is one field the app already has: Layer-1 returns\n`activeAlert.alertType = FRAUD_SPAM` with an `alertId`, and the app follows that\nid into this spec. Nothing in Layer-1 or Layer-2 changed to enable fraud alerts.\nSettled fraud events stay in Layer-1 `GET /history?eventType=FRAUD` - live state\nhere, history there.\n\n## Consent and visibility\n\nA fraud alert tells the circle that a named relative is on a call with a\nspecific number. That is call metadata about an adult, shown to their family, so\nit is gated on the member's own consent: without it the alert is counted but\nneither detail nor actions are served, and the read returns 412 SH-41202.\nConsent is BEFE state - FSC has no concept of it - and is captured when the\nmember joins the circle or first enables the feature. `callerMsisdn` and\n`memberMsisdn` are always masked and are never written to a log in full.\n\n## What BEFE adds that FSC does not return\n\n`membershipId` (FSC returns only MSISDNs), display names and relations, the\n`narrative` line, `availableActions`, `actionsTaken` (FSC keeps no action log),\n`unread`, `pollAfterSeconds`, and the responder check that FSC does not perform.\n\n## Open items\n\n* **F-1 `END_CALL` has no downstream.** FSC records it; nothing ends the call.\n  Ending a third party's live call also needs a network capability and a consent\n  basis neither spec establishes. Returns 501 SH-50101 and is left out of\n  `availableActions` until both exist.\n* **F-2 `BLOCK_NUMBER` has no downstream.** Same shape: recorded, not applied.\n  Real blocking needs a network or DND blocklist integration.\n* **F-3 `capturedData` has no schema.** A free-text string carrying keywords,\n  bank names and amounts. Passed through opaque; needs a published schema from\n  the FSC team before anything parses it.\n* **F-4 FSC returns no action log.** `SpamAlertInfo` carries only the current\n  `status`, so BEFE keeps its own log to show who warned whom and when. Better\n  as a downstream field.\n* **F-5 `WARN` and `NOTIFY_MEMBER` overlap.** FSC distinguishes them; the\n  product difference (a responder's own words vs a stock notification) needs\n  confirming, or one of them should go.\n* **F-6 `otpCount` provenance.** Detecting that an OTP was read out during a\n  call is on-device work. Which component reports it, and over which API, is not\n  in FSC v2.2.\n* **F-7 No push contract.** The alert is useless if the circle learns about it\n  by polling. `POST /api/v1/alarm/incoming` looks like the intended carrier but\n  no `alarmType` for fraud is documented.\n* **F-8 502 is `SH-50302` here**, matching Layer-1 and Layer-2, while the\n  Protection BEFE uses `SH-50303` for the same condition. One of the two should\n  move; this spec follows the FSC-fronting pair.\n\nWiring, sequence diagrams and the HLD/LLD live beside this spec, not in it:\n`BEFE-FraudAlert-API-Contract-Confluence.md`, `BEFE-FraudAlert-HLD-LLD.md`, and\n`FSC-v2.2-BEFE-Impact-Analysis.md` for the Layer-1 / Layer-2 delta."
+    "version": "2.0",
+    "description": "App-facing BEFE for the Airtel Family Safety fraud / spam call alerts.\nApp -> Channel BE (Guardian) -> FSC fraud APIs (`/fsc`).\n\nOne read and one write, 1:1 with the two FSC endpoints:\n\n| BEFE | FSC v2.2 | Payload |\n|---|---|---|\n| `GET /fraud-alerts` | `GET /fraud/alert/fetch` | `SpamAlertInfo` + `actionsTaken[]` |\n| `POST /fraud-alerts` | `POST /fraud/alert/action` | `RequestSpamAlertActionPojo`, as-is |\n\nEvery response is wrapped in `{data, traceId, status, message, errors,\nstatusCode}`.\n\n## The contract is the downstream contract\n\nThe read returns exactly the thirteen fields of FSC's `SpamAlertInfo`, in the\norder FSC declares them, with no renames and nothing composed on top - plus\n`actionsTaken[]`, because FSC keeps no record of who acted and when (open item\nF-4). The write body is exactly FSC's `RequestSpamAlertActionPojo`. BEFE\nforwards; it does not translate.\n\nThat is deliberate, and it is narrower than the v1.x cut it replaces. v1.x\nadded `membershipId`, display names, a `narrative` line, `availableActions` and\n`unread`, and shaped the write as two sections of arrays. All of it is gone.\nThree jobs move to the client as a result:\n\n* **Which buttons to offer.** No `availableActions`, so the app derives them\n  from `status` and `callActive`. `409 SH-40904` and `501 SH-50101` are the only\n  guard, and they arrive after the user has pressed.\n* **Which member the alert is about.** No `membershipId` and no display name, so\n  the app matches `memberMsisdn` against the circle it already has from Layer-1\n  `/home`. This is why `memberMsisdn` is returned **unmasked**: masking it while\n  removing the id would leave the app unable to name the relative. Masking is\n  now a logging and UI policy, not a contract feature - full MSISDNs still never\n  reach a log.\n* **The unread badge.** No `unread`, so it is per-device in app storage. Read\n  state never had an FSC endpoint and no longer has a BEFE field.\n\n`responderMsisdn` now arrives in the request body, because that is where FSC\ntakes it. It is therefore client-asserted, and **BEFE must check it against the\nauthenticated caller** (`403 SH-40302`). FSC performs no actor authorisation of\nany kind, so that check is the only thing standing between this field and one\nmember acting as another.\n\n## Why this is its own BEFE\n\nFSC v2.2 added the fraud APIs; they are served here rather than from Layer-1 or\nLayer-2 because this data behaves differently from everything in those specs.\n`callTimerSeconds` changes every second, so these reads are uncached while\nLayer-1 `/home` is an ETagged aggregate - opposite cache headers cannot share an\nendpoint. The write is responder-only and partly acts on somebody else's phone,\nwhich is authority neither existing spec carries. And Layer-1 is live against\nshipped app builds with a flat envelope, so adding a resource there would mean\ntouching a handset contract to ship a new feature.\n\nThe seam is one field the app already has: Layer-1 returns\n`activeAlert.alertType = FRAUD_SPAM` with an `alertId`, and the app follows that\nid into this spec. Nothing in Layer-1 or Layer-2 changed to enable fraud alerts.\nSettled fraud events stay in Layer-1 `GET /history?eventType=FRAUD` - live state\nhere, history there.\n\n## Consent and visibility\n\nA fraud alert tells the circle that a named relative is on a call with a\nspecific number. That is call metadata about an adult, shown to their family, so\nit is gated on the member's own consent: without it the alert is counted but\nneither detail nor actions are served, and the read returns 412 SH-41202.\nConsent is BEFE state - FSC has no concept of it - and is captured when the\nmember joins the circle or first enables the feature. Where that capture happens\nis still open and blocks pilot.\n\n## What BEFE still adds\n\nFour things, and nothing that touches the payload shape:\n\n1. `actionsTaken[]` - the responder log FSC does not keep (F-4).\n2. `pollAfterSeconds` - not derivable from the alerts, and the alternative is\n   every handset choosing its own polling interval.\n3. The responder and impersonation checks FSC does not perform.\n4. The consent gate, and `Idempotency-Key` replay on the write.\n\n## Open items\n\n* **F-1 `END_CALL` has no downstream.** FSC records it; nothing ends the call.\n  Ending a third party's live call also needs a network capability and a consent\n  basis neither spec establishes. Returns `RECORDED_ONLY`, or 501 SH-50101 where\n  the deployment has it switched off.\n* **F-2 `BLOCK_NUMBER` has no downstream.** Same shape: recorded, not applied.\n  Real blocking needs a network or DND blocklist integration.\n* **F-3 `capturedData` and `additionalData` have no schema.** Free-text strings\n  carrying keywords, bank names and amounts. Passed through opaque; they need a\n  published schema from the FSC team before anything parses them.\n* **F-4 FSC returns no action log.** `SpamAlertInfo` carries only the current\n  `status`, so BEFE keeps its own log to show who warned whom and when. Better\n  as a downstream field, and it is the only field this spec adds to the read.\n* **F-5 `WARN` and `NOTIFY_MEMBER` overlap.** FSC distinguishes them; the\n  product difference (a responder's own words vs a stock notification) needs\n  confirming, or one of them should go.\n* **F-6 `otpCount` provenance.** Detecting that an OTP was read out during a\n  call is on-device work. Which component reports it, and over which API, is not\n  in FSC v2.2.\n* **F-7 No push contract.** The alert is useless if the circle learns about it\n  by polling. `POST /api/v1/alarm/incoming` looks like the intended carrier but\n  no `alarmType` for fraud is documented. **This blocks the feature.**\n* **F-8 502 is `SH-50302` here**, matching Layer-1 and Layer-2, while the\n  Protection BEFE uses `SH-50303` for the same condition. One of the two should\n  move; this spec follows the FSC-fronting pair.\n* **F-11 no `availableActions` means a user can press a button that fails.**\n  Accepted consequence of the field-for-field read. If the 409 rate on\n  END_CALL turns out to be high in pilot, the fix is either a client rule table\n  or a single derived field - not a return to BEFE-composed payloads.\n\nWiring, sequence diagrams and the HLD/LLD live beside this spec, not in it:\n`BEFE-FraudAlert-API-Contract-Confluence.md`, `BEFE-FraudAlert-HLD-LLD.md`, and\n`FSC-v2.2-BEFE-Impact-Analysis.md` for the Layer-1 / Layer-2 delta."
   },
   "host": "guardian.airtel.com",
   "basePath": "/befe/fsc/v1",
@@ -49,7 +49,7 @@
         ],
         "summary": "Live fraud / spam alerts for the circle. Add ?alertId for one.",
         "operationId": "getFraudAlerts",
-        "description": "The circle's live alerts, newest first. With `alertId` the array holds that one alert; without it, everything currently open.\n\n**This is live data and is never cached.** It is served `Cache-Control: no-store` with no ETag: `callTimerSeconds` moves every second, so a validator would miss on every request and buy nothing. Read `pollAfterSeconds` and wait that long - it is 5 during a call, 60 when alerts are open but no call is up, and 0 when nothing is live, which means stop polling.\n\n**History is not here.** Settled fraud events are part of the circle's timeline and stay in Layer-1 `GET /history?eventType=FRAUD`. This endpoint answers 'what is happening now', which is why it can afford to be uncached and small.\n\nDownstream: FSC GET /api/v1/fraud/alert/fetch, plus UCM for names and the circle's responder list, which FSC does not return.",
+        "description": "The circle's live alerts, newest first. With `alertId` the array holds that one alert; without it, everything currently open.\n\n**Each alert is FSC's `SpamAlertInfo`, unchanged.** The same thirteen fields, the same names, the same types, plus `actionsTaken[]` - the responder log FSC does not keep. Nothing else is fetched and nothing is composed: no `membershipId`, no display names, no `narrative`, no `availableActions`, no `unread`. The app resolves `memberMsisdn` against the circle it already holds from Layer-1 `/home`, and derives which buttons to offer from `status` and `callActive`.\n\n**This is live data and is never cached.** It is served `Cache-Control: no-store` with no ETag: `callTimerSeconds` moves every second, so a validator would miss on every request and buy nothing. Read `pollAfterSeconds` and wait that long - it is 5 during a call, 60 when alerts are open but no call is up, and 0 when nothing is live, which means stop polling.\n\n**History is not here.** Settled fraud events are part of the circle's timeline and stay in Layer-1 `GET /history?eventType=FRAUD`. This endpoint answers 'what is happening now', which is why it can afford to be uncached and small.\n\nDownstream: FSC GET /api/v1/fraud/alert/fetch. One call, passed through.",
         "parameters": [
           {
             "name": "X-Request-ID",
@@ -112,62 +112,44 @@
                     {
                       "alertId": "SPM-88213",
                       "familyId": "FAM1024",
-                      "membershipId": "M002",
-                      "memberMsisdn": "98100*****2",
-                      "memberDisplayName": "Mom",
-                      "callerMsisdn": "+9144*****77",
+                      "memberMsisdn": "9810000002",
+                      "callerMsisdn": "+914412345677",
                       "alertType": "OTP",
                       "riskLevel": "HIGH",
-                      "status": "Active",
-                      "callActive": true,
-                      "callTimerSeconds": 184,
                       "otpCount": 3,
-                      "narrative": "Mom is on a call flagged as fraud - 3 OTPs were read out",
+                      "callTimerSeconds": 184,
+                      "callActive": true,
+                      "status": "Active",
                       "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
-                      "availableActions": [
-                        "WARN",
-                        "NOTIFY_MEMBER",
-                        "MARK_SAFE"
-                      ],
-                      "actionsTaken": [],
-                      "unread": true,
-                      "startedAt": "2026-12-08T13:39:00Z",
-                      "lastUpdatedOn": "2026-12-08T13:42:04Z"
+                      "additionalData": null,
+                      "lastUpdatedOn": "2026-12-08T13:42:04Z",
+                      "actionsTaken": []
                     },
                     {
                       "alertId": "SPM-88197",
                       "familyId": "FAM1024",
-                      "membershipId": "M003",
-                      "memberMsisdn": "98100*****3",
-                      "memberDisplayName": "Dad",
-                      "callerMsisdn": "+9180*****12",
+                      "memberMsisdn": "9810000003",
+                      "callerMsisdn": "+918012345612",
                       "alertType": "SPAM",
                       "riskLevel": "LOW",
-                      "status": "Warned",
-                      "callActive": false,
-                      "callTimerSeconds": 46,
                       "otpCount": 0,
-                      "narrative": "Dad got a spam call - you sent him a warning",
+                      "callTimerSeconds": 46,
+                      "callActive": false,
+                      "status": "Warned",
                       "capturedData": null,
-                      "availableActions": [
-                        "MARK_SAFE"
-                      ],
+                      "additionalData": null,
+                      "lastUpdatedOn": "2026-12-08T11:02:10Z",
                       "actionsTaken": [
                         {
                           "action": "WARN",
-                          "byMsisdn": "98100*****1",
-                          "byDisplayName": "Vaibhav",
+                          "byMsisdn": "9810000001",
                           "at": "2026-12-08T11:02:10Z",
                           "message": "Don't share any OTP",
                           "outcome": "APPLIED"
                         }
-                      ],
-                      "unread": false,
-                      "startedAt": "2026-12-08T11:01:12Z",
-                      "lastUpdatedOn": "2026-12-08T11:02:10Z"
+                      ]
                     }
                   ],
-                  "activeCount": 1,
                   "pollAfterSeconds": 5
                 },
                 "traceId": "dajkkl_12373",
@@ -382,9 +364,9 @@
         "tags": [
           "Fraud alerts"
         ],
-        "summary": "The single fraud write - responder actions and read state in one call.",
-        "operationId": "updateFraudAlerts",
-        "description": "Mirrors `GET /fraud-alerts`: the alerts that come out are the alerts that go in. Two sections, each an array of items that name their own alert, which is the same shape as `POST /protection` - the two BEFE writes read alike.\n\n**`actions` is responders only.** FSC performs no actor authorisation - it accepts whatever `responderMsisdn` it is sent - so BEFE resolves the caller against the circle and returns `403 SH-40302` if they may not act. Without that check any member could warn, silence or block on another member's behalf. **`read` is not**: it notifies nobody and changes no alert, so any member of the circle may mark their own view read, and a body carrying only `read` never trips the responder check. Authorisation is evaluated per section.\n\n**Ask `availableActions` first.** The read states which actions are valid for an alert right now; anything else comes back as a FAILED entry with `SH-40904`. Each result repeats `availableActions`, so the screen re-renders without a second read.\n\n**Partial application.** Nothing is rolled back - there is no transaction across FSC and the BEFE store - so one bad item does not lose the rest: `status` is `PARTIAL` and every entry in `results[]` names its own section, alert and outcome. An unknown or aged-out `alertId` fails that entry with `SH-40403` rather than the whole request.\n\n**Not idempotent, deliberately.** Two WARNs send two warnings, because the second is a real decision a responder made. Send `Idempotency-Key` to make a retry safe; within the key's 24-hour window the stored result is returned instead of warning the member twice. The `read` section is idempotent on its own - marking a read alert read again is `SKIPPED`.\n\nDownstream: FSC POST /api/v1/fraud/alert/action, once per `actions` entry, with the caller resolved to `responderMsisdn`. The `read` section makes no downstream call - FSC has no concept of read or unread.",
+        "summary": "Record one responder action on one alert.",
+        "operationId": "actOnFraudAlert",
+        "description": "**The body is FSC's `RequestSpamAlertActionPojo`, field for field** - `alertId`, `responderMsisdn`, `action`, `actionTimestamp`, `message`, `additionalData`. One action, one alert, one downstream call. There is no batch and no sections: an earlier cut had arrays of items and a `read` section for the unread badge, and neither had a downstream to talk to.\n\n**`responderMsisdn` is client-asserted and BEFE must verify it.** FSC performs no actor authorisation - it records whatever `responderMsisdn` it is sent - so BEFE resolves the authenticated caller, returns `403 SH-40302` if the body names anybody else, and returns the same code if the caller is a member but not a responder. Without that check this field is an impersonation primitive: any member could warn, silence or block on another member's behalf and the log would name the wrong person.\n\n**Check `status` and `callActive` before offering a button.** There is no `availableActions` to ask: END_CALL on an ended call and WARN on an alert already Safe come back `409 SH-40904`, after the user has pressed. END_CALL and BLOCK_NUMBER have no downstream effect at all yet - they are recorded and return `RECORDED_ONLY`, or `501 SH-50101` where the deployment has them off (open items F-1, F-2).\n\n**Not idempotent, deliberately.** Two WARNs send two warnings, because the second is a real decision a responder made. Send `Idempotency-Key` to make a retry safe; within the key's 24-hour window the stored result is returned instead of warning the member twice. An action that would not change the alert's state comes back `SKIPPED` with no downstream call.\n\nThe response carries the alert as it stands afterwards - the same `FraudAlert` the read returns - so the screen re-renders without a second request. BEFE re-reads the alert from FSC GET /api/v1/fraud/alert/fetch to build it, because FSC's action response is a bare `{responseCode, responseMessage, transactionId}`; that is one extra downstream GET per action, which is cheaper than the round trip it saves the handset.\n\nDownstream: FSC POST /api/v1/fraud/alert/action, then FSC GET /api/v1/fraud/alert/fetch for the refreshed alert.",
         "parameters": [
           {
             "name": "X-Request-ID",
@@ -412,64 +394,49 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/FraudWriteRequest"
+              "$ref": "#/definitions/FraudActionRequest"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Applied. `status` is PARTIAL when some items failed - read results[].",
+            "description": "Recorded. `data.alert` is the alert as it stands afterwards.",
             "schema": {
-              "$ref": "#/definitions/FraudWriteApiResponse"
+              "$ref": "#/definitions/FraudActionApiResponse"
             },
             "examples": {
               "application/json": {
                 "data": {
-                  "results": [
-                    {
-                      "section": "actions",
-                      "alertId": "SPM-88213",
-                      "action": "WARN",
-                      "status": "APPLIED",
-                      "message": "Warning sent to the member",
-                      "errorCode": null,
-                      "alertStatus": "Warned",
-                      "availableActions": [
-                        "NOTIFY_MEMBER",
-                        "MARK_SAFE"
-                      ],
-                      "memberNotified": true
-                    },
-                    {
-                      "section": "actions",
-                      "alertId": "SPM-88100",
-                      "action": "MARK_SAFE",
-                      "status": "FAILED",
-                      "message": "Alert not found or aged out",
-                      "errorCode": "SH-40403",
-                      "alertStatus": null,
-                      "availableActions": [],
-                      "memberNotified": false
-                    },
-                    {
-                      "section": "read",
-                      "alertId": "SPM-88197",
-                      "action": null,
-                      "status": "APPLIED",
-                      "message": "Marked read",
-                      "errorCode": null,
-                      "alertStatus": "Warned",
-                      "availableActions": [
-                        "MARK_SAFE"
-                      ],
-                      "memberNotified": false
-                    }
-                  ],
-                  "unreadRemaining": 0
+                  "alert": {
+                    "alertId": "SPM-88213",
+                    "familyId": "FAM1024",
+                    "memberMsisdn": "9810000002",
+                    "callerMsisdn": "+914412345677",
+                    "alertType": "OTP",
+                    "riskLevel": "HIGH",
+                    "otpCount": 3,
+                    "callTimerSeconds": 212,
+                    "callActive": true,
+                    "status": "Warned",
+                    "capturedData": "keywords=bank,blocked,urgent; bank=HDFC",
+                    "additionalData": null,
+                    "lastUpdatedOn": "2026-12-08T13:42:40Z",
+                    "actionsTaken": [
+                      {
+                        "action": "WARN",
+                        "byMsisdn": "9810000001",
+                        "at": "2026-12-08T13:42:40Z",
+                        "message": "Don't share any OTP - hang up",
+                        "outcome": "APPLIED"
+                      }
+                    ]
+                  },
+                  "outcome": "APPLIED",
+                  "memberNotified": true
                 },
                 "traceId": "dajkkl_12374",
-                "status": "PARTIAL",
-                "message": "2 of 3 items applied - read results[]",
+                "status": "SUCCESS",
+                "message": "Warning sent to the member",
                 "errors": null,
                 "statusCode": 200
               }
@@ -564,7 +531,7 @@
             }
           },
           "409": {
-            "description": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+            "description": "Action not allowed in the alert's current state - e.g. END_CALL once `callActive` is false, or WARN on an alert already Safe. The read returns `status` and `callActive`; derive the buttons from those before offering them.",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
@@ -573,11 +540,11 @@
                 "data": null,
                 "traceId": "b70f89b1",
                 "status": "FAILURE",
-                "message": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+                "message": "Action not allowed in the alert's current state - e.g. END_CALL once `callActive` is false, or WARN on an alert already Safe. The read returns `status` and `callActive`; derive the buttons from those before offering them.",
                 "errors": [
                   {
                     "code": "SH-40904",
-                    "message": "Action not allowed in the alert's current state - e.g. END_CALL once the call has ended, or WARN on an alert already marked Safe. `availableActions` on the read tells you what is allowed right now.",
+                    "message": "Action not allowed in the alert's current state - e.g. END_CALL once `callActive` is false, or WARN on an alert already Safe. The read returns `status` and `callActive`; derive the buttons from those before offering them.",
                     "field": "action"
                   }
                 ],
@@ -652,7 +619,7 @@
             }
           },
           "501": {
-            "description": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+            "description": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2.",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
@@ -661,11 +628,11 @@
                 "data": null,
                 "traceId": "b70f89b1",
                 "status": "FAILURE",
-                "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+                "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2.",
                 "errors": [
                   {
                     "code": "SH-50101",
-                    "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2. `availableActions` omits an action that would return this.",
+                    "message": "The action is part of this contract but has no downstream capability yet. END_CALL and BLOCK_NUMBER are recorded by FSC but nothing acts on them - see open items F-1 and F-2.",
                     "field": "action"
                   }
                 ],
@@ -792,41 +759,36 @@
     "ResponderAction": {
       "type": "object",
       "title": "ResponderAction",
-      "description": "One action a responder has already taken on this alert. BEFE-held: FSC GET /api/v1/fraud/alert/fetch returns only the alert's current `status`, with no record of who did what or when, so the log that lets the UI say 'you warned Mom at 1:42 pm' is kept here (open item F-4 asks FSC to return it instead).",
+      "description": "One action a responder has already taken on this alert - the five fields FSC's action request carries, read back. BEFE-held: FSC GET /api/v1/fraud/alert/fetch returns only the alert's current `status`, with no record of who did what or when, so the log that lets the UI say 'you warned Mom at 1:42 pm' is kept here (open item F-4 asks FSC to return it instead).",
       "properties": {
         "action": {
           "type": "string",
           "description": "What was done.",
           "enum": [
             "WARN",
-            "NOTIFY_MEMBER",
-            "MARK_SAFE",
             "END_CALL",
+            "MARK_SAFE",
+            "NOTIFY_MEMBER",
             "BLOCK_NUMBER"
           ]
         },
         "byMsisdn": {
           "type": "string",
-          "description": "Responder who acted, masked.",
-          "example": "98100*****1"
-        },
-        "byDisplayName": {
-          "type": "string",
-          "description": "Responder's name or relation, via UCM.",
-          "example": "Vaibhav"
+          "description": "The `responderMsisdn` that was sent.",
+          "example": "9810000001"
         },
         "at": {
           "type": "string",
-          "description": "When it was done.",
+          "description": "The `actionTimestamp` that was sent, or server receipt time when the client sent none.",
           "format": "date-time"
         },
         "message": {
           "type": "string",
-          "description": "The warning text sent, if any; else null."
+          "description": "The note or warning text sent, if any; else null."
         },
         "outcome": {
           "type": "string",
-          "description": "APPLIED when the downstream accepted it, RECORDED_ONLY when FSC stored the action but no system acts on it yet (END_CALL, BLOCK_NUMBER), FAILED otherwise.",
+          "description": "APPLIED when the downstream accepted it and something acts on it, RECORDED_ONLY when FSC stored the action but no system acts on it yet (END_CALL, BLOCK_NUMBER), FAILED otherwise.",
           "enum": [
             "APPLIED",
             "RECORDED_ONLY",
@@ -843,41 +805,31 @@
     "FraudAlert": {
       "type": "object",
       "title": "FraudAlert",
-      "description": "One fraud / spam call alert. Live while `callActive` is true: `callTimerSeconds` and `otpCount` move during the call.",
+      "description": "One fraud / spam call alert. **Field-for-field with FSC's `SpamAlertInfo`** - the thirteen fields below are exactly what the downstream returns, in the order it declares them, with no renames and nothing added - plus `actionsTaken[]`, which FSC does not keep (open item F-4).\n\nLive while `callActive` is true: `callTimerSeconds` and `otpCount` move during the call. The app derives which buttons to offer from `status` and `callActive`; there is no `availableActions`.",
       "properties": {
         "alertId": {
           "type": "string",
-          "description": "Alert id. This is the id Layer-1 hands over in `activeAlert.alertId` when `alertType` is FRAUD_SPAM.",
+          "description": "Unique id of the alert. This is the id Layer-1 hands over in `activeAlert.alertId` when `alertType` is FRAUD_SPAM.",
           "example": "SPM-88213"
         },
         "familyId": {
           "type": "string",
-          "description": "Circle id.",
+          "description": "Family Id of the circle.",
           "example": "FAM1024"
-        },
-        "membershipId": {
-          "type": "string",
-          "description": "The member on the call, as Layer-1 identifies them. FSC returns only an MSISDN; BEFE resolves it so the app can link straight to the member page.",
-          "example": "M002"
         },
         "memberMsisdn": {
           "type": "string",
-          "description": "The member on the call, masked.",
-          "example": "98100*****2"
-        },
-        "memberDisplayName": {
-          "type": "string",
-          "description": "Member's name or relation, via UCM.",
-          "example": "Mom"
+          "description": "MSISDN of the member on the suspicious call. Returned UNMASKED: with `membershipId` gone, this is the only way the app can match the alert to a member of the circle it already holds from Layer-1 `/home`. Never written to a log in full.",
+          "example": "9810000002"
         },
         "callerMsisdn": {
           "type": "string",
-          "description": "The suspicious caller, masked. Never returned in full and never written to a log.",
-          "example": "+9144*****77"
+          "description": "MSISDN of the spam caller, if captured. Passed through as FSC sends it; never written to a log in full. BLOCK_NUMBER acts from the `alertId`, so the app never needs to send this number back.",
+          "example": "+914412345677"
         },
         "alertType": {
           "type": "string",
-          "description": "What was detected.",
+          "description": "Type of alert.",
           "enum": [
             "SPAM",
             "OTP",
@@ -894,9 +846,23 @@
             "LOW"
           ]
         },
+        "otpCount": {
+          "type": "integer",
+          "description": "Number of OTPs detected / read out during the call. The signal that turns a nuisance call into a fraud in progress: a caller who has had three OTPs read out is not selling anything.",
+          "format": "int32"
+        },
+        "callTimerSeconds": {
+          "type": "integer",
+          "description": "Call duration so far, in seconds (the live call timer).",
+          "format": "int64"
+        },
+        "callActive": {
+          "type": "boolean",
+          "description": "True while the call is still ongoing. When false, END_CALL returns 409 SH-40904."
+        },
         "status": {
           "type": "string",
-          "description": "Alert state. Active = call in progress or alert still open; Warned = a responder has warned the member; Ended = the call ended; Safe = marked a false positive.",
+          "description": "Current alert status. Active = call in progress or alert still open; Warned = a responder has warned the member; Ended = the call ended; Safe = marked a false positive.",
           "enum": [
             "Active",
             "Warned",
@@ -904,74 +870,34 @@
             "Safe"
           ]
         },
-        "callActive": {
-          "type": "boolean",
-          "description": "True while the call is still up. When false, the timer has stopped and END_CALL is no longer offered."
-        },
-        "callTimerSeconds": {
-          "type": "integer",
-          "description": "Call duration so far, in seconds.",
-          "format": "int64"
-        },
-        "otpCount": {
-          "type": "integer",
-          "description": "OTPs detected during the call. The signal that turns a nuisance call into a fraud in progress: a caller who has had three OTPs read out is not selling anything.",
-          "format": "int32"
-        },
-        "narrative": {
-          "type": "string",
-          "description": "One-line copy for the alert card, composed by BEFE. FSC sends no user-facing text, and the three places that would otherwise invent it (app, notification, history) would each word it differently.",
-          "example": "Mom is on a call flagged as fraud - 3 OTPs were read out"
-        },
         "capturedData": {
           "type": "string",
-          "description": "Whatever FSC captured for the call window - keywords, bank name, amount. Passed through verbatim as an OPAQUE STRING: FSC v2.2 publishes no schema for it, so BEFE does not parse it and neither should the app. Open item F-3.",
+          "description": "Other data captured for that call window - keywords, bank name, amount. Passed through verbatim as an OPAQUE STRING: FSC v2.2 publishes no schema for it, so BEFE does not parse it and neither should the app. Open item F-3.",
           "x-nullable": true
         },
-        "availableActions": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "description": "",
-            "enum": [
-              "WARN",
-              "NOTIFY_MEMBER",
-              "MARK_SAFE",
-              "END_CALL",
-              "BLOCK_NUMBER"
-            ]
-          },
-          "description": "The actions that will succeed right now, given the alert state, the caller's role and what the downstream can actually do. The UI should offer exactly these buttons. Anything outside this list returns 409 SH-40904 or 501 SH-50101 - which is why the list exists: it moves the 'which action is valid' question out of the request body and onto the server, where the state lives."
+        "additionalData": {
+          "type": "string",
+          "description": "Any additional alert data. Opaque, same as `capturedData`.",
+          "x-nullable": true
+        },
+        "lastUpdatedOn": {
+          "type": "string",
+          "description": "When this alert was last updated.",
+          "format": "date-time"
         },
         "actionsTaken": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ResponderAction"
           },
-          "description": "What responders have already done, newest first. Empty on a fresh alert."
-        },
-        "unread": {
-          "type": "boolean",
-          "description": "True when the calling member has not opened this alert yet. BEFE-held; drives the badge."
-        },
-        "startedAt": {
-          "type": "string",
-          "description": "When the alert was raised.",
-          "format": "date-time"
-        },
-        "lastUpdatedOn": {
-          "type": "string",
-          "description": "When FSC last updated the alert.",
-          "format": "date-time"
+          "description": "What responders have already done, newest first. Empty array on a fresh alert, never null. The one field here that FSC does not return."
         }
       },
       "required": [
         "alertId",
         "memberMsisdn",
         "alertType",
-        "status",
-        "callActive",
-        "availableActions"
+        "status"
       ]
     },
     "FraudAlertListData": {
@@ -984,16 +910,11 @@
           "items": {
             "$ref": "#/definitions/FraudAlert"
           },
-          "description": "Matching alerts, newest first. Exactly one element when `alertId` was supplied; empty when nothing is live - an empty array, never null."
-        },
-        "activeCount": {
-          "type": "integer",
-          "description": "Alerts with status Active. Matches the fraud share of Layer-1's `activeAlertsCount`.",
-          "format": "int32"
+          "description": "Matching alerts, newest first - FSC's `spamAlertInfo[]`. Exactly one element when `alertId` was supplied; empty when nothing is live - an empty array, never null."
         },
         "pollAfterSeconds": {
           "type": "integer",
-          "description": "How long to wait before reading again: 5 while a call is active, 60 when alerts are open but no call is up, 0 when nothing is live (stop polling and wait for a push). Sent because the alternative is every handset choosing its own interval and the busiest screen in the app polling hardest.",
+          "description": "How long to wait before reading again: 5 while a call is active, 60 when alerts are open but no call is up, 0 when nothing is live (stop polling and wait for a push). The one computed field kept, because it is not derivable from the alerts and the alternative is every handset choosing its own interval and the busiest screen in the app polling hardest.",
           "format": "int32"
         }
       },
@@ -1002,111 +923,31 @@
         "pollAfterSeconds"
       ]
     },
-    "FraudWriteResult": {
+    "FraudActionData": {
       "type": "object",
-      "title": "FraudWriteResult",
-      "description": "What happened to ONE item of the write. Every entry names its own section and alert, so a partially applied write is readable without matching results back to request positions.",
+      "title": "FraudActionData",
+      "description": "The alert as it stands after the action, so the screen re-renders without a second read.",
       "properties": {
-        "section": {
-          "type": "string",
-          "description": "Which part of the body this came from.",
-          "enum": [
-            "actions",
-            "read"
-          ]
+        "alert": {
+          "$ref": "#/definitions/FraudAlert"
         },
-        "alertId": {
+        "outcome": {
           "type": "string",
-          "description": "The alert this result is about."
-        },
-        "action": {
-          "type": "string",
-          "description": "[actions] Echo of the action performed; null for a `read` entry.",
-          "enum": [
-            "WARN",
-            "NOTIFY_MEMBER",
-            "MARK_SAFE",
-            "END_CALL",
-            "BLOCK_NUMBER"
-          ],
-          "x-nullable": true
-        },
-        "status": {
-          "type": "string",
-          "description": "APPLIED - done, and something downstream acted on it. RECORDED_ONLY - FSC stored the action but nothing acts on it yet (END_CALL, BLOCK_NUMBER). SKIPPED - already in that state; no call was made. FAILED - see `errorCode`.",
+          "description": "APPLIED when something downstream acted on it, RECORDED_ONLY when FSC stored the action but nothing acts on it yet (END_CALL, BLOCK_NUMBER - open items F-1 and F-2), SKIPPED when the alert was already in that state and no call was made.",
           "enum": [
             "APPLIED",
             "RECORDED_ONLY",
-            "SKIPPED",
-            "FAILED"
+            "SKIPPED"
           ]
-        },
-        "message": {
-          "type": "string",
-          "description": "Human-readable outcome."
-        },
-        "errorCode": {
-          "type": "string",
-          "description": "SH code when `status` is FAILED; else null. An unknown or aged-out `alertId` fails this one entry with SH-40403 rather than the whole request.",
-          "x-nullable": true
-        },
-        "alertStatus": {
-          "type": "string",
-          "description": "The alert's state after this item.",
-          "enum": [
-            "Active",
-            "Warned",
-            "Ended",
-            "Safe"
-          ],
-          "x-nullable": true
-        },
-        "availableActions": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "description": "",
-            "enum": [
-              "WARN",
-              "NOTIFY_MEMBER",
-              "MARK_SAFE",
-              "END_CALL",
-              "BLOCK_NUMBER"
-            ]
-          },
-          "description": "What is still possible for this alert, so the screen can re-render without a second read."
         },
         "memberNotified": {
           "type": "boolean",
-          "description": "Whether the member was actually sent something. False for MARK_SAFE, which is a responder-side judgement and deliberately silent, and for every `read` entry."
+          "description": "Whether the member was actually sent something. False for MARK_SAFE, which is a responder-side judgement and deliberately silent."
         }
       },
       "required": [
-        "section",
-        "alertId",
-        "status"
-      ]
-    },
-    "FraudWriteData": {
-      "type": "object",
-      "title": "FraudWriteData",
-      "description": "Outcome of the write, one entry per item sent.",
-      "properties": {
-        "results": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/FraudWriteResult"
-          },
-          "description": "One entry per item in the request, in the order sent."
-        },
-        "unreadRemaining": {
-          "type": "integer",
-          "description": "Unread alerts still left for the caller, so a badge can be set from the write alone.",
-          "format": "int32"
-        }
-      },
-      "required": [
-        "results"
+        "alert",
+        "outcome"
       ]
     },
     "FraudAlertListApiResponse": {
@@ -1123,11 +964,10 @@
         },
         "status": {
           "type": "string",
-          "description": "SUCCESS, FAILURE, or PARTIAL when some items in a batch succeeded and others did not.",
+          "description": "SUCCESS or FAILURE. There is no PARTIAL: every write carries one action on one alert, so it either happened or it did not.",
           "enum": [
             "SUCCESS",
-            "FAILURE",
-            "PARTIAL"
+            "FAILURE"
           ]
         },
         "message": {
@@ -1153,13 +993,13 @@
         "statusCode"
       ]
     },
-    "FraudWriteApiResponse": {
+    "FraudActionApiResponse": {
       "type": "object",
-      "title": "FraudWriteApiResponse",
+      "title": "FraudActionApiResponse",
       "description": "Standard BEFE response envelope.",
       "properties": {
         "data": {
-          "$ref": "#/definitions/FraudWriteData"
+          "$ref": "#/definitions/FraudActionData"
         },
         "traceId": {
           "type": "string",
@@ -1167,11 +1007,10 @@
         },
         "status": {
           "type": "string",
-          "description": "SUCCESS, FAILURE, or PARTIAL when some items in a batch succeeded and others did not.",
+          "description": "SUCCESS or FAILURE. There is no PARTIAL: every write carries one action on one alert, so it either happened or it did not.",
           "enum": [
             "SUCCESS",
-            "FAILURE",
-            "PARTIAL"
+            "FAILURE"
           ]
         },
         "message": {
@@ -1197,85 +1036,53 @@
         "statusCode"
       ]
     },
-    "FraudActionItem": {
+    "FraudActionRequest": {
       "type": "object",
-      "title": "FraudActionItem",
-      "description": "One responder action on one alert.",
+      "title": "FraudActionRequest",
+      "description": "One responder action on one alert. **This body is FSC's `RequestSpamAlertActionPojo`, field for field** - same names, same types, same three required fields - so BEFE forwards it rather than translating it, and a field added downstream is one change here, not two.\n\n`responderMsisdn` is client-asserted. BEFE checks it against the authenticated caller and returns `403 SH-40302` if they differ: FSC performs no actor authorisation, so without that check this field would let any member act as any other.",
       "properties": {
         "alertId": {
           "type": "string",
-          "description": "The alert to act on.",
+          "description": "Alert the action is taken on.",
           "example": "SPM-88213"
+        },
+        "responderMsisdn": {
+          "type": "string",
+          "description": "MSISDN of the responder taking the action. Must be the authenticated caller's own number.",
+          "example": "9810000001"
         },
         "action": {
           "type": "string",
-          "description": "What to do. WARN sends the member a warning they see during the call. NOTIFY_MEMBER sends a notification without the responder's words - use it when there is nothing to add. MARK_SAFE closes the alert as a false positive and tells nobody. END_CALL and BLOCK_NUMBER are accepted by the contract but have no downstream effect yet - they come back as RECORDED_ONLY, and `availableActions` leaves them out.",
+          "description": "Action taken. WARN sends the member a warning they see during the call. NOTIFY_MEMBER sends a notification without the responder's words - use it when there is nothing to add. MARK_SAFE closes the alert as a false positive and tells nobody. END_CALL and BLOCK_NUMBER are accepted by the contract but have no downstream effect yet: FSC records them, nothing acts on them, and they come back `RECORDED_ONLY` - or `501 SH-50101` where the deployment has them switched off. Open items F-1 and F-2.",
           "enum": [
             "WARN",
-            "NOTIFY_MEMBER",
-            "MARK_SAFE",
             "END_CALL",
+            "MARK_SAFE",
+            "NOTIFY_MEMBER",
             "BLOCK_NUMBER"
           ]
         },
+        "actionTimestamp": {
+          "type": "string",
+          "description": "When the action was taken. Optional; server receipt time is used when it is absent, and a timestamp more than 5 minutes from server time is rejected with `400 SH-40001` rather than trusted.",
+          "format": "date-time"
+        },
         "message": {
           "type": "string",
-          "description": "[WARN] The warning text. Ignored by every other action, and the only field here that is action-specific.",
+          "description": "Optional warning text / note shown or logged. Read by WARN; carried into `actionsTaken[].message` for every action.",
           "maxLength": 280
+        },
+        "additionalData": {
+          "type": "string",
+          "description": "Any additional data. Opaque to BEFE and forwarded to FSC unchanged."
         }
       },
       "required": [
         "alertId",
+        "responderMsisdn",
         "action"
       ],
       "additionalProperties": false
-    },
-    "FraudReadItem": {
-      "type": "object",
-      "title": "FraudReadItem",
-      "description": "Read state of one alert, for the calling member only.",
-      "properties": {
-        "alertId": {
-          "type": "string",
-          "description": "The alert.",
-          "example": "SPM-88197"
-        },
-        "read": {
-          "type": "boolean",
-          "description": "true marks it read, false marks it unread. Named for what it does, so there is no MARK_READ/MARK_UNREAD verb that could disagree with the payload."
-        }
-      },
-      "required": [
-        "alertId",
-        "read"
-      ],
-      "additionalProperties": false
-    },
-    "FraudWriteRequest": {
-      "type": "object",
-      "title": "FraudWriteRequest",
-      "description": "The single fraud write. Two sections, each an array of items that name their own alert - the same shape as `POST /protection`, so the two BEFE writes read alike.\n\nSend either section or both. `{}` is rejected by the schema itself (`minProperties: 1`), so a write that does nothing cannot be expressed rather than being caught at runtime. Nothing is rolled back if one item fails: `status` comes back PARTIAL and every entry in `results[]` names its own section, alert and outcome.\n\n**Authorisation is per section, not per endpoint.** `actions` requires the caller to be a responder or admin; `read` requires only circle membership, because it notifies nobody and changes no alert. A body carrying only `read` therefore never trips the responder check.",
-      "properties": {
-        "actions": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/definitions/FraudActionItem"
-          },
-          "description": "Responder actions. Each entry names its alert, so one call can warn on one alert and close another."
-        },
-        "read": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/definitions/FraudReadItem"
-          },
-          "description": "Per-viewer read state. A list because the hub clears a screenful at once, and one call per alert would be a burst of writes every time somebody opens a tab."
-        }
-      },
-      "required": [],
-      "additionalProperties": false,
-      "minProperties": 1
     }
   }
 };

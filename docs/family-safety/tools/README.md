@@ -80,7 +80,7 @@ and two copies of one contract drift. Both are in git history.
 |---|---|
 | `swagger_html.py` | The one Swagger-UI wrapper (pinned `swagger-ui-dist@5.17.14`) every spec page uses |
 | `apply-fsc-v22.py` | Idempotent patcher: Layer-1 v1.3→v1.4, Layer-2 v1.4→v1.5. Asserts its assumptions, so a surprise in either spec fails the run instead of producing a quietly wrong contract |
-| `build-befe-fraud-swagger.py` | Generates `befe-fraud-swagger.json` (derived — edit the script) |
+| `build-befe-fraud-swagger.py` | Generates `befe-fraud-swagger.json` (derived — edit the script). **Fails if the fraud payloads drift from `fsc-swagger-v2.2.json`** |
 | `validate-befe-specs.py` | All four BEFE specs + the cross-spec invariants |
 
 ```bash
@@ -101,6 +101,10 @@ python3 -I tools/validate-befe-swagger.py    # Protection write-body cases
 2. **No stale FSC field names** — FSC v2.2 de-pluralised every array field, and a renamed field does not throw, it returns `null`. A BEFE spec still naming `deviceStatusInfos` as its source fails the build. An occurrence written as `old -> new` is the changelog documenting the rename and is allowed.
 3. **The Layer-1 → Fraud handoff survives** — `AlertSummary.alertType` must keep `FRAUD_SPAM`, with `alertId` beside it. That one field is the whole integration surface.
 4. **No live-call field leaks into Layer-1** — `callTimerSeconds`, `callActive` and `otpCount` must never appear in the ETagged aggregate.
+5. **The fraud BEFE is field-for-field with its downstream** — `FraudAlert` must equal FSC's `SpamAlertInfo` plus `actionsTaken`, in FSC's own field order, and `FraudActionRequest` must equal `RequestSpamAlertActionPojo` down to the required list and the `action` enum. The generator asserts it too; it is repeated in the validator so a hand-edit of the committed JSON is caught as well.
+6. **The fraud BEFE is no wider than its downstream** — 2 operations against FSC's 2.
+
+Check 5 is the one worth explaining. The fraud BEFE deliberately adds nothing to what FSC returns — a decision taken in v2.0 after an earlier cut had composed six extra fields on top. Prose saying "field-for-field" rots the first time somebody adds a convenient field; an assertion against the downstream spec does not. The 15 write-body behaviour cases beside it prove the documented accept/reject behaviour, including that the pre-v2.0 batch shape no longer validates.
 
 ### Nullability
 

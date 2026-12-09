@@ -1,6 +1,6 @@
 # FSC Swagger v2.2 → BEFE Impact Analysis
 
-**Date** 8 December 2026 · **Downstream** `fsc-swagger-v2.2.json` (was v2.1) · **Specs touched** `befe-layer1-swagger.json` v1.3 → **v1.4**, `befe-layer2-swagger.json` v1.4 → **v1.5**, **new** `befe-fraud-swagger.json` v1.0
+**Date** 9 December 2026 · **Downstream** `fsc-swagger-v2.2.json` (was v2.1) · **Specs touched** `befe-layer1-swagger.json` v1.3 → **v1.4**, `befe-layer2-swagger.json` v1.4 → **v1.5**, **new** `befe-fraud-swagger.json` **v2.0**
 
 FSC v2.2 says it added fraud APIs, added per-member services, "corrected few variable names", and regrouped device-status signals. Three of those four are small. One of them — the variable names — breaks every downstream parser BEFE has.
 
@@ -143,7 +143,7 @@ Also: FSC's `scheduleTime` regex is now enforced at the edge; `GET /checkins` ac
 
 ## 5. Fraud alerts: can they live in Layer-1 or Layer-2?
 
-**No. Separate BEFE — `befe-fraud-swagger.json` v1.0.** Four reasons, in order of how much they'd hurt:
+**No. Separate BEFE — `befe-fraud-swagger.json` v2.0.** Four reasons, in order of how much they'd hurt:
 
 **1. It is live call state, and Layer-1 is a cache.** `callTimerSeconds` and `otpCount` change every second while a call is up. Layer-1 `/home` is an aggregate served with an ETag. Putting a per-second field inside an ETagged response means the validator misses on every single request — the cache stops being a cache and the busiest screen in the app starts polling hardest. The fraud read is `Cache-Control: no-store` with a server-sent `pollAfterSeconds`. **Opposite cache headers cannot share an endpoint.**
 
@@ -168,25 +168,68 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 
 The validator enforces both halves — it fails if the handoff field disappears, and it fails if `callTimerSeconds`, `callActive` or `otpCount` ever leak into Layer-1.
 
-### Two operations, 1:1 with the downstream
+### Two operations, 1:1 with the downstream — and field-for-field with it
 
-| Operation | Downstream | Notes |
+| Operation | Downstream | Payload |
 |---|---|---|
-| `GET /fraud-alerts` | `GET /fraud/alert/fetch` + UCM | Live list, or one by `alertId`. `no-store`, `pollAfterSeconds` ∈ {5, 60, 0} |
-| `POST /fraud-alerts` | `POST /fraud/alert/action` | Two sections: `actions[]` (responder-only) and `read[]` (per-viewer badge state, no downstream) |
+| `GET /fraud-alerts` | `GET /fraud/alert/fetch` | `SpamAlertInfo` (13 fields, unchanged) + `actionsTaken[]` |
+| `POST /fraud-alerts` | `POST /fraud/alert/action` | `RequestSpamAlertActionPojo`, forwarded as-is |
 
-The write uses the **same shape as `POST /protection`** — sections, each an array of items that name their own subject:
+The read returns exactly the fields FSC returns, in FSC's own order and under
+FSC's own names, plus `actionsTaken[]` — the responder log `SpamAlertInfo` does
+not carry (**F-4**). The write body is exactly `RequestSpamAlertActionPojo`:
 
 ```json
-{ "actions": [ {"alertId": "SPM-88213", "action": "WARN", "message": "…"} ],
-  "read":    [ {"alertId": "SPM-88197", "read": true} ] }
+{ "alertId": "SPM-88213", "responderMsisdn": "9810000001", "action": "WARN",
+  "actionTimestamp": "2026-12-09T04:45:40.626Z", "message": "Don't share any OTP",
+  "additionalData": null }
 ```
 
-Every item names its own `alertId` unconditionally, so there is no field that is required for some actions and meaningless for others — the defect finding **F-5** flagged in `CheckinActionRequest` (12 fields, 1 required, 5 actions) is not repeated. `read: true` is a state named for what it does, matching Protection's `blocked` / `listed` / `enabled`; `action` stays a verb because sending a warning to a person is an event, not a state to converge on (`WARN` and `NOTIFY_MEMBER` both leave the alert `Warned`).
+**Both are build-enforced, not just documented.** `tools/build-befe-fraud-swagger.py`
+asserts the field lists, the required list and the `action` enum against
+`fsc-swagger-v2.2.json` and refuses to emit the spec if any of them drift;
+`tools/validate-befe-specs.py` repeats the check against the committed JSON, so a
+hand-edit is caught too. That is the same technique the de-pluralisation renames
+got in §3: make the drift fail the build rather than return a null at runtime.
 
-Read state has no FSC endpoint and gets no BEFE endpoint either — **a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.** The cost, stated rather than hidden: authorisation is evaluated per section, not per endpoint. `actions` requires a responder or admin; `read` requires only circle membership, because it notifies nobody and changes no alert.
+#### What an earlier cut had, and why it went
 
-`availableActions[]` on the read is the other half of that: the server states which actions are valid for the alert's current state, so the client never has to work out whether `END_CALL` applies, and an invalid combination is unrepresentable rather than rejected.
+| v1.0 → v1.1 | v1.1 → v2.0 |
+|---|---|
+| Three operations (`GET`, `POST /{alertId}/actions`, `POST /read`) collapsed to two, because `POST /read` had no downstream at all | Two operations kept, but both payloads pinned to the downstream |
+| Read state became a `read[]` section of the single write | Read state removed entirely: it had no FSC field and no longer has a BEFE one. The badge is per-device, in app storage |
+| `actions[]` stayed a batch | One action, one alert, one downstream call. The batch shape no longer validates |
+
+Six composed fields went with it — `membershipId`, `memberDisplayName`,
+`narrative`, `availableActions`, `unread`, `startedAt`, plus `activeCount` on the
+container — and `additionalData` came back, because FSC returns it.
+
+**Three jobs moved to the client**, and they are the real content of this change:
+
+| Job | Consequence |
+|---|---|
+| Deciding which buttons apply (was `availableActions`) | The app derives them from `status` and `callActive`. `409 SH-40904` / `501 SH-50101` are now the only guard, and they arrive after the user has pressed — **F-11**. The rule table lives in `BEFE-FraudAlert-HLD-LLD.md` §6.2 so each client implements the server's rules rather than its own |
+| Naming the member (was `membershipId` + `memberDisplayName`) | The app matches `memberMsisdn` against the circle it already holds from Layer-1 `/home`. **This forced `memberMsisdn` to be returned unmasked** — masking it while removing the id would leave the app unable to say which relative the alert is about. Full MSISDNs still never reach a log |
+| The unread badge (was `unread`) | Per-device, in app storage. No cross-device sync |
+
+#### The one thing that got riskier, not just smaller
+
+`responderMsisdn` is now in the request body, because that is where FSC takes it.
+In v1.x the responder was resolved from the token and never appeared in the
+request, so acting as somebody else was **unrepresentable**. It is now
+representable, and FSC performs no actor authorisation of any kind — it records
+whatever `responderMsisdn` it is sent. So BEFE must check two things before
+forwarding, both returning `403 SH-40302`:
+
+1. `responderMsisdn` is the authenticated caller's own number.
+2. that caller is a responder or admin in the circle.
+
+Check 1 is new in v2.0 and is not optional: without it the body is an
+impersonation primitive, and `actionsTaken[]` would name whoever the caller
+claimed to be. The two conditions are counted separately in observability
+(`BEFE-FraudAlert-HLD-LLD.md` §6.7) precisely because one of them means
+"a member tried an action they may not take" and the other means
+"somebody sent another member's number".
 
 ---
 
@@ -205,6 +248,7 @@ Read state has no FSC endpoint and gets no BEFE endpoint either — **a BEFE sur
 | **F-5** | `WARN` vs `NOTIFY_MEMBER` overlap; confirm the product difference or drop one | Product | No |
 | **F-6** | `otpCount` provenance — on-device detection, no reporting API in v2.2 | App + FSC | **Yes for OTP alerts** |
 | **F-7** | No push contract for fraud; `/alarm/incoming` looks intended but no fraud `alarmType` is documented | FSC | **Yes — polling alone is not a safety feature** |
+| **F-11** | No `availableActions` on the fraud read: a user can press a button that then fails `409` / `501`. Accepted consequence of the field-for-field payload; the rule table in the HLD §6.2 is each client's copy of the server's rules | App + Product | No — measure the `409`/`501` rate in pilot |
 | **F-8** | 502 is `SH-50302` in Layer-1/2 and the Fraud BEFE but `SH-50303` in Protection. Pre-existing; one should move | BEFE | No |
 | **P-1** | Per-member website lists impossible in Whalebone *(carried, unchanged)* | Whalebone | **Yes for that screen** |
 
@@ -219,9 +263,9 @@ Read state has no FSC endpoint and gets no BEFE endpoint either — **a BEFE sur
 | `fsc-swagger-v2.2.json` / `.html` | **New** — downstream contract of record |
 | `befe-layer1-swagger.json` / `.html` | v1.3 → **v1.4** |
 | `befe-layer2-swagger.json` / `.html` | v1.4 → **v1.5** |
-| `befe-fraud-swagger.json` / `.html` | **New** — v1.0 |
+| `befe-fraud-swagger.json` / `.html` | **New** — v2.0, field-for-field with FSC's `SpamAlertInfo` and `RequestSpamAlertActionPojo` |
 | `tools/apply-fsc-v22.py` | **New** — idempotent patcher; the enum maps live in it as reviewable code |
-| `tools/build-befe-fraud-swagger.py` | **New** — generator; the JSON is derived |
+| `tools/build-befe-fraud-swagger.py` | **New** — generator; the JSON is derived, and the build fails if the payloads drift from `fsc-swagger-v2.2.json` |
 | `tools/validate-befe-specs.py` | **New** — all four specs + the cross-spec invariants |
 | `tools/swagger_html.py` | **New** — one Swagger-UI wrapper for every spec |
 

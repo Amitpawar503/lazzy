@@ -16,7 +16,7 @@
 </style>
 
 </head><body><h1>FSC Swagger v2.2 → BEFE Impact Analysis</h1>
-<p><strong>Date</strong> 8 December 2026 · <strong>Downstream</strong> <code>fsc-swagger-v2.2.json</code> (was v2.1) · <strong>Specs touched</strong> <code>befe-layer1-swagger.json</code> v1.3 → <strong>v1.4</strong>, <code>befe-layer2-swagger.json</code> v1.4 → <strong>v1.5</strong>, <strong>new</strong> <code>befe-fraud-swagger.json</code> v1.0</p>
+<p><strong>Date</strong> 9 December 2026 · <strong>Downstream</strong> <code>fsc-swagger-v2.2.json</code> (was v2.1) · <strong>Specs touched</strong> <code>befe-layer1-swagger.json</code> v1.3 → <strong>v1.4</strong>, <code>befe-layer2-swagger.json</code> v1.4 → <strong>v1.5</strong>, <strong>new</strong> <code>befe-fraud-swagger.json</code> <strong>v2.0</strong></p>
 <p>FSC v2.2 says it added fraud APIs, added per-member services, &quot;corrected few variable names&quot;, and regrouped device-status signals. Three of those four are small. One of them — the variable names — breaks every downstream parser BEFE has.</p>
 <hr>
 <h2>1. What actually changed</h2>
@@ -321,7 +321,7 @@ NOT_SUBSCRIBED                          → pack state; not derivable from FSC v
 <p><strong>Still unsourced in Layer-2:</strong> the SOS <code>LOCATION</code> action (FSC's <code>triggerSosAction</code> is <code>CREATE | ACKNOWLEDGE | RESOLVE</code> — no location-update endpoint exists, <strong>open item N-3</strong>), <code>SosResponder.status = Responding</code>, and <code>escalatedToCircle</code>.</p>
 <hr>
 <h2>5. Fraud alerts: can they live in Layer-1 or Layer-2?</h2>
-<p><strong>No. Separate BEFE — <code>befe-fraud-swagger.json</code> v1.0.</strong> Four reasons, in order of how much they'd hurt:</p>
+<p><strong>No. Separate BEFE — <code>befe-fraud-swagger.json</code> v2.0.</strong> Four reasons, in order of how much they'd hurt:</p>
 <p><strong>1. It is live call state, and Layer-1 is a cache.</strong> <code>callTimerSeconds</code> and <code>otpCount</code> change every second while a call is up. Layer-1 <code>/home</code> is an aggregate served with an ETag. Putting a per-second field inside an ETagged response means the validator misses on every single request — the cache stops being a cache and the busiest screen in the app starts polling hardest. The fraud read is <code>Cache-Control: no-store</code> with a server-sent <code>pollAfterSeconds</code>. <strong>Opposite cache headers cannot share an endpoint.</strong></p>
 <p><strong>2. The write is responder-only and acts on someone else's phone.</strong> <code>END_CALL</code> ends another member's live call; <code>BLOCK_NUMBER</code> blocks a number for them. Layer-1 is read-only. Layer-2's writes are a member acting on their own check-in or their own SOS. Neither carries that authority, and folding fraud in would widen the authorisation surface of two live specs at once — and FSC performs <strong>no actor authorisation at all</strong>, so the responder check has to be ours.</p>
 <p><strong>3. Layer-1 ships on handsets.</strong> It is live with a flat envelope against shipped builds. A new resource there means editing a handset contract to ship a new feature. A separate spec uses the wrapped envelope every BEFE written since uses, and ships without touching Layer-1 — which is exactly what &quot;must not impact the current flow&quot; is asking for.</p>
@@ -336,35 +336,107 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 </code></pre>
 <p><code>AlertSummary.alertType</code> already had <code>FRAUD_SPAM</code>; <code>activeAlertsCount</code> already counted it; FSC history already returns <code>eventType: FRAUD</code>. <strong>Zero new fields in Layer-1, zero in Layer-2.</strong> The boundary is easy to state: live state in the Fraud BEFE, settled history in Layer-1.</p>
 <p>The validator enforces both halves — it fails if the handoff field disappears, and it fails if <code>callTimerSeconds</code>, <code>callActive</code> or <code>otpCount</code> ever leak into Layer-1.</p>
-<h3>Two operations, 1:1 with the downstream</h3>
+<h3>Two operations, 1:1 with the downstream — and field-for-field with it</h3>
 <table>
 <thead>
 <tr>
 <th>Operation</th>
 <th>Downstream</th>
-<th>Notes</th>
+<th>Payload</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>GET /fraud-alerts</code></td>
-<td><code>GET /fraud/alert/fetch</code> + UCM</td>
-<td>Live list, or one by <code>alertId</code>. <code>no-store</code>, <code>pollAfterSeconds</code> ∈ {5, 60, 0}</td>
+<td><code>GET /fraud/alert/fetch</code></td>
+<td><code>SpamAlertInfo</code> (13 fields, unchanged) + <code>actionsTaken[]</code></td>
 </tr>
 <tr>
 <td><code>POST /fraud-alerts</code></td>
 <td><code>POST /fraud/alert/action</code></td>
-<td>Two sections: <code>actions[]</code> (responder-only) and <code>read[]</code> (per-viewer badge state, no downstream)</td>
+<td><code>RequestSpamAlertActionPojo</code>, forwarded as-is</td>
 </tr>
 </tbody>
 </table>
-<p>The write uses the <strong>same shape as <code>POST /protection</code></strong> — sections, each an array of items that name their own subject:</p>
-<pre><code class="language-json">{ &quot;actions&quot;: [ {&quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;action&quot;: &quot;WARN&quot;, &quot;message&quot;: &quot;…&quot;} ],
-  &quot;read&quot;:    [ {&quot;alertId&quot;: &quot;SPM-88197&quot;, &quot;read&quot;: true} ] }
+<p>The read returns exactly the fields FSC returns, in FSC's own order and under
+FSC's own names, plus <code>actionsTaken[]</code> — the responder log <code>SpamAlertInfo</code> does
+not carry (<strong>F-4</strong>). The write body is exactly <code>RequestSpamAlertActionPojo</code>:</p>
+<pre><code class="language-json">{ &quot;alertId&quot;: &quot;SPM-88213&quot;, &quot;responderMsisdn&quot;: &quot;9810000001&quot;, &quot;action&quot;: &quot;WARN&quot;,
+  &quot;actionTimestamp&quot;: &quot;2026-12-09T04:45:40.626Z&quot;, &quot;message&quot;: &quot;Don't share any OTP&quot;,
+  &quot;additionalData&quot;: null }
 </code></pre>
-<p>Every item names its own <code>alertId</code> unconditionally, so there is no field that is required for some actions and meaningless for others — the defect finding <strong>F-5</strong> flagged in <code>CheckinActionRequest</code> (12 fields, 1 required, 5 actions) is not repeated. <code>read: true</code> is a state named for what it does, matching Protection's <code>blocked</code> / <code>listed</code> / <code>enabled</code>; <code>action</code> stays a verb because sending a warning to a person is an event, not a state to converge on (<code>WARN</code> and <code>NOTIFY_MEMBER</code> both leave the alert <code>Warned</code>).</p>
-<p>Read state has no FSC endpoint and gets no BEFE endpoint either — <strong>a BEFE surface wider than the downstream it fronts is a surface somebody has to justify later.</strong> The cost, stated rather than hidden: authorisation is evaluated per section, not per endpoint. <code>actions</code> requires a responder or admin; <code>read</code> requires only circle membership, because it notifies nobody and changes no alert.</p>
-<p><code>availableActions[]</code> on the read is the other half of that: the server states which actions are valid for the alert's current state, so the client never has to work out whether <code>END_CALL</code> applies, and an invalid combination is unrepresentable rather than rejected.</p>
+<p><strong>Both are build-enforced, not just documented.</strong> <code>tools/build-befe-fraud-swagger.py</code>
+asserts the field lists, the required list and the <code>action</code> enum against
+<code>fsc-swagger-v2.2.json</code> and refuses to emit the spec if any of them drift;
+<code>tools/validate-befe-specs.py</code> repeats the check against the committed JSON, so a
+hand-edit is caught too. That is the same technique the de-pluralisation renames
+got in §3: make the drift fail the build rather than return a null at runtime.</p>
+<h4>What an earlier cut had, and why it went</h4>
+<table>
+<thead>
+<tr>
+<th>v1.0 → v1.1</th>
+<th>v1.1 → v2.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Three operations (<code>GET</code>, <code>POST /{alertId}/actions</code>, <code>POST /read</code>) collapsed to two, because <code>POST /read</code> had no downstream at all</td>
+<td>Two operations kept, but both payloads pinned to the downstream</td>
+</tr>
+<tr>
+<td>Read state became a <code>read[]</code> section of the single write</td>
+<td>Read state removed entirely: it had no FSC field and no longer has a BEFE one. The badge is per-device, in app storage</td>
+</tr>
+<tr>
+<td><code>actions[]</code> stayed a batch</td>
+<td>One action, one alert, one downstream call. The batch shape no longer validates</td>
+</tr>
+</tbody>
+</table>
+<p>Six composed fields went with it — <code>membershipId</code>, <code>memberDisplayName</code>,
+<code>narrative</code>, <code>availableActions</code>, <code>unread</code>, <code>startedAt</code>, plus <code>activeCount</code> on the
+container — and <code>additionalData</code> came back, because FSC returns it.</p>
+<p><strong>Three jobs moved to the client</strong>, and they are the real content of this change:</p>
+<table>
+<thead>
+<tr>
+<th>Job</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deciding which buttons apply (was <code>availableActions</code>)</td>
+<td>The app derives them from <code>status</code> and <code>callActive</code>. <code>409 SH-40904</code> / <code>501 SH-50101</code> are now the only guard, and they arrive after the user has pressed — <strong>F-11</strong>. The rule table lives in <code>BEFE-FraudAlert-HLD-LLD.md</code> §6.2 so each client implements the server's rules rather than its own</td>
+</tr>
+<tr>
+<td>Naming the member (was <code>membershipId</code> + <code>memberDisplayName</code>)</td>
+<td>The app matches <code>memberMsisdn</code> against the circle it already holds from Layer-1 <code>/home</code>. <strong>This forced <code>memberMsisdn</code> to be returned unmasked</strong> — masking it while removing the id would leave the app unable to say which relative the alert is about. Full MSISDNs still never reach a log</td>
+</tr>
+<tr>
+<td>The unread badge (was <code>unread</code>)</td>
+<td>Per-device, in app storage. No cross-device sync</td>
+</tr>
+</tbody>
+</table>
+<h4>The one thing that got riskier, not just smaller</h4>
+<p><code>responderMsisdn</code> is now in the request body, because that is where FSC takes it.
+In v1.x the responder was resolved from the token and never appeared in the
+request, so acting as somebody else was <strong>unrepresentable</strong>. It is now
+representable, and FSC performs no actor authorisation of any kind — it records
+whatever <code>responderMsisdn</code> it is sent. So BEFE must check two things before
+forwarding, both returning <code>403 SH-40302</code>:</p>
+<ol>
+<li><code>responderMsisdn</code> is the authenticated caller's own number.</li>
+<li>that caller is a responder or admin in the circle.</li>
+</ol>
+<p>Check 1 is new in v2.0 and is not optional: without it the body is an
+impersonation primitive, and <code>actionsTaken[]</code> would name whoever the caller
+claimed to be. The two conditions are counted separately in observability
+(<code>BEFE-FraudAlert-HLD-LLD.md</code> §6.7) precisely because one of them means
+&quot;a member tried an action they may not take&quot; and the other means
+&quot;somebody sent another member's number&quot;.</p>
 <hr>
 <h2>6. Open items</h2>
 <table>
@@ -444,6 +516,12 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 <td><strong>Yes — polling alone is not a safety feature</strong></td>
 </tr>
 <tr>
+<td><strong>F-11</strong></td>
+<td>No <code>availableActions</code> on the fraud read: a user can press a button that then fails <code>409</code> / <code>501</code>. Accepted consequence of the field-for-field payload; the rule table in the HLD §6.2 is each client's copy of the server's rules</td>
+<td>App + Product</td>
+<td>No — measure the <code>409</code>/<code>501</code> rate in pilot</td>
+</tr>
+<tr>
 <td><strong>F-8</strong></td>
 <td>502 is <code>SH-50302</code> in Layer-1/2 and the Fraud BEFE but <code>SH-50303</code> in Protection. Pre-existing; one should move</td>
 <td>BEFE</td>
@@ -482,7 +560,7 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 </tr>
 <tr>
 <td><code>befe-fraud-swagger.json</code> / <code>.html</code></td>
-<td><strong>New</strong> — v1.0</td>
+<td><strong>New</strong> — v2.0, field-for-field with FSC's <code>SpamAlertInfo</code> and <code>RequestSpamAlertActionPojo</code></td>
 </tr>
 <tr>
 <td><code>tools/apply-fsc-v22.py</code></td>
@@ -490,7 +568,7 @@ Layer-1 GET /history?eventType=FRAUD        settled fraud events (unchanged)
 </tr>
 <tr>
 <td><code>tools/build-befe-fraud-swagger.py</code></td>
-<td><strong>New</strong> — generator; the JSON is derived</td>
+<td><strong>New</strong> — generator; the JSON is derived, and the build fails if the payloads drift from <code>fsc-swagger-v2.2.json</code></td>
 </tr>
 <tr>
 <td><code>tools/validate-befe-specs.py</code></td>

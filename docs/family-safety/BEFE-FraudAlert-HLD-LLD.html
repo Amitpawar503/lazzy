@@ -63,6 +63,9 @@ flowchart LR
 <p>Layer-1 (blue) and the Fraud BEFE (red) touch at exactly one point: the <code>alertId</code> the Home screen already carries.</p>
 <hr>
 <h2>2. What BEFE owns that FSC does not have</h2>
+<p>v2.0 pinned the payloads to the downstream field for field, which shortened this
+list to the things that are genuinely BEFE's job rather than the things BEFE
+found convenient to compose.</p>
 <table>
 <thead>
 <tr>
@@ -76,24 +79,47 @@ flowchart LR
 <td>FSC has no notion of it. A fraud alert tells the circle a named relative is on a call with a specific number — call metadata about an adult, shown to their family</td>
 </tr>
 <tr>
-<td><strong>Read state</strong></td>
-<td>Per-viewer, not per-alert. One responder reading an alert must not clear the badge for the rest of the circle</td>
-</tr>
-<tr>
 <td><strong>Action log</strong></td>
-<td><code>SpamAlertInfo</code> carries only the current <code>status</code>. Without our own log the UI cannot say &quot;you warned Mom at 1:42 pm&quot; (open item F-4)</td>
-</tr>
-<tr>
-<td><strong>Narrative copy</strong></td>
-<td>FSC sends no user-facing text. Three places would otherwise invent it — app, push, history — and word it differently</td>
+<td><code>SpamAlertInfo</code> carries only the current <code>status</code>. Without our own log the UI cannot say &quot;you warned Mom at 1:42 pm&quot; (open item F-4). It is the <strong>one field</strong> the read adds to FSC's payload</td>
 </tr>
 <tr>
 <td><strong>Responder authority</strong></td>
-<td>FSC accepts any <code>responderMsisdn</code> sent to it. The check that the caller may act has to be ours</td>
+<td>FSC accepts any <code>responderMsisdn</code> sent to it, and v2.0 puts that field in the request body — so BEFE must check it both ways: that it is the caller's own number, and that the caller may act at all</td>
+</tr>
+<tr>
+<td><strong>Poll cadence</strong></td>
+<td><code>pollAfterSeconds</code> is not derivable from the alerts, and the alternative is every handset choosing its own interval</td>
+</tr>
+<tr>
+<td><strong>Idempotency replay</strong></td>
+<td><code>Idempotency-Key</code> for 24 hours, so a retried <code>WARN</code> does not warn twice</td>
+</tr>
+</tbody>
+</table>
+<p>Dropped in v2.0, with where the job went:</p>
+<table>
+<thead>
+<tr>
+<th>Was BEFE's</th>
+<th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Read state</strong></td>
+<td>Nowhere. Per-device, in app storage. It had no FSC endpoint and no longer has a BEFE field — see §5 of the API contract</td>
+</tr>
+<tr>
+<td><strong>Narrative copy</strong></td>
+<td>Each surface composes its own. The <code>fraud_copy</code> table stays for push and history copy, which are BEFE's own output, not a response field</td>
 </tr>
 <tr>
 <td><strong>Risk → copy map</strong></td>
-<td><code>HIGH / MEDIUM / LOW</code> to colour and wording, versioned so copy changes don't need an app release</td>
+<td>Same: still used to render push text, no longer returned on the read</td>
+</tr>
+<tr>
+<td><strong>Name / id resolution</strong></td>
+<td>The app matches <code>memberMsisdn</code> against the circle it holds from Layer-1 <code>/home</code>. UCM is still called, but only for the responder check</td>
 </tr>
 </tbody>
 </table>
@@ -119,32 +145,37 @@ sequenceDiagram
   S-->>B: granted
   B->>N: GET /fraud/alert/fetch?familyId
   N-->>B: spamAlertInfo[] (MSISDNs, otpCount, callTimerSeconds, status)
-  B->>U: names, relations, responder list
-  U-->>B: "Mom" / M002 · responders
-  B->>S: read state + action log
-  S-->>B: unread=true, actions=[]
-  B->>B: mask MSISDNs · compose narrative · derive availableActions
-  B-->>A: 200 no-store · pollAfterSeconds=5
+  B->>S: action log for these alerts
+  S-->>B: actionsTaken=[]
+  B-->>A: 200 no-store · spamAlertInfo passed through · pollAfterSeconds=5
+  A->>A: match memberMsisdn to Mom from the Layer-1 circle
 
   loop while callActive
     A->>B: GET /fraud-alerts (every 5s)
     B-->>A: callTimerSeconds advancing, otpCount=3
   end
 
-  A->>B: POST /fraud-alerts  actions:[{alertId SPM-88213, action WARN, message}]
-  B->>S: caller is a responder?
-  S-->>B: yes (ADMIN)
-  B->>N: POST /fraud/alert/action {alertId, responderMsisdn, WARN, message}
+  A->>B: POST /fraud-alerts {alertId, responderMsisdn, WARN, message}
+  B->>B: responderMsisdn == authenticated caller?
+  B->>U: is that caller a responder in the circle?
+  U-->>B: yes (ADMIN)
+  B->>N: POST /fraud/alert/action (body forwarded unchanged)
   N-->>B: responseCode 0
   B->>S: append to action log
-  B-->>A: 200 · results[0].alertStatus=Warned · availableActions=[NOTIFY_MEMBER, MARK_SAFE]
+  B->>N: GET /fraud/alert/fetch?alertId (refresh for the response)
+  N-->>B: status=Warned
+  B-->>A: 200 · data.alert refreshed · outcome=APPLIED
 
   N->>N: call ends
   A->>B: GET /fraud-alerts
-  B-->>A: callActive=false · pollAfterSeconds=60 · END_CALL no longer offered
+  B-->>A: callActive=false · pollAfterSeconds=60
+  A->>A: stop offering END_CALL
 
 </div>
-<p>Steps 15–20 are the point of <code>availableActions</code>: the client never computes whether an action applies, so it can neither offer an impossible button nor send an invalid body.</p>
+<p>Three steps carry the weight of v2.0, and two of them are steps the app takes on its own.</p>
+<p><strong>Step 12</strong> is the app naming the member. v1.x returned <code>membershipId</code> and <code>memberDisplayName</code>; v2.0 returns neither, so the app matches <code>memberMsisdn</code> against the circle it already holds from Layer-1 <code>/home</code>. That match is also why <code>memberMsisdn</code> is no longer masked — see §6.4.</p>
+<p><strong>Step 16</strong> is the impersonation check. <code>responderMsisdn</code> arrives in the request body now, so BEFE compares it with the authenticated caller before anything is forwarded; step 17 then checks that caller may act at all. Skip step 16 and the action log names whoever the caller claimed to be.</p>
+<p><strong>Step 28</strong> is the cost of dropping <code>availableActions</code>, stated plainly: nothing tells the app that <code>END_CALL</code> has stopped being valid except <code>callActive</code> going false at step 27, and the app has to notice by itself. Miss it and the user presses a button that returns <code>409</code>.</p>
 <hr>
 <h2>4. Sequence: consent refused</h2>
 <div class="mermaid" id="mmd_2">
@@ -180,17 +211,17 @@ stateDiagram-v2
 
   note right of Active
     callActive=true
-    availableActions:
-    WARN, NOTIFY_MEMBER, MARK_SAFE
-    (END_CALL omitted: F-1)
+    client offers WARN, NOTIFY_MEMBER, MARK_SAFE
+    END_CALL has no downstream (F-1)
   end note
 
   note right of Ended
     callActive=false
-    availableActions: MARK_SAFE
+    client offers MARK_SAFE only
   end note
 
 </div>
+<p>The notes say <em>client offers</em>, not <em>availableActions</em>. v2.0 removed that field, so this state machine is the contract the app has to implement against — which is why it is here and not only in the swagger.</p>
 <p>Once an alert ages out of the live window <code>GET /fraud-alerts</code> returns <code>404 SH-40403</code>. It is not gone — it is in Layer-1 <code>GET /history?eventType=FRAUD</code>, which is the boundary this design keeps: <strong>live state here, settled history there.</strong></p>
 <hr>
 <h2>6. LLD</h2>
@@ -212,15 +243,9 @@ stateDiagram-v2
 <td>life of membership</td>
 </tr>
 <tr>
-<td><code>fraud_alert_read</code></td>
-<td><code>(alert_id, viewer_membership_id)</code></td>
-<td><code>read_at</code></td>
-<td>30 days after alert closes</td>
-</tr>
-<tr>
 <td><code>fraud_action_log</code></td>
 <td><code>(alert_id, seq)</code></td>
-<td><code>action</code>, <code>by_membership_id</code>, <code>at</code>, <code>message</code>, <code>outcome</code>, <code>downstream_code</code></td>
+<td><code>action</code>, <code>by_membership_id</code>, <code>by_msisdn</code>, <code>at</code>, <code>message</code>, <code>outcome</code>, <code>downstream_code</code></td>
 <td>90 days (audit)</td>
 </tr>
 <tr>
@@ -232,25 +257,45 @@ stateDiagram-v2
 <tr>
 <td><code>fraud_copy</code></td>
 <td><code>(alert_type, risk_level, locale, version)</code></td>
-<td>narrative template</td>
+<td>push / history copy template</td>
 <td>versioned</td>
+</tr>
+<tr>
+<td><code>fraud_idempotency</code></td>
+<td><code>(key)</code></td>
+<td>stored write result</td>
+<td>24 h</td>
 </tr>
 </tbody>
 </table>
+<p><code>fraud_alert_read</code> is gone in v2.0: read state has no field on either operation, so there is nothing to persist. <code>fraud_copy</code> stays, but it now feeds push notifications and history copy — BEFE's own output — rather than a <code>narrative</code> field on the read.</p>
+<p><code>fraud_action_log</code> keeps <code>by_msisdn</code> as well as <code>by_membership_id</code>, because <code>actionsTaken[].byMsisdn</code> is what the response returns and the membership id is no longer on the wire. It is stored for 90 days as audit data and <strong>never written to an application log in full</strong>.</p>
 <p><code>fraud_alert_cache</code> is <strong>not</strong> a response cache — the response is <code>no-store</code>. It exists so that marking an alert read, or rendering history copy, does not require a downstream call, and so an FSC blip does not blank a sheet the user is looking at.</p>
-<h3>6.2 Deriving <code>availableActions</code></h3>
+<h3>6.2 Which actions are valid — and who decides now</h3>
+<p>v1.x derived <code>availableActions</code> server-side and returned it. v2.0 does not return
+it, so the same rules have to live in each client. They are written here because
+they are still <strong>the server's rules</strong> — they are what <code>409</code> and <code>501</code> enforce —
+and a client table that disagrees with them is the bug this section exists to
+prevent.</p>
 <pre><code>base = [WARN, NOTIFY_MEMBER, MARK_SAFE, END_CALL, BLOCK_NUMBER]
 
 drop END_CALL        unless callActive                     (nothing to end)
 drop END_CALL        always                                (F-1: no downstream)
 drop BLOCK_NUMBER    always                                (F-2: no downstream)
-drop WARN, NOTIFY_MEMBER  if status in (Safe,)             (already judged benign)
-drop everything      if caller is not a responder/admin    (the actions section
-                                                           is refused anyway; the
-                                                           read section is not)
+drop WARN, NOTIFY_MEMBER  if status == Safe                (already judged benign)
 drop MARK_SAFE       if status == Safe                     (no-op)
+drop everything      if caller is not a responder/admin    (403 SH-40302)
 </code></pre>
-<p>The two <code>always</code> lines are the honest part: both actions are in the contract because FSC accepts them and the product asked for them, and both are withheld from <code>availableActions</code> until something downstream acts on them. A client that sends one anyway gets <code>501 SH-50101</code> rather than silent success — the failure mode that would otherwise be &quot;the button worked and nothing happened&quot;.</p>
+<p>The client can evaluate every line except the last from <code>status</code> and <code>callActive</code>,
+which are both on the read. It <strong>cannot</strong> evaluate the responder check — that
+needs the circle's roles — so a non-responder's buttons are only refused at the
+write, with <code>403 SH-40302</code>. An app that knows the caller's own role from Layer-1
+should hide the buttons too, but the server is what enforces it.</p>
+<p>The two <code>always</code> lines are the honest part: both actions are in the contract
+because FSC accepts them and the product asked for them, and neither does
+anything yet. With no <code>availableActions</code> to withhold them from, <code>501 SH-50101</code> is
+the only thing preventing &quot;the button worked and nothing happened&quot; — recorded as
+<strong>F-11</strong>, to be measured in pilot by the <code>409</code> and <code>501</code> rates.</p>
 <h3>6.3 Poll cadence</h3>
 <table>
 <thead>
@@ -275,8 +320,54 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 </tbody>
 </table>
 <p>Server-sent rather than client-chosen, because the alternative is every handset picking its own interval and the number only moving with an app release. <code>429 SH-42901</code> is returned to a client polling faster than the hint.</p>
-<h3>6.4 Masking</h3>
-<p><code>memberMsisdn</code> and <code>callerMsisdn</code> are masked in every response (<code>98100*****2</code>) and never logged in full. The action log stores <code>by_membership_id</code>, not an MSISDN. The unmasked caller number is never returned to the app at all: the only legitimate use is <code>BLOCK_NUMBER</code>, which BEFE performs server-side from the <code>alertId</code> — so the number has no reason to reach the handset.</p>
+<h3>6.4 MSISDNs and logging</h3>
+<p><strong>This changed in v2.0, and it was forced by the field trim.</strong> With
+<code>membershipId</code> and <code>memberDisplayName</code> removed from the read, <code>memberMsisdn</code> is
+the only thing that tells the app which relative an alert is about. Masking it
+would have left the feature unable to name the person it is warning you about, so
+both MSISDNs are now passed through as FSC sends them.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>v1.x</th>
+<th>v2.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memberMsisdn</code> on the wire</td>
+<td>masked</td>
+<td><strong>unmasked</strong> — the app's only key into its own circle</td>
+</tr>
+<tr>
+<td><code>callerMsisdn</code> on the wire</td>
+<td>masked</td>
+<td>passed through as captured</td>
+</tr>
+<tr>
+<td>in application logs</td>
+<td>never in full</td>
+<td><strong>unchanged: never in full</strong>, masked at the log appender</td>
+</tr>
+<tr>
+<td>in <code>fraud_action_log</code></td>
+<td>membership id only</td>
+<td>membership id <strong>and</strong> MSISDN, as audit data, 90 days</td>
+</tr>
+<tr>
+<td>sent back by the client</td>
+<td>—</td>
+<td>never: <code>BLOCK_NUMBER</code> acts from the <code>alertId</code></td>
+</tr>
+</tbody>
+</table>
+<p>The member's own number is one the app already holds from Layer-1 <code>/home</code>, so
+masking it on this read bought nothing once the id was gone. Masking is now a
+<strong>logging and UI policy</strong>, not a contract feature: the log appender still masks,
+and the UI can mask on screen if the product prefers it. If the caller number
+should stay masked on the wire, that is a one-line change in the FSC client — it
+needs no field and no contract change.</p>
 <h3>6.5 Error mapping</h3>
 <table>
 <thead>
@@ -303,6 +394,11 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 <td></td>
 </tr>
 <tr>
+<td><code>responderMsisdn</code> != authenticated caller</td>
+<td><code>403 SH-40302</code></td>
+<td><strong>BEFE-enforced; FSC does not check.</strong> Without it the body is an impersonation primitive</td>
+</tr>
+<tr>
 <td>caller in circle, not a responder</td>
 <td><code>403 SH-40302</code></td>
 <td>BEFE-enforced; FSC does not check</td>
@@ -310,7 +406,12 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 <tr>
 <td>action invalid for state</td>
 <td><code>409 SH-40904</code></td>
-<td><code>availableActions</code> prevents it</td>
+<td>Nothing prevents it now — the client's rule table is all that keeps the rate low (F-11)</td>
+</tr>
+<tr>
+<td><code>actionTimestamp</code> more than 5 min from server time</td>
+<td><code>400 SH-40001</code></td>
+<td>Client-supplied since v2.0; not trusted into the log</td>
 </tr>
 <tr>
 <td><code>END_CALL</code> / <code>BLOCK_NUMBER</code></td>
@@ -349,11 +450,11 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 </tr>
 <tr>
 <td>UCM unavailable</td>
-<td>serve with <code>memberDisplayName = null</code>; a nameless alert beats no alert</td>
+<td><strong>reads are unaffected</strong> — v2.0 resolves no names. Writes are refused <code>403</code>: the responder check cannot be made, and failing closed is the only safe direction</td>
 </tr>
 <tr>
 <td>store unavailable</td>
-<td>serve FSC data with <code>unread = null</code>, <code>actionsTaken = []</code>; reads degrade, <strong>the <code>actions</code> section is refused</strong> — an unlogged responder action is worse than a failed one. The <code>read</code> section is store-only, so it fails too, reported per item rather than failing the whole write</td>
+<td>serve FSC data with <code>actionsTaken = []</code>; the read degrades, <strong>the write is refused</strong> — an unlogged responder action is worse than a failed one</td>
 </tr>
 <tr>
 <td>FSC action returns 5xx</td>
@@ -362,13 +463,13 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 </tbody>
 </table>
 <h3>6.7 Observability</h3>
-<p>Per request: <code>traceId</code>, <code>familyId</code>, <code>alertId</code>, caller role, action, <code>outcome</code>, FSC latency, cache-served flag. Alerts worth paging on: <code>501</code> rate &gt; 0 (a client is offering a button it should not), <code>412</code> rate climbing (consent capture is broken), fetch p99 &gt; 3 s during active calls, and any <code>403 SH-40302</code> burst (someone is trying actions they may not take).</p>
+<p>Per request: <code>traceId</code>, <code>familyId</code>, <code>alertId</code>, caller role, action, <code>outcome</code>, FSC latency, cache-served flag. Alerts worth paging on: <code>501</code> rate &gt; 0 and <code>409 SH-40904</code> rate climbing (a client's action rules have drifted from the server's — <strong>F-11</strong>, and the metric that decides whether a derived field has to come back), <code>412</code> rate climbing (consent capture is broken), fetch p99 &gt; 3 s during active calls, and any <code>403 SH-40302</code> burst — which since v2.0 means either a non-responder trying actions or <strong>somebody sending another member's <code>responderMsisdn</code></strong>, and the two must be counted separately.</p>
 <h3>6.8 Build order</h3>
 <ol>
-<li><code>GET /fraud-alerts</code> against FSC + UCM, masking, narrative, <code>pollAfterSeconds</code> — read-only, shippable alone</li>
+<li><code>GET /fraud-alerts</code> as a pass-through of <code>spamAlertInfo[]</code>, plus <code>pollAfterSeconds</code> — read-only, no UCM, shippable alone</li>
 <li><code>fraud_consent</code> + the <code>412</code> gate — <strong>before</strong> any pilot, not after</li>
-<li>the <code>read</code> section of <code>POST /fraud-alerts</code> + badge state</li>
-<li>the <code>actions</code> section for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>, with the per-section responder check and the action log</li>
+<li><code>POST /fraud-alerts</code> for <code>WARN</code> / <code>NOTIFY_MEMBER</code> / <code>MARK_SAFE</code>: the impersonation check, the responder check, the action log, and the refresh read that builds the response. <strong>The two checks ship with the endpoint, not after it</strong></li>
+<li><code>actionsTaken[]</code> on the read, from the log written in step 3</li>
 <li>Push integration — needs F-7 resolved</li>
 <li><code>END_CALL</code> / <code>BLOCK_NUMBER</code> — needs F-1 / F-2, plus a legal basis for acting on a third party's call</li>
 </ol>
@@ -400,6 +501,10 @@ drop MARK_SAFE       if status == Safe                     (no-op)
 <tr>
 <td><strong>Consent capture</strong></td>
 <td>Needs a product decision on where consent is asked (circle join vs first alert) before step 2</td>
+</tr>
+<tr>
+<td><strong>F-11 no <code>availableActions</code></strong></td>
+<td>Does not block build. Each client carries the §6.2 rule table, and a drift between a client's copy and the server's shows up as a <code>409</code> rate rather than a wrong answer</td>
 </tr>
 </tbody>
 </table>
