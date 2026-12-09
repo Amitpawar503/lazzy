@@ -125,12 +125,7 @@ sequenceDiagram
         else Summary API not live yet
             BEFE->>WB: GET /management/subscriptions/{familyId}/devices
             WB-->>BEFE: devices + tags
-            loop per provisioned member — parallel, bounded
-                BEFE->>WB: GET /management/devices/{msisdn}/filter
-                BEFE->>WB: GET /management/devices/{msisdn}/applications
-                BEFE->>WB: GET /management/devices/{msisdn}/scheduled-filter
-            end
-            Note over BEFE: source = DEVICE_APIS — 1 + 3n calls
+            Note over BEFE: source = DEVICE_APIS — 1 call, tags only<br/>feature status = UNKNOWN (no on-device signal)
         end
         BEFE->>ST: enabledAt · enabledBy · consent per member/service
         ST-->>BEFE: lifecycle rows
@@ -139,7 +134,9 @@ sequenceDiagram
     end
 ```
 
-The branch at step 5 is the single biggest optimisation available in the integration — **16 downstream calls to 1** for a five-member family — and **it is not ours to build.** It is gated on Whalebone shipping the Summary API. The contract is identical on both paths; only `source` changes, so the app ships once and the improvement lands server-side with no client release. Track it as a dependency, not as work.
+Both branches cost **one** downstream call for the view page. The Summary API's value here is not fewer calls — it is **real feature status**: in fallback, tags tell you a service is on but nothing tells you whether the feature is actually ACTIVE, BLOCKED or NOT_CONFIGURED, so status is `UNKNOWN`. The Summary API returns the true status in that same one call. It **is not ours to build** — it is gated on Whalebone shipping the endpoint — and the contract is identical on both paths, only `source` and the resolved status change, so the app ships once and the fidelity lands server-side with no client release.
+
+**Why the view page does not fan out per member.** An earlier cut fetched `/filter`, `/applications` and `/scheduled-filter` for every member on the view page — `1 + 3n` calls — to derive a partial status. It was dropped: those reads still cannot produce the real ACTIVE/BLOCKED signal (only the Summary API can), so paying `3n` to turn some `UNKNOWN`s into `NOT_CONFIGURED` on a screen that is about to be replaced by the Summary API is poor value. The per-member reads belong to the member settings screen (§5) and are paid only when a member is opened. The trade is explicit: the fallback view shows services on/off with status `UNKNOWN`, rendered "status unavailable", for one call instead of `1 + 3n`.
 
 A member that returns `404` from `GET /management/devices/{msisdn}` is **not an error** — it has simply never had a service enabled. It renders as `provisioned: false`, "Not turned on".
 
@@ -242,9 +239,30 @@ sequenceDiagram
     end
 ```
 
-**Why the pre-read is not optional.** Every Whalebone PUT here replaces the whole object. A pass-through of `{"categories":[{"SOCIAL_MEDIA":true}]}` would send a `contents` array of two entries and Whalebone would treat the other eighteen as **not blocked** — silently switching off adult-content filtering, the device-safety threat types, and `advertisement`, which *is* ad blocking. One toggle would disable three services. That is the single highest-severity trap in this integration, and the read-modify-write engine exists to make it unreachable from the app.
+**One `GET`, one `PUT` — and no pre-flight `GET device`.** The write makes exactly the calls it needs to change state: `GET …/filter` then `PUT …/filter`, and the same for `applications`. There is no `GET device` first to check whether the member is provisioned — `GET …/filter` returns the same `404` (→ `SH-40402`) if they are not, so a pre-flight would spend a round-trip to learn what the read is about to tell it. **The pre-*read* is not the same thing and is not optional.** Every Whalebone PUT here replaces the whole object. A pass-through of `{"categories":[{"SOCIAL_MEDIA":true}]}` would send a `contents` array of two entries and Whalebone would treat the other eighteen as **not blocked** — silently switching off adult-content filtering, the device-safety threat types, and `advertisement`, which *is* ad blocking. One toggle would disable three services. That is the single highest-severity trap in this integration, and the read-modify-write engine exists to make it unreachable from the app.
 
 **Why one write endpoint.** As two endpoints, the save above could leave filter applied and apps failed with no way to express it. Here `status: PARTIAL` and `results[]` name exactly which section failed and why. Nothing is rolled back — Whalebone has no transaction — so reporting precisely is the honest alternative to pretending.
+
+---
+
+## 5a. Downstream call budget
+
+Every count is BEFE-to-Whalebone; the app always makes one call. The governing rule is **never make a downstream call whose only job is to predict the next call's `404`**. `GET device`, `GET …/filter`, `GET …/applications` and `GET …/scheduled-filter` all `404` identically on an unprovisioned member, so the provisioning check lives inside the resource call, not in a pre-flight before it.
+
+| Flow | Downstream calls | Count |
+|---|---|---|
+| Read one feature (`include=FILTER`/`APPS`/`SCHEDULE`) | `GET …/filter` | **1** |
+| Member settings screen (all sections) | `/filter` + `/applications` + `/scheduled-filter`, parallel | **3** |
+| Change content filter / threats / ads | `GET …/filter` + `PUT …/filter` | **2** |
+| Change apps | `GET …/applications` + `PUT …/applications` | **2** |
+| Save schedule | `PUT …/scheduled-filter` (full replace; `GET` only to merge a partial) | **1–2** |
+| Service on/off, device exists | `GET device` + `PUT device` | **2** |
+| Service on, first time | `POST device` (+ lazy `POST subscription`) | **1–3, once** |
+| Family view page | Summary API, else `GET /subscriptions/{familyId}/devices` | **1** |
+
+Two structural facts hold the counts down. **One `/filter` object** carries Device Safety (`threats[]`), Parental content filtering (`contents[]`) and Ad Blocking (`advertisement`), so a write changing all three is one `GET` + one `PUT` = 2, not 2×3 — the read-modify-write engine merges the three sections onto the single object it already read. **Four independent objects** (device tags, `/filter`, `/applications`, `/scheduled-filter`) mean a four-section `POST /protection` fans out in parallel to at most four `GET`+`PUT` pairs and the app waits on the slowest, not the sum.
+
+The only residual pre-flight is on the **first** ENABLE (§4): `GET subscription` / `GET device` before the `POST`s, kept because Whalebone's create-on-conflict semantics are undocumented (register item **W-4**). It costs one extra call once per device lifetime and touches none of the read or settings-write counts above. The full binding, including the lazy-create version that removes it, is in `BEFE-Protection-Flow-and-API-Binding.md`.
 
 ---
 
@@ -474,7 +492,7 @@ The Whalebone key stays in the Channel BE credential proxy. The app receives onl
 | **W-1** | `url-events-api.yaml`. | Whalebone | `sourceChannel` returns `UNKNOWN`; the scam-link detail screen ships degraded. |
 | **W-2** | `/events/search` response field list. | Whalebone | Field mapping is inferred; risk of integration-week rework. |
 | **W-3** | The family device limit number. | Whalebone | `409 SH-40902` has no message a user can act on. |
-| **—** | Summary API delivery date. | Whalebone | View page stays at 1+3n. No contract change when it lands. |
+| **—** | Summary API delivery date. | Whalebone | View page stays at 1 call but feature status stays `UNKNOWN` until it lands. No contract change when it does. |
 | **—** | Device Management auth scheme. | Whalebone | **Unverified** — `Wb-Access-Key`/`Wb-Secret-Key` is confirmed for Events/Content only and assumed for Device Management. `apidocs.whalebone.io` was unreachable from the build environment. |
 
 ## 13. Build order

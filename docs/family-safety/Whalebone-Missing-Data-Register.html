@@ -14,7 +14,7 @@
   .mermaid{background:#fff;text-align:center;margin:16px 0}
   a{color:#b30000}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
 </head><body><h1>Whalebone — Missing Data Register (what we have vs. what we do not)</h1>
 <table>
 <thead>
@@ -163,6 +163,12 @@
 <td><strong>The family device limit (the number)</strong></td>
 <td>Exceeding it returns <code>TOO_MANY_RECORDS</code>, and we must show a real message. &quot;You can add up to N&quot; cannot be written without N.</td>
 <td>Member add; <code>409 SH-40902</code></td>
+</tr>
+<tr>
+<td><strong>W-4</strong></td>
+<td><strong>Create-on-conflict semantics for <code>POST /subscriptions</code> and <code>POST /devices</code></strong></td>
+<td>To drop the provisioning pre-flight (<code>GET</code> before <code>POST</code>), BEFE must know that creating an already-existing subscription or device returns a distinguishable &quot;already exists&quot; response rather than duplicating or erroring opaquely. Undocumented. Until confirmed, the first ENABLE keeps the <code>GET</code>-before-<code>POST</code> pre-flight — correct, one call heavier on the first enable only.</td>
+<td>First ENABLE provisioning; <code>BEFE-Protection-Flow-and-API-Binding.md</code> §6</td>
 </tr>
 </tbody>
 </table>
@@ -555,5 +561,10 @@
 </tbody>
 </table>
 
-<script>mermaid.initialize({startOnLoad:true,theme:'neutral',securityLevel:'loose'});</script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
 </body></html>

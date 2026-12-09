@@ -1,0 +1,378 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+
+</head><body><h1>BEFE Protection — Flow &amp; API Binding (App → Channel BE → Whalebone)</h1>
+<p><strong>Scope</strong> Device Safety · Parental Control · Ad Blocking · Allow/Deny · Activity · the Summary (view) page
+<strong>Swagger</strong> <code>befe-swagger.json</code> v3.1 · <strong>Design</strong> <code>BEFE-Protection-HLD-LLD.md</code> · <strong>Downstream</strong> Whalebone Device Management <code>/3</code>, Events/Content <code>/2</code>, Airtel UCM</p>
+<p>This document answers one question the integration keeps raising:</p>
+<blockquote>
+<p>For a single app action — &quot;block this category&quot;, &quot;turn on Device Safety&quot;, &quot;open the settings screen&quot; — how many Whalebone calls does Channel BE actually make, and can the count come down?</p>
+</blockquote>
+<p>The short answer: <strong>every read is one downstream call, every write is two, and nothing is three.</strong> The flows that looked like three calls were pre-flighting a <code>GET device</code> to find out whether the device exists — a question the next call already answers with its own <code>404</code>. That pre-flight is removed. The rest of this doc is the per-flow binding that proves it.</p>
+<hr>
+<h2>1. The rule that sets the call count</h2>
+<p><strong>Never make a downstream call whose only purpose is to predict the next call's <code>404</code>.</strong></p>
+<p>Whalebone has no &quot;does this device exist?&quot; endpoint that is cheaper than simply asking for the thing you want. <code>GET /management/devices/{msisdn}</code>, <code>GET …/filter</code>, <code>GET …/applications</code> and <code>GET …/scheduled-filter</code> <strong>all return the same <code>404</code></strong> when the member has never enabled a service. So a settings flow that opens with <code>GET device</code> purely to check provisioning spends a round-trip to learn what the very next call would have told it.</p>
+<p>BEFE drops that pre-flight. The per-resource call's own <code>404</code> is the provisioning signal, mapped to <strong><code>SH-40402</code> &quot;member is not provisioned — enable a service first.&quot;</strong> One consequence, stated so it is not a surprise: the provisioning check now happens <em>inside</em> the resource call, so a settings <strong>write</strong> on an unprovisioned device fails on the <code>GET …/filter</code> step with <code>SH-40402</code> rather than on a separate pre-check — same error, same HTTP status, one fewer call.</p>
+<p>The only place <code>GET device</code> survives is the <strong>service toggle</strong>, and there it is not a pre-flight — the device's <code>tags</code> array <em>is</em> the thing being read and modified. That is a genuine read-modify-write, not a provisioning probe.</p>
+<hr>
+<h2>2. The binding at a glance</h2>
+<p>Every BEFE operation, the app action behind it, and the Whalebone calls it makes. <strong>Calls</strong> is the optimised count; <strong>naïve</strong> is the pre-flight-everything count the flows started from.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>App action</th>
+<th>BEFE (Channel BE)</th>
+<th>Whalebone</th>
+<th>Calls</th>
+<th>Naïve</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Open family view page</td>
+<td><code>GET /protection</code></td>
+<td>Summary API</td>
+<td><strong>1</strong></td>
+<td>1</td>
+</tr>
+<tr>
+<td>1b</td>
+<td>…Summary API not live yet</td>
+<td><code>GET /protection</code></td>
+<td><code>GET /subscriptions/{familyId}/devices</code></td>
+<td><strong>1</strong></td>
+<td>1+3n</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Open a member's settings screen</td>
+<td><code>GET /protection?membershipId&amp;include=…</code></td>
+<td><code>GET …/filter</code> + <code>…/applications</code> + <code>…/scheduled-filter</code> (parallel)</td>
+<td><strong>3</strong></td>
+<td>4</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Read one feature (filter / apps / schedule)</td>
+<td><code>GET /protection?membershipId&amp;include=FILTER</code></td>
+<td><code>GET …/filter</code></td>
+<td><strong>1</strong></td>
+<td>2</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Turn a service ON / OFF (device exists)</td>
+<td><code>POST /protection {services}</code></td>
+<td><code>GET device</code> + <code>PUT device</code></td>
+<td><strong>2</strong></td>
+<td>3–4</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Turn a service ON the first time</td>
+<td><code>POST /protection {services}</code></td>
+<td><code>POST device</code> (+ lazy <code>POST subscription</code> on <code>404</code>)</td>
+<td><strong>1–3 once</strong></td>
+<td>4</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Change content filter (threats / content / ads)</td>
+<td><code>POST /protection {filter}</code></td>
+<td><code>GET …/filter</code> + <code>PUT …/filter</code></td>
+<td><strong>2</strong></td>
+<td>3</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Change blocked apps</td>
+<td><code>POST /protection {apps}</code></td>
+<td><code>GET …/applications</code> + <code>PUT …/applications</code></td>
+<td><strong>2</strong></td>
+<td>3</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Save a content schedule</td>
+<td><code>POST /protection {schedule}</code></td>
+<td><code>PUT …/scheduled-filter</code> (+ <code>GET</code> only if merging)</td>
+<td><strong>1–2</strong></td>
+<td>3</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Change several features at once</td>
+<td><code>POST /protection {filter, apps, schedule}</code></td>
+<td>see §5</td>
+<td><strong>≤4</strong></td>
+<td>up to 9</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Read / change allow &amp; deny lists</td>
+<td><code>GET/POST /protection/lists</code></td>
+<td><code>GET</code>/<code>PUT</code> <code>…/whitelist</code>, <code>…/blacklist</code></td>
+<td><strong>2–4</strong></td>
+<td>2–4</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Blocked activity + counts</td>
+<td><code>GET /protection/activity</code></td>
+<td><code>/events</code>, <code>/urlevents</code>, <code>/content/search</code>, <code>/content/stats</code></td>
+<td>per source</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p><code>n</code> = members in the family. Nothing in the steady state costs three calls.</p>
+<hr>
+<h2>3. Device Safety, Parental Control and Ad Blocking share one <code>/filter</code> object</h2>
+<p>This is the single most important fact for the call count, and it is easy to miss because the UI shows three separate services.</p>
+<p>Downstream, <strong>threat types</strong> (Device Safety), <strong>content types</strong> (Parental content filtering) and <strong><code>advertisement</code></strong> (Ad Blocking) are <strong>all fields of the same Whalebone object</strong>, <code>…/devices/{msisdn}/filter</code>:</p>
+<pre><code>GET /management/devices/{msisdn}/filter
+{
+  &quot;threats&quot;:  [ {&quot;malware&quot;: true}, {&quot;phishing&quot;: true}, {&quot;cryptomining&quot;: false}, … ],   ← Device Safety
+  &quot;contents&quot;: [ {&quot;porn&quot;: true}, {&quot;gambling&quot;: true}, {&quot;games&quot;: false},                   ← Parental Control
+                {&quot;advertisement&quot;: true} ]                                                ← Ad Blocking
+}
+</code></pre>
+<p>So a write that changes a parental content category, a device-safety threat type <strong>and</strong> the ad-blocking flag in one go is <strong>still one <code>GET …/filter</code> + one <code>PUT …/filter</code> = 2 calls</strong> — not two per service. BEFE's read-modify-write reads the whole object once, applies every section's delta onto it, and writes it back once.</p>
+<p>This also explains why the pre-read is mandatory and cannot be optimised away. The Whalebone <code>PUT</code> is a <strong>full replacement</strong>: anything omitted from <code>contents</code> is set to <em>not blocked</em>. Send only the one category the user toggled and Whalebone would switch off adult-content filtering, every device-safety threat type, and <code>advertisement</code> — one tap disabling three services. The <code>GET …/filter</code> before the <code>PUT …/filter</code> is what makes that unreachable. Two calls is the floor, not a target to beat.</p>
+<hr>
+<h2>4. Per-service binding</h2>
+<h3>4.1 Device Safety — threat types</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>BEFE</th>
+<th>Whalebone</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read which threats are blocked</td>
+<td><code>GET /protection?membershipId&amp;include=FILTER</code></td>
+<td><code>GET …/filter</code> → <code>threats[]</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Turn the service on/off</td>
+<td><code>POST /protection {services:[{DEVICE_SAFETY, enabled}]}</code></td>
+<td><code>GET device</code> + <code>PUT device</code> (tag <code>device-safety</code>)</td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Change blocked threat types</td>
+<td><code>POST /protection {filter:{threats:[…]}}</code></td>
+<td><code>GET …/filter</code> + <code>PUT …/filter</code></td>
+<td><strong>2</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>4.2 Parental Control — content filter, app blocking, schedule</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>BEFE</th>
+<th>Whalebone</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read content filter</td>
+<td><code>GET …&amp;include=FILTER</code></td>
+<td><code>GET …/filter</code> → <code>contents[]</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Change content filter</td>
+<td><code>POST /protection {filter:{categories:[…]}}</code></td>
+<td><code>GET …/filter</code> + <code>PUT …/filter</code></td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Read blocked apps</td>
+<td><code>GET …&amp;include=APPS</code></td>
+<td><code>GET …/applications</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Change blocked apps</td>
+<td><code>POST /protection {apps:[…]}</code></td>
+<td><code>GET …/applications</code> + <code>PUT …/applications</code></td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Read schedule</td>
+<td><code>GET …&amp;include=SCHEDULE</code></td>
+<td><code>GET …/scheduled-filter</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Save schedule</td>
+<td><code>POST /protection {schedule:[…]}</code></td>
+<td><code>PUT …/scheduled-filter</code> (full replace)</td>
+<td><strong>1–2</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Schedule is the one write that can be <strong>1 call</strong>: Whalebone schedule entries have no id, so there is nothing to merge on — the screen sends the complete schedule and BEFE <code>PUT</code>s it directly, no pre-read. It becomes 2 only if a client sends a partial schedule that BEFE must merge onto the current one.</p>
+<h3>4.3 Ad Blocking</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>BEFE</th>
+<th>Whalebone</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Turn the service on/off</td>
+<td><code>POST /protection {services:[{AD_BLOCKING, enabled}]}</code></td>
+<td><code>GET device</code> + <code>PUT device</code> (tag <code>ad-blocking</code>)</td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Read the ad-blocking flag</td>
+<td><code>GET …&amp;include=FILTER</code></td>
+<td><code>GET …/filter</code> → <code>contents[advertisement]</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Blocked-ad history / counts</td>
+<td><code>GET /protection/activity?type=ADS</code></td>
+<td><code>/content/search</code>, <code>/content/stats</code> (<code>content_types=advertisement</code>)</td>
+<td>per source</td>
+</tr>
+</tbody>
+</table>
+<p>Ad Blocking has no object of its own: on/off is a device <strong>tag</strong>, the blocked flag is the <code>advertisement</code> content type in <code>/filter</code>, and the history is the Content API. There is nothing to add to the surface for it.</p>
+<hr>
+<h2>5. The multi-section write — why it is still ≤ 4, not 9</h2>
+<p><code>POST /protection</code> can carry <code>services</code>, <code>filter</code>, <code>apps</code> and <code>schedule</code> in one call. The naïve fan-out — pre-flight <code>GET device</code>, then <code>GET</code>+<code>PUT</code> per section — is up to nine downstream calls. The optimised engine makes at most four, because the sections map onto only four Whalebone objects and <code>filter</code> is shared:</p>
+<table>
+<thead>
+<tr>
+<th>Section(s) present</th>
+<th>Whalebone objects touched</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>services</code></td>
+<td>device (tags)</td>
+<td><code>GET</code>+<code>PUT</code> device = 2</td>
+</tr>
+<tr>
+<td><code>filter</code> (threats and/or contents and/or ads)</td>
+<td><code>/filter</code></td>
+<td><code>GET</code>+<code>PUT</code> = 2</td>
+</tr>
+<tr>
+<td><code>apps</code></td>
+<td><code>/applications</code></td>
+<td><code>GET</code>+<code>PUT</code> = 2</td>
+</tr>
+<tr>
+<td><code>schedule</code></td>
+<td><code>/scheduled-filter</code></td>
+<td><code>PUT</code> = 1</td>
+</tr>
+</tbody>
+</table>
+<p>The four objects are independent, so BEFE fans out in <strong>parallel</strong> and the app waits on the slowest, not the sum. Reporting is per section: <code>status: PARTIAL</code> with a <code>results[]</code> entry naming each section's outcome, because Whalebone has no transaction and a half-applied write must be told truthfully rather than rolled back.</p>
+<hr>
+<h2>6. Provisioning — the one flow that was genuinely over-calling</h2>
+<p>Turning a service <strong>on for the first time</strong> is where the pre-flight pattern was real, and where the saving is real.</p>
+<p><strong>Before</strong> (pre-flight everything):</p>
+<pre><code>GET  /subscriptions/{familyId}     → 404     (does the family exist?)
+POST /subscriptions {familyId}              (create it)
+GET  /devices/{msisdn}             → 404     (does the device exist?)
+POST /devices {device_id, tags}             (create it)
+</code></pre>
+<p>Four calls, two of them (<code>GET sub</code>, <code>GET device</code>) spent only to learn a <code>404</code> the following <code>POST</code> would surface anyway.</p>
+<p><strong>After</strong> (create, handle the conflict the create itself returns):</p>
+<pre><code>POST /devices {device_id, subscription_id, tags}
+  └─ 2xx                        → done, 1 call
+  └─ &quot;subscription not found&quot;   → POST /subscriptions, then retry the device create
+</code></pre>
+<p>The happy path once a family has ever enabled anything is a single <code>POST device</code>. Subscription creation is paid <strong>lazily</strong>, only when the device create says the subscription is missing, and only ever once per family. After the device exists, every later toggle is the steady-state <code>GET device</code> + <code>PUT device</code> = 2.</p>
+<blockquote>
+<p><strong>One open dependency (register item W-4).</strong> This assumes a <code>POST</code> to an already-existing subscription or device returns a distinguishable &quot;already exists&quot; response rather than duplicating or erroring opaquely. Whalebone's create semantics on conflict are not documented. Until they are confirmed, the <code>GET</code>-before-<code>POST</code> provisioning pre-flight stays as the safe version — it is correct, just one call heavier on the <strong>first</strong> enable only. It never affects the read and settings-write counts in §§2–5, which make no provisioning call at all.</p>
+</blockquote>
+<hr>
+<h2>7. The Summary (view) page — already one call, and the fallback is one too</h2>
+<p><strong>Summary API live</strong> — <code>GET /management/subscriptions/{familyId}/devices/protection-status</code> returns every member, every service and every feature's status in <strong>one call</strong>. This is the single biggest win in the whole integration — one call where the fallback is one-per-member — and <strong>it is not ours to build</strong>: it is gated on Whalebone shipping the endpoint. The BEFE contract is identical on both paths; only <code>data.source</code> changes (<code>SUMMARY_API</code> vs <code>DEVICE_APIS</code>), so the app ships once and the improvement lands server-side with no client release.</p>
+<p><strong>Fallback, Summary API not live</strong> — the family view page is served from <strong><code>GET /subscriptions/{familyId}/devices</code> alone = 1 call</strong>. That returns each member's tags, which is enough to show <em>which services are on</em>. It cannot return each feature's live <em>status</em> (ACTIVE / BLOCKED / NOT_CONFIGURED) — that signal exists only in the Summary API — so in fallback every feature status is <code>UNKNOWN</code>, rendered as &quot;status unavailable&quot;, never as &quot;off&quot;.</p>
+<p>The per-member <code>/filter</code> + <code>/applications</code> + <code>/scheduled-filter</code> reads are <strong>not</strong> made for the view page. They belong to the member settings screen (§2) and are paid only when the user opens a member. Fanning them out on the family view would be <code>1 + 3n</code> calls to produce a status the fallback cannot determine anyway — so the view page does not do it.</p>
+<table>
+<thead>
+<tr>
+<th>View page</th>
+<th>Downstream</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Summary API live</td>
+<td>Summary API</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Fallback</td>
+<td><code>GET /subscriptions/{familyId}/devices</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Member detail (on open)</td>
+<td><code>/filter</code> + <code>/applications</code> + <code>/scheduled-filter</code></td>
+<td><strong>3</strong> (fewer with <code>include</code>)</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>8. What this does and does not change</h2>
+<p><strong>Does not change the BEFE contract.</strong> Every count above is a property of how Channel BE talks to Whalebone. The app sees the same <code>GET /protection</code> / <code>POST /protection</code> surface either way, so this is a server-side change that ships without a client release.</p>
+<p><strong>Does change two things in the wiring, both removals:</strong></p>
+<ol>
+<li>The pre-flight <code>GET device</code> is gone from every read and every settings write. The per-resource <code>404</code> → <code>SH-40402</code> is the provisioning signal.</li>
+<li>The view-page fallback no longer fans out <code>1 + 3n</code>; it serves tags from one call and defers per-member reads to the detail screen.</li>
+</ol>
+<p><strong>Still needs a downstream answer</strong> before the provisioning path (§6) can drop its remaining pre-flight: Whalebone's create-on-conflict semantics (register item <strong>W-4</strong>). This is the only place a <code>GET</code>-before-<code>POST</code> remains, it costs one extra call on the first enable only, and it is isolated there on purpose.</p>
+<hr>
+<h2>9. Do we need all of the v1.0 endpoints?</h2>
+<p>No — and v3.0 already removed them. The five granular v1.0 reads/writes (<code>/protection</code>, <code>/protection/filter</code>, <code>/protection/apps</code>, <code>/protection/schedule</code>, plus the per-feature writes) collapsed into <strong><code>GET /protection</code> + <code>POST /protection</code></strong> with an <code>include</code> selector and a four-section body. The binding tables above are expressed against that surface. The services/filter/apps/schedule split still exists where it belongs — <strong>downstream, inside Whalebone</strong> — but the app no longer sees it, and the call budget is managed in one place rather than re-derived on every screen.</p>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
+</body></html>

@@ -110,6 +110,31 @@ nothing failed. Each carries **`x-nullable: true`**, which swagger-codegen, open
 and swagger-ui honour, so generated clients emit a nullable type rather than rejecting the response
 the API actually sends.
 
+## Downstream call budget
+
+Every count here is BEFE-to-Whalebone; the app always makes one call. **The rule: never make a
+downstream call whose only job is to predict the next call's 404.** `GET device`, `GET …/filter`,
+`…/applications` and `…/scheduled-filter` all return the same 404 on an unprovisioned member, so a
+settings flow does **not** pre-flight `GET device` to check provisioning - the per-resource call's own
+404 is the signal, mapped to `SH-40402`.
+
+| Flow | Downstream | Calls |
+|---|---|---|
+| Read one feature (`include=FILTER`/`APPS`/`SCHEDULE`) | `GET …/filter` (etc.) | **1** |
+| Member settings screen (all four sections) | `/filter` + `/applications` + `/scheduled-filter`, parallel | **3** |
+| Change content filter / threats / ads | `GET …/filter` + `PUT …/filter` | **2** |
+| Change apps | `GET …/applications` + `PUT …/applications` | **2** |
+| Save schedule | `PUT …/scheduled-filter` (full replace; `GET` only to merge) | **1-2** |
+| Service on/off (device exists) | `GET device` + `PUT device` | **2** |
+| Service on, first time | `POST device` (+ lazy `POST subscription`) | **1-3 once** |
+| Family view page | Summary API, else `GET /subscriptions/{familyId}/devices` | **1** |
+
+Device Safety (threats), Parental content filtering (contents) and Ad Blocking (`advertisement`) are
+all fields of the **one** `/filter` object, so a write touching all three is still 2 calls, not 2x3.
+The `GET` before each `PUT` is mandatory, not a pre-flight: the Whalebone PUT is a full replacement,
+and the pre-read is what stops one toggle wiping the sibling settings in the same object. Full binding
+and the provisioning saving: `BEFE-Protection-Flow-and-API-Binding.md`.
+
 ## Open decisions
 
 - **P-1** - Whalebone's allow/deny lists are **family-level only**; there is no `device_id` on
@@ -126,13 +151,14 @@ Design, wiring and change history live beside this spec, not in it:
 `BEFE-Protection-API-Contract-Confluence.md` (request/response detail, error codes, change log) ·
 `BEFE-Protection-HLD-LLD.md` (block diagram, sequence flows, LLD) ·
 `BEFE-Whalebone-Wiring-CrossCheck.md` (every downstream call verified) ·
-`BEFE-POST-Body-Consumability-Review.md` (why the bodies look like this).
+`BEFE-POST-Body-Consumability-Review.md` (why the bodies look like this) ·
+`BEFE-Protection-Flow-and-API-Binding.md` (App -> Channel BE -> Whalebone, per-flow call budget).
 """
 
 spec = {
     "swagger": "2.0",
     "info": {"title": "Airtel Family Safety - BEFE (Guardian) Protection API",
-             "version": "3.0", "description": DESC},
+             "version": "3.1", "description": DESC},
     "host": "guardian.airtel.com",
     "basePath": "/befe/fsc/v1",
     "schemes": ["https"],
@@ -242,10 +268,13 @@ P["/protection"] = {"get": {
         "Replaces five v1.0 reads (`/protection`, `/filter`, `/apps`, `/schedule`, `/lists`). What comes "
         "back is controlled by `include`.\n\n"
         "**Family view page** - `GET /protection` (no params). Members, which services are on, and each "
-        "feature's status. Served from the Whalebone **Summary API** in one downstream call when it is live "
-        "(`source: SUMMARY_API`); until then from `GET /subscriptions/{familyId}/devices` plus per-member "
-        "reads (`source: DEVICE_APIS`, 1+3n calls). **The contract does not change when the Summary API "
-        "ships** - only `source` does.\n\n"
+        "feature's status. Served from the Whalebone **Summary API** in **one** downstream call when it is "
+        "live (`source: SUMMARY_API`); until then from `GET /subscriptions/{familyId}/devices` **alone, also "
+        "one call** (`source: DEVICE_APIS`), which gives each member's tags - enough for *which services are "
+        "on*, but not live feature status, so status is `UNKNOWN` in fallback. The per-member `/filter`, "
+        "`/applications` and `/scheduled-filter` reads are **not** made here - they are the settings screen "
+        "below and are paid only when a member is opened. **The contract does not change when the Summary "
+        "API ships** - only `source` does.\n\n"
         "**Member settings screen** - `GET /protection?membershipId=MEM-0002&include=SERVICES,FILTER,APPS,SCHEDULE`. "
         "**One** app round-trip; BEFE fans out to Whalebone in parallel.\n\n"
         "**Guard.** `FILTER`, `APPS` and `SCHEDULE` are per-device downstream, so they **require "
@@ -313,6 +342,11 @@ P["/protection"]["post"] = {
         "**Provisioning is handled.** If the member has no Whalebone device, enabling a service in "
         "this call creates it first - `provisionedNow` and `billableNow` say what happened, so the "
         "app never has to create a device before it can configure one.\n\n"
+        "**Two downstream calls per section, never three.** BEFE does not pre-flight a `GET device` to "
+        "check provisioning - each section's own `GET`/`PUT` (`/filter`, `/applications`, "
+        "`/scheduled-filter`, or `GET device`+`PUT device` for `services`) is the whole flow, and its own "
+        "`404` is `SH-40402`. The sections map to four independent objects and run in parallel, so a write "
+        "touching all four is at most four downstream calls. See `BEFE-Protection-Flow-and-API-Binding.md`.\n\n"
         "**Scope is an explicit list.** `membershipIds` is required with at least one entry. Apply "
         "one change to several members by listing them; 'turn everything off for the whole family' is "
         "that list with every member in it. There is deliberately no `scope: FAMILY` flag: it would "
@@ -640,7 +674,7 @@ D["ProtectionData"] = {"type": "object", "properties": {
     "membershipId": s("string", "Echoed when the request was member-scoped"),
     "scope": s("string", enum=["FAMILY", "MEMBER"]),
     "source": s("string", "Which downstream path served this. SUMMARY_API = one Whalebone call. "
-                          "DEVICE_APIS = the 1+3n fallback. The contract is identical either way.",
+                          "DEVICE_APIS = the tags-only fallback, one call for the view page. The contract is identical either way.",
                 enum=["SUMMARY_API", "DEVICE_APIS", "MIXED"]),
     "catalogueVersion": s("string"),
     "generatedAt": s("string", format="date-time"),

@@ -185,12 +185,7 @@ sequenceDiagram
         else Summary API not live yet
             BEFE->>WB: GET /management/subscriptions/{familyId}/devices
             WB-->>BEFE: devices + tags
-            loop per provisioned member — parallel, bounded
-                BEFE->>WB: GET /management/devices/{msisdn}/filter
-                BEFE->>WB: GET /management/devices/{msisdn}/applications
-                BEFE->>WB: GET /management/devices/{msisdn}/scheduled-filter
-            end
-            Note over BEFE: source = DEVICE_APIS — 1 + 3n calls
+            Note over BEFE: source = DEVICE_APIS — 1 call, tags only<br/>feature status = UNKNOWN (no on-device signal)
         end
         BEFE->>ST: enabledAt · enabledBy · consent per member/service
         ST-->>BEFE: lifecycle rows
@@ -199,7 +194,8 @@ sequenceDiagram
     end
 
 </div>
-<p>The branch at step 5 is the single biggest optimisation available in the integration — <strong>16 downstream calls to 1</strong> for a five-member family — and <strong>it is not ours to build.</strong> It is gated on Whalebone shipping the Summary API. The contract is identical on both paths; only <code>source</code> changes, so the app ships once and the improvement lands server-side with no client release. Track it as a dependency, not as work.</p>
+<p>Both branches cost <strong>one</strong> downstream call for the view page. The Summary API's value here is not fewer calls — it is <strong>real feature status</strong>: in fallback, tags tell you a service is on but nothing tells you whether the feature is actually ACTIVE, BLOCKED or NOT_CONFIGURED, so status is <code>UNKNOWN</code>. The Summary API returns the true status in that same one call. It <strong>is not ours to build</strong> — it is gated on Whalebone shipping the endpoint — and the contract is identical on both paths, only <code>source</code> and the resolved status change, so the app ships once and the fidelity lands server-side with no client release.</p>
+<p><strong>Why the view page does not fan out per member.</strong> An earlier cut fetched <code>/filter</code>, <code>/applications</code> and <code>/scheduled-filter</code> for every member on the view page — <code>1 + 3n</code> calls — to derive a partial status. It was dropped: those reads still cannot produce the real ACTIVE/BLOCKED signal (only the Summary API can), so paying <code>3n</code> to turn some <code>UNKNOWN</code>s into <code>NOT_CONFIGURED</code> on a screen that is about to be replaced by the Summary API is poor value. The per-member reads belong to the member settings screen (§5) and are paid only when a member is opened. The trade is explicit: the fallback view shows services on/off with status <code>UNKNOWN</code>, rendered &quot;status unavailable&quot;, for one call instead of <code>1 + 3n</code>.</p>
 <p>A member that returns <code>404</code> from <code>GET /management/devices/{msisdn}</code> is <strong>not an error</strong> — it has simply never had a service enabled. It renders as <code>provisioned: false</code>, &quot;Not turned on&quot;.</p>
 <hr>
 <h2>4. Sequence — first ENABLE (lazy provisioning + consent + billing)</h2>
@@ -292,8 +288,64 @@ sequenceDiagram
     end
 
 </div>
-<p><strong>Why the pre-read is not optional.</strong> Every Whalebone PUT here replaces the whole object. A pass-through of <code>{&quot;categories&quot;:[{&quot;SOCIAL_MEDIA&quot;:true}]}</code> would send a <code>contents</code> array of two entries and Whalebone would treat the other eighteen as <strong>not blocked</strong> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <em>is</em> ad blocking. One toggle would disable three services. That is the single highest-severity trap in this integration, and the read-modify-write engine exists to make it unreachable from the app.</p>
+<p><strong>One <code>GET</code>, one <code>PUT</code> — and no pre-flight <code>GET device</code>.</strong> The write makes exactly the calls it needs to change state: <code>GET …/filter</code> then <code>PUT …/filter</code>, and the same for <code>applications</code>. There is no <code>GET device</code> first to check whether the member is provisioned — <code>GET …/filter</code> returns the same <code>404</code> (→ <code>SH-40402</code>) if they are not, so a pre-flight would spend a round-trip to learn what the read is about to tell it. <strong>The pre-<em>read</em> is not the same thing and is not optional.</strong> Every Whalebone PUT here replaces the whole object. A pass-through of <code>{&quot;categories&quot;:[{&quot;SOCIAL_MEDIA&quot;:true}]}</code> would send a <code>contents</code> array of two entries and Whalebone would treat the other eighteen as <strong>not blocked</strong> — silently switching off adult-content filtering, the device-safety threat types, and <code>advertisement</code>, which <em>is</em> ad blocking. One toggle would disable three services. That is the single highest-severity trap in this integration, and the read-modify-write engine exists to make it unreachable from the app.</p>
 <p><strong>Why one write endpoint.</strong> As two endpoints, the save above could leave filter applied and apps failed with no way to express it. Here <code>status: PARTIAL</code> and <code>results[]</code> name exactly which section failed and why. Nothing is rolled back — Whalebone has no transaction — so reporting precisely is the honest alternative to pretending.</p>
+<hr>
+<h2>5a. Downstream call budget</h2>
+<p>Every count is BEFE-to-Whalebone; the app always makes one call. The governing rule is <strong>never make a downstream call whose only job is to predict the next call's <code>404</code></strong>. <code>GET device</code>, <code>GET …/filter</code>, <code>GET …/applications</code> and <code>GET …/scheduled-filter</code> all <code>404</code> identically on an unprovisioned member, so the provisioning check lives inside the resource call, not in a pre-flight before it.</p>
+<table>
+<thead>
+<tr>
+<th>Flow</th>
+<th>Downstream calls</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read one feature (<code>include=FILTER</code>/<code>APPS</code>/<code>SCHEDULE</code>)</td>
+<td><code>GET …/filter</code></td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>Member settings screen (all sections)</td>
+<td><code>/filter</code> + <code>/applications</code> + <code>/scheduled-filter</code>, parallel</td>
+<td><strong>3</strong></td>
+</tr>
+<tr>
+<td>Change content filter / threats / ads</td>
+<td><code>GET …/filter</code> + <code>PUT …/filter</code></td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Change apps</td>
+<td><code>GET …/applications</code> + <code>PUT …/applications</code></td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Save schedule</td>
+<td><code>PUT …/scheduled-filter</code> (full replace; <code>GET</code> only to merge a partial)</td>
+<td><strong>1–2</strong></td>
+</tr>
+<tr>
+<td>Service on/off, device exists</td>
+<td><code>GET device</code> + <code>PUT device</code></td>
+<td><strong>2</strong></td>
+</tr>
+<tr>
+<td>Service on, first time</td>
+<td><code>POST device</code> (+ lazy <code>POST subscription</code>)</td>
+<td><strong>1–3, once</strong></td>
+</tr>
+<tr>
+<td>Family view page</td>
+<td>Summary API, else <code>GET /subscriptions/{familyId}/devices</code></td>
+<td><strong>1</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Two structural facts hold the counts down. <strong>One <code>/filter</code> object</strong> carries Device Safety (<code>threats[]</code>), Parental content filtering (<code>contents[]</code>) and Ad Blocking (<code>advertisement</code>), so a write changing all three is one <code>GET</code> + one <code>PUT</code> = 2, not 2×3 — the read-modify-write engine merges the three sections onto the single object it already read. <strong>Four independent objects</strong> (device tags, <code>/filter</code>, <code>/applications</code>, <code>/scheduled-filter</code>) mean a four-section <code>POST /protection</code> fans out in parallel to at most four <code>GET</code>+<code>PUT</code> pairs and the app waits on the slowest, not the sum.</p>
+<p>The only residual pre-flight is on the <strong>first</strong> ENABLE (§4): <code>GET subscription</code> / <code>GET device</code> before the <code>POST</code>s, kept because Whalebone's create-on-conflict semantics are undocumented (register item <strong>W-4</strong>). It costs one extra call once per device lifetime and touches none of the read or settings-write counts above. The full binding, including the lazy-create version that removes it, is in <code>BEFE-Protection-Flow-and-API-Binding.md</code>.</p>
 <hr>
 <h2>6. Sequence — DISABLE, and the schedule side effect</h2>
 <div class="mermaid" id="mmd_4">
@@ -664,7 +716,7 @@ flowchart TD
 <td><strong>—</strong></td>
 <td>Summary API delivery date.</td>
 <td>Whalebone</td>
-<td>View page stays at 1+3n. No contract change when it lands.</td>
+<td>View page stays at 1 call but feature status stays <code>UNKNOWN</code> until it lands. No contract change when it does.</td>
 </tr>
 <tr>
 <td><strong>—</strong></td>
