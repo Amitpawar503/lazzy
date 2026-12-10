@@ -7,11 +7,13 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 def api_wrap(title, data_ref):
     return {"type": "object", "title": title, "description": "Standard BEFE response envelope", "properties": {
         "data": {"$ref": "#/definitions/" + data_ref},
-        "traceId": {"type": "string", "description": "End-to-end trace id (echoes X-Request-Id)"},
-        "status": {"type": "string", "enum": ["SUCCESS", "FAILURE", "PARTIAL"]},
-        "message": {"type": "string"},
-        "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}, "description": "null on success"},
-        "statusCode": {"type": "integer", "format": "int32"},
+        "traceId": {"type": "string", "description": "End-to-end trace id (echoes X-Request-Id)."},
+        "status": {"type": "string", "description": "Overall outcome of the request.",
+                   "enum": ["SUCCESS", "FAILURE", "PARTIAL"]},
+        "message": {"type": "string", "description": "Human-readable summary."},
+        "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"},
+                   "description": "Errors, or null on success."},
+        "statusCode": {"type": "integer", "format": "int32", "description": "HTTP status code."},
     }, "required": ["status", "statusCode"]}
 
 def ok_env(data, msg, status="SUCCESS"):
@@ -260,8 +262,7 @@ P["/protection"]["post"]["responses"]["409"] = {
     "description": "Conflict - the family device limit is reached, or a concurrent write holds the device lock",
     "schema": {"$ref": "#/definitions/ErrorResponse"},
     "examples": {"application/json": err("SH-40902",
-        "Family device limit reached (Whalebone TOO_MANY_RECORDS) - the limit itself is undocumented, "
-        "register item W-3", 409, "membershipIds")}}
+        "Family device limit reached", 409, "membershipIds")}}
 
 # ================= 3. POST /protection/consent =================
 EX_CONSENT = ok_env({"results": [
@@ -413,132 +414,140 @@ def s(t, d=None, **kw):
     o.update(kw); return o
 
 D["ApiError"] = {"type": "object", "properties": {
-    "code": s("string", "SH-xxxxx error code", example="SH-40301"),
-    "message": s("string"), "field": s("string", "Offending field, when applicable")}}
+    "code": s("string", "Machine-readable error code (SH-xxxxx).", example="SH-40301"),
+    "message": s("string", "Human-readable error message."),
+    "field": s("string", "Offending field, when the error is about one.")},
+    "required": ["code", "message"]}
 D["ErrorResponse"] = {"type": "object", "properties": {
-    "data": {"type": "object", "description": "null on failure"},
-    "traceId": s("string"), "status": s("string", enum=["FAILURE"]), "message": s("string"),
-    "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"}},
-    "statusCode": s("integer", format="int32")}}
+    "data": {"type": "object", "description": "Always null on failure."},
+    "traceId": s("string", "End-to-end trace id (echoes X-Request-Id)."),
+    "status": s("string", "Always FAILURE for an error.", enum=["FAILURE"]),
+    "message": s("string", "Summary of what went wrong."),
+    "errors": {"type": "array", "items": {"$ref": "#/definitions/ApiError"},
+               "description": "One entry per error."},
+    "statusCode": s("integer", "HTTP status code.", format="int32")},
+    "required": ["status", "statusCode", "errors"]}
 
-D["Actor"] = {"type": "object", "description": "Who performed the action. BEFE-owned (register item B-2).",
-              "properties": {"membershipId": s("string"), "name": s("string", "Display name from UCM")}}
+D["Actor"] = {"type": "object", "description": "Who performed the action.",
+              "properties": {"membershipId": s("string", "The actor's membership id."),
+                             "name": s("string", "Display name from UCM.")},
+              "required": ["membershipId", "name"]}
 
-D["Consent"] = {"type": "object", "description":
-    "Consent state machine, BEFE-owned (register item B-3). Whalebone has no concept of consent. "
-    "`NOT_REQUIRED` is the admin acting on their own device.",
-    "properties": {"status": s("string", enum=CONSENT),
-                   "requestedAt": s("string", format="date-time"),
-                   "respondedAt": s("string", format="date-time")}}
+D["Consent"] = {"type": "object", "description": "Consent state for one service.",
+    "properties": {"status": s("string", "Current consent state.", enum=CONSENT),
+                   "requestedAt": s("string", "When consent was requested, else null.", format="date-time"),
+                   "respondedAt": s("string", "When the member responded, else null.", format="date-time")},
+    "required": ["status"]}
 
 D["FeatureState"] = {"type": "object", "properties": {
-    "feature": s("string", "Normalised from the Summary API's `name`: `dangerous-domains`, "
-                           "`scam-links`, `content-filter`, `application-blocking`, `ad-blocking`. "
-                           "`SCHEDULE` is BEFE-only - Whalebone reports no feature status for "
-                           "schedules, so it is derived from whether any schedule entry exists.",
-                 enum=FEATURES),
-    "status": s("string", "ACTIVE = working. BLOCKED = blocking right now. NOT_CONFIGURED = service on but "
-                          "nothing selected. DISABLED = service off. UNKNOWN = downstream value we do not "
-                          "recognise.", enum=FEAT_STATUS),
-    "inactivityReason": s("string",
-        "Why it is not ACTIVE. Null when ACTIVE - Whalebone nulls or omits it in that case. This is "
-        "what tells the app to prompt for a permission or for app pairing instead of showing a broken "
-        "toggle.\n\n"
-        "Only three values are **documented** by Whalebone: `INSUFFICIENT_PERMISSIONS`, "
-        "`CONTENT_FILTER_NOT_CONFIGURED`, `APP_FILTER_NOT_CONFIGURED`. The rest are **inferred** from "
-        "the prose describing the `blocked` status ('permissions were not granted, accessibility "
-        "service not running, VPN not allowed') plus BEFE-owned states, and may never be emitted. "
-        "The list is open-ended downstream, so anything unrecognised normalises to `UNKNOWN` rather "
-        "than failing.", enum=INACTIVITY),
-    "blockedCount30d": s("integer", "Rolling 30-day blocked count, or null where no counter exists yet")}}
+    "feature": s("string", "Which feature this status is for.", enum=FEATURES),
+    "status": s("string", "Feature state: ACTIVE, BLOCKED, NOT_CONFIGURED, DISABLED or UNKNOWN.",
+                enum=FEAT_STATUS),
+    "inactivityReason": s("string", "Why the feature is not ACTIVE; null when ACTIVE.", enum=INACTIVITY),
+    "blockedCount30d": s("integer", "Blocks in the last 30 days, or null if not counted.")},
+    "required": ["feature", "status"]}
 
 D["ServiceState"] = {"type": "object", "properties": {
-    "service": s("string", enum=SERVICES),
-    "enabled": s("boolean", "Derived from the Whalebone device tag array"),
-    "enabledAt": s("string", "When this service was turned on. BEFE-owned (register item B-1) - Whalebone "
-                             "stores no timestamp. Drives 'Since 13 Oct'.", format="date-time"),
+    "service": s("string", "Which service this status is for.", enum=SERVICES),
+    "enabled": s("boolean", "True when the service is turned on."),
+    "enabledAt": s("string", "When the service was turned on, else null.", format="date-time"),
     "enabledBy": {"$ref": "#/definitions/Actor"},
     "consent": {"$ref": "#/definitions/Consent"},
-    "features": {"type": "array", "items": {"$ref": "#/definitions/FeatureState"}}}}
+    "features": {"type": "array", "items": {"$ref": "#/definitions/FeatureState"},
+                 "description": "Per-feature status within this service."}},
+    "required": ["service", "enabled", "consent", "features"]}
 
 D["ThreatSetting"] = {"type": "object", "properties": {
-    "threatType": s("string", enum=THREAT_TYPES), "blocked": s("boolean")}}
+    "threatType": s("string", "Which device-safety threat type.", enum=THREAT_TYPES),
+    "blocked": s("boolean", "True when this threat type is blocked.")},
+    "required": ["threatType", "blocked"]}
 
-D["CategorySetting"] = {"type": "object", "description":
-    "A UI content category. `contentTypes` shows which Whalebone content types it expands to, through the "
-    "versioned BEFE category map (register item B-4) - included so the mapping is auditable from the payload "
-    "rather than buried in config.",
+D["CategorySetting"] = {"type": "object", "description": "One content category and its current state.",
     "properties": {
-        "category": s("string", enum=CATEGORIES), "label": s("string", "Display label"),
-        "blocked": s("boolean"),
-        "contentTypes": {"type": "array", "items": s("string", enum=CONTENT_TYPES)},
-        "scheduled": s("boolean", "True when a schedule entry exists for this category")}}
+        "category": s("string", "Which content category.", enum=CATEGORIES),
+        "label": s("string", "Display label for the category."),
+        "blocked": s("boolean", "True when the category is blocked."),
+        "contentTypes": {"type": "array", "items": s("string", "Whalebone content type.", enum=CONTENT_TYPES),
+                         "description": "Whalebone content types this category maps to."},
+        "scheduled": s("boolean", "True when a schedule entry exists for this category.")},
+    "required": ["category", "label", "blocked", "contentTypes", "scheduled"]}
 
 D["FilterSection"] = {"type": "object", "properties": {
     "threats": {"type": "array", "items": {"$ref": "#/definitions/ThreatSetting"},
-                "description": "Device-safety threat types. Note `MALWARE_AND_SCAM_SITES` appears under "
-                               "Parental Control in the Figma but is a threat type downstream - mismatch D-2."},
-    "categories": {"type": "array", "items": {"$ref": "#/definitions/CategorySetting"}}}}
+                "description": "Device-safety threat types and whether each is blocked."},
+    "categories": {"type": "array", "items": {"$ref": "#/definitions/CategorySetting"},
+                   "description": "Content categories and whether each is blocked."}},
+    "required": ["threats", "categories"]}
 
 D["AppSetting"] = {"type": "object", "properties": {
-    "appId": s("string", "Whalebone application id", example="tiktok"),
-    "name": s("string", "Display name. **Whalebone's /applications response fields are undocumented** "
-                        "(register item E-2); BEFE falls back to a local catalogue when only ids come back."),
-    "iconUrl": s("string", "From the BEFE catalogue - Whalebone returns no icons"),
-    "blocked": s("boolean")}}
+    "appId": s("string", "App id.", example="tiktok"),
+    "name": s("string", "Display name of the app."),
+    "iconUrl": s("string", "App icon URL, or null if none."),
+    "blocked": s("boolean", "True when the app is blocked.")},
+    "required": ["appId", "name", "blocked"]}
 D["AppsSection"] = {"type": "object", "properties": {
-    "catalogueVersion": s("string", "Changes when the catalogue changes; lets the app cache it"),
-    "apps": {"type": "array", "items": {"$ref": "#/definitions/AppSetting"}}}}
+    "catalogueVersion": s("string", "Version of the app catalogue, so the app can cache it."),
+    "apps": {"type": "array", "items": {"$ref": "#/definitions/AppSetting"},
+             "description": "Apps and whether each is blocked."}},
+    "required": ["catalogueVersion", "apps"]}
 
 HOUR_PATTERN = "^([01][0-9]|2[0-3]):00$"
 D["ScheduleEntry"] = {"type": "object", "title": "ScheduleEntry",
-    "description": "One blocking window. Used in both directions.",
+    "description": "One blocking window for a content category.",
     "properties": {
         "category": s("string", "Which content category this window applies to.", enum=CATEGORIES),
         "days": {"type": "array", "minItems": 1, "items": s("string", "Day of week.", enum=DAYS),
                  "description": "Days the window applies on."},
-        "startTime": s("string", "Whole hours only - the pattern enforces it, so a bad value fails in "
-                                 "the client rather than as a 400 from Whalebone.",
+        "startTime": s("string", "Window start, whole hours only (HH:00).",
                        example="20:00", pattern=HOUR_PATTERN),
-        "endTime": s("string", "Whole hours only.", example="23:00", pattern=HOUR_PATTERN)},
+        "endTime": s("string", "Window end, whole hours only (HH:00).", example="23:00", pattern=HOUR_PATTERN)},
     "required": ["category", "days", "startTime", "endTime"]}
 D["ScheduleSection"] = {"type": "object", "properties": {
-    "entries": {"type": "array", "items": {"$ref": "#/definitions/ScheduleEntry"}}}}
+    "entries": {"type": "array", "items": {"$ref": "#/definitions/ScheduleEntry"},
+                "description": "The member's blocking windows."}},
+    "required": ["entries"]}
 
 D["ListEntry"] = {"type": "object", "properties": {
-    "domain": s("string"),
-    "addedAt": s("string", "BEFE-owned - Whalebone stores domains only", format="date-time"),
-    "addedByMembershipId": s("string", "BEFE-owned")}}
+    "domain": s("string", "The listed domain."),
+    "addedAt": s("string", "When the domain was added.", format="date-time"),
+    "addedByMembershipId": s("string", "Member who added the domain.")},
+    "required": ["domain", "addedAt", "addedByMembershipId"]}
 D["ListsSection"] = {"type": "object", "properties": {
-    "scope": s("string", enum=["FAMILY"], description="Always FAMILY - see P-1"),
-    "appliesTo": s("string", "Human-readable scope statement the UI must surface"),
-    "allow": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"}},
-    "deny": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"}}}}
+    "scope": s("string", "Always FAMILY - the list has no per-member scope.", enum=["FAMILY"]),
+    "appliesTo": s("string", "Human-readable statement of who the list applies to."),
+    "allow": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"},
+              "description": "Always-allowed domains."},
+    "deny": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"},
+             "description": "Always-blocked domains."}},
+    "required": ["scope", "appliesTo", "allow", "deny"]}
 
 D["MemberProtection"] = {"type": "object", "properties": {
-    "membershipId": s("string"), "name": s("string", "From UCM"),
-    "msisdn": s("string", "Masked per Airtel PII policy"),
-    "relationship": s("string", enum=["SELF", "SPOUSE", "SON", "DAUGHTER", "PARENT", "OTHER"]),
-    "provisioned": s("boolean", "A Whalebone device exists. False = nothing created yet (normal before the "
-                                "first ENABLE); the app shows 'Not turned on'."),
-    "billable": s("boolean", "Billable at Whalebone. Note a device with `tags: []` is **still billable** - "
-                             "only removing the member stops it."),
-    "services": {"type": "array", "items": {"$ref": "#/definitions/ServiceState"}},
+    "membershipId": s("string", "The member's membership id."),
+    "name": s("string", "Member name from UCM."),
+    "msisdn": s("string", "Member MSISDN, masked per PII policy."),
+    "relationship": s("string", "Relationship to the family admin.",
+                      enum=["SELF", "SPOUSE", "SON", "DAUGHTER", "PARENT", "OTHER"]),
+    "provisioned": s("boolean", "True when a Whalebone device exists for the member."),
+    "billable": s("boolean", "True when the member is billable at Whalebone."),
+    "services": {"type": "array", "items": {"$ref": "#/definitions/ServiceState"},
+                 "description": "Each service and its status."},
     "filter": {"$ref": "#/definitions/FilterSection"},
     "apps": {"$ref": "#/definitions/AppsSection"},
-    "schedule": {"$ref": "#/definitions/ScheduleSection"}}}
+    "schedule": {"$ref": "#/definitions/ScheduleSection"}},
+    "required": ["membershipId", "name", "msisdn", "relationship", "provisioned", "billable", "services"]}
 
 D["ProtectionData"] = {"type": "object", "properties": {
-    "familyId": s("string", "Whalebone subscription_id"),
-    "membershipId": s("string", "Echoed when the request was member-scoped"),
-    "scope": s("string", enum=["FAMILY", "MEMBER"]),
-    "source": s("string", "Which downstream path served this. SUMMARY_API = one Whalebone call. "
-                          "DEVICE_APIS = the tags-only fallback, one call for the view page. The contract is identical either way.",
+    "familyId": s("string", "Whalebone subscription id for the family."),
+    "membershipId": s("string", "Echoed when the request was member-scoped."),
+    "scope": s("string", "Whether this response covers the family or one member.", enum=["FAMILY", "MEMBER"]),
+    "source": s("string", "Which downstream path served this read.",
                 enum=["SUMMARY_API", "DEVICE_APIS", "MIXED"]),
-    "catalogueVersion": s("string"),
-    "generatedAt": s("string", format="date-time"),
-    "members": {"type": "array", "items": {"$ref": "#/definitions/MemberProtection"}},
-    "lists": {"$ref": "#/definitions/ListsSection"}}}
+    "catalogueVersion": s("string", "Version of the category/app catalogues."),
+    "generatedAt": s("string", "When this response was built.", format="date-time"),
+    "members": {"type": "array", "items": {"$ref": "#/definitions/MemberProtection"},
+                "description": "One entry per member in scope."},
+    "lists": {"$ref": "#/definitions/ListsSection"}},
+    "required": ["familyId", "scope", "source", "catalogueVersion", "generatedAt", "members"]}
 D["ProtectionApiResponse"] = api_wrap("ProtectionApiResponse", "ProtectionData")
 
 # ---------- request bodies: one idiom, strict schemas ----------
@@ -549,211 +558,189 @@ def strict(title, desc, props, required):
     return {"type": "object", "title": title, "description": desc, "properties": props,
             "required": required, "additionalProperties": False}
 
-FLAG_RULE = ("The flag is named for what it does - `enabled` for a service, `blocked` for something "
-             "you block, `listed` for list membership.")
-
 D["ServiceToggle"] = strict("ServiceToggle",
-    "Desired state of one service. " + FLAG_RULE,
-    {"service": s("string", "Which service.", enum=SERVICES),
-     "enabled": s("boolean", "true turns it on - provisioning the Whalebone device if needed, which "
-                             "starts billing. false removes the tag; the device stays provisioned and "
-                             "**stays billable**.")},
+    "Desired on/off state of one service.",
+    {"service": s("string", "Which service to change.", enum=SERVICES),
+     "enabled": s("boolean", "true turns the service on (provisioning and billing start if needed); "
+                             "false turns it off.")},
     ["service", "enabled"])
 
 D["ThreatToggle"] = strict("ThreatToggle",
-    "Desired state of one device-safety threat type.",
-    {"threatType": s("string", "Which threat type. Whalebone's list is open-ended; an unrecognised "
-                               "value is rejected rather than silently dropped.", enum=THREAT_TYPES),
-     "blocked": s("boolean", "true blocks it.")},
+    "Desired blocked state of one device-safety threat type.",
+    {"threatType": s("string", "Which threat type to change.", enum=THREAT_TYPES),
+     "blocked": s("boolean", "true blocks the threat type, false allows it.")},
     ["threatType", "blocked"])
 
 D["CategoryToggle"] = strict("CategoryToggle",
-    "Desired state of one content category. BEFE expands the category to Whalebone content types "
-    "through the versioned category map, so the app never names a content type.",
-    {"category": s("string", "Which of the 7 UI content categories.", enum=CATEGORIES),
-     "blocked": s("boolean", "true blocks every content type the category maps to.")},
+    "Desired blocked state of one content category.",
+    {"category": s("string", "Which content category to change.", enum=CATEGORIES),
+     "blocked": s("boolean", "true blocks every content type the category maps to, false allows them.")},
     ["category", "blocked"])
 
 D["AppToggle"] = strict("AppToggle",
-    "Desired state of one app. One entry carries both the app and what should happen to it, so an app "
-    "cannot be asked to be blocked and unblocked in the same body.",
-    {"appId": s("string", "App id from the catalogue returned by `GET /protection?include=APPS`.",
-                example="tiktok"),
-     "blocked": s("boolean", "true blocks it.")},
+    "Desired blocked state of one app.",
+    {"appId": s("string", "App id from the catalogue.", example="tiktok"),
+     "blocked": s("boolean", "true blocks the app, false allows it.")},
     ["appId", "blocked"])
 
 D["FilterWrite"] = strict("FilterWrite",
-    "Content filter and device-safety threat changes. Send only what changes; BEFE merges.",
+    "Content filter and threat changes; send only what changes.",
     {"threats": {"type": "array", "minItems": 1,
                  "items": {"$ref": "#/definitions/ThreatToggle"},
-                 "description": "Device-safety threat types."},
+                 "description": "Threat types to change."},
      "categories": {"type": "array", "minItems": 1,
                     "items": {"$ref": "#/definitions/CategoryToggle"},
-                    "description": "Content categories."}},
+                    "description": "Content categories to change."}},
     [])
 
 D["ProtectionWriteRequest"] = strict("ProtectionWriteRequest",
-    "The single protection write. Same four sections as `GET /protection` returns. Every section is "
-    "an array of `{subject, desiredState}`; omitted sections are untouched. " + FLAG_RULE + "\n\n"
-    "Scope is an explicit list of members, so **every section is valid for every request** - there is "
-    "no field combination that passes the schema and then fails at runtime, and no missing field that "
-    "means 'everyone'.",
-    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string"),
-        "description": "Which members this write applies to. **Required, minimum one.** Apply the "
-                       "same change to several members by listing them; 'turn everything off for the "
-                       "whole family' is this list with every member in it, which the app already has "
-                       "from `GET /protection`. Stating the members explicitly also means a member "
-                       "added between the read and the write is never silently included. The caller "
-                       "must be allowed to manage every member listed."},
+    "A protection write: the members to apply to and any of the four sections to change. Omitted "
+    "sections are left untouched.",
+    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string", "A member id."),
+        "description": "Members to apply this write to; at least one. The caller must be allowed to "
+                       "manage each."},
      "services": {"type": "array", "minItems": 1,
                   "items": {"$ref": "#/definitions/ServiceToggle"},
-                  "description": "Applied as ONE read-modify-write on the device tag array, so two "
-                                 "services cannot drift apart. Mixing true and false in one call is "
-                                 "allowed and atomic."},
+                  "description": "Services to turn on or off."},
      "filter": {"$ref": "#/definitions/FilterWrite"},
      "apps": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/AppToggle"},
-              "description": "Merged onto the current blocked set."},
+              "description": "Apps to block or allow; merged onto the current set."},
      "schedule": {"type": "array", "items": {"$ref": "#/definitions/ScheduleEntry"},
-                  "description": "**REPLACES the whole schedule** - the one section that is not a "
-                                 "merge, because Whalebone schedule entries carry no id to merge on. "
-                                 "`[]` clears it. A schedule only bites on a category that is blocked "
-                                 "in `filter`; BEFE validates that before writing."}},
+                  "description": "Replaces the whole schedule; [] clears it."}},
     ["membershipIds"])
 
 D["WriteResult"] = {"type": "object", "title": "WriteResult", "properties": {
     "section": s("string", "Which section this outcome belongs to.",
                  enum=["SERVICES", "FILTER", "APPS", "SCHEDULE"]),
-    "subject": s("string", "The service, threat type, category or app id this outcome is about - the "
-                           "same value you sent, so results can be matched back without positional "
-                           "guessing.", example="DEVICE_SAFETY"),
-    "status": s("string", "APPLIED = changed. UNCHANGED = already in that state, no downstream write. "
-                          "FAILED = see message and errorCode.",
+    "subject": s("string", "The service, threat type, category or app id this outcome is about.",
+                 example="DEVICE_SAFETY"),
+    "status": s("string", "APPLIED = changed; UNCHANGED = already in that state; FAILED = see errorCode.",
                 enum=["APPLIED", "UNCHANGED", "FAILED"]),
-    "message": s("string", "Including side effects, e.g. 'schedule cleared downstream' when "
-                           "PARENTAL_CONTROL is turned off."),
-    "errorCode": s("string", "SH-xxxxx when status is FAILED, else null.")}}
+    "message": s("string", "Human-readable outcome, including any side effects."),
+    "errorCode": s("string", "Error code when status is FAILED, else null.")},
+    "required": ["section", "subject", "status", "message"]}
 
 D["MemberWriteOutcome"] = {"type": "object", "title": "MemberWriteOutcome", "properties": {
-    "membershipId": s("string"),
-    "provisionedNow": s("boolean", "True when this call created the member's Whalebone device - the "
-                                   "moment billing starts."),
-    "billableNow": s("boolean", "Billing state after the call. Stays true after turning everything "
-                                "off; only removing the member stops it."),
+    "membershipId": s("string", "The member this outcome is for."),
+    "provisionedNow": s("boolean", "True when this call created the member's Whalebone device."),
+    "billableNow": s("boolean", "Billing state after the call."),
     "results": {"type": "array", "items": {"$ref": "#/definitions/WriteResult"},
-                "description": "One entry per subject you sent, for this member."}}}
+                "description": "One entry per subject sent for this member."}},
+    "required": ["membershipId", "provisionedNow", "billableNow", "results"]}
 
 D["ProtectionWriteData"] = {"type": "object", "title": "ProtectionWriteData", "properties": {
-    "catalogueVersion": s("string", "Tells the app whether its copy of the category and app "
-                                    "catalogues is current."),
+    "catalogueVersion": s("string", "Version of the category/app catalogues."),
     "members": {"type": "array", "items": {"$ref": "#/definitions/MemberWriteOutcome"},
-                "description": "One entry per member you listed - the same shape as the read's "
-                               "`members[]`, so outcomes line up with status."}}}
+                "description": "One entry per member listed in the request."}},
+    "required": ["catalogueVersion", "members"]}
 D["ProtectionWriteApiResponse"] = api_wrap("ProtectionWriteApiResponse", "ProtectionWriteData")
 
 D["ConsentRequest"] = strict("ConsentRequest",
-    "Which members to ask, and for which services. Both required - there is no form of this request "
-    "that means 'everyone' or 'everything'.",
-    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string"),
-        "description": "Members to ask. The caller must be allowed to manage each one."},
-     "services": {"type": "array", "minItems": 1, "items": s("string", "Service.", enum=SERVICES),
-        "description": "Services to ask about. No `enabled` flag here: requesting consent has only "
-                       "one direction, so a boolean would have nothing to express."}},
+    "Which members to ask, and for which services.",
+    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string", "A member id."),
+        "description": "Members to ask; at least one. The caller must be allowed to manage each."},
+     "services": {"type": "array", "minItems": 1, "items": s("string", "A service.", enum=SERVICES),
+        "description": "Services to request consent for; at least one."}},
     ["membershipIds", "services"])
 
 D["ConsentResult"] = {"type": "object", "title": "ConsentResult", "properties": {
-    "membershipId": s("string"),
+    "membershipId": s("string", "The member this result is for."),
     "service": s("string", "Which service this consent covers.", enum=SERVICES),
-    "consentStatus": s("string", "State after the call.", enum=CONSENT),
+    "consentStatus": s("string", "Consent state after the call.", enum=CONSENT),
     "requestedAt": s("string", "When the request was sent, or null if none was needed.",
                      format="date-time"),
-    "expiresAt": s("string", "Requests expire after 7 days.", format="date-time"),
-    "message": s("string"),
-    "errorCode": s("string", "SH-xxxxx when this entry failed, else null.")}}
+    "expiresAt": s("string", "When the request expires (7 days), or null.", format="date-time"),
+    "message": s("string", "Human-readable outcome for this entry."),
+    "errorCode": s("string", "Error code when this entry failed, else null.")},
+    "required": ["membershipId", "service", "consentStatus", "message"]}
 D["ConsentData"] = {"type": "object", "title": "ConsentData", "properties": {
     "results": {"type": "array", "items": {"$ref": "#/definitions/ConsentResult"},
-                "description": "One entry per member x service combination requested."}}}
+                "description": "One entry per member x service requested."}},
+    "required": ["results"]}
 D["ConsentApiResponse"] = api_wrap("ConsentApiResponse", "ConsentData")
 
 D["DomainToggle"] = strict("DomainToggle",
-    "Desired list membership of one domain. " + FLAG_RULE,
+    "Desired list membership of one domain.",
     {"domain": s("string", "Bare domain, no scheme or path.", example="khanacademy.org"),
      "listed": s("boolean", "true puts it on the list, false takes it off.")},
     ["domain", "listed"])
 
 D["ListsWriteRequest"] = strict("ListsWriteRequest",
-    "Family allow / deny list changes. Always family-scoped - the path says so, and Whalebone has no "
-    "per-device list - so there is no `target`. Merged onto the current lists; there is no replace "
-    "form, because replace on a family-shared list is a lost update waiting to happen.",
+    "Family allow/deny list changes; merged onto the current lists.",
     {"allow": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
-               "description": "Always-allowed domains."},
+               "description": "Always-allowed domains to add or remove."},
      "deny": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/DomainToggle"},
-              "description": "Always-blocked domains."}},
+              "description": "Always-blocked domains to add or remove."}},
     [])
 D["ListsApiResponse"] = api_wrap("ListsApiResponse", "ListsSection")
 
 D["CountByKey"] = {"type": "object", "title": "CountByKey", "properties": {
-    "key": s("string", "Content category, or app id.", example="GAMBLING"),
-    "count": s("integer")}}
+    "key": s("string", "Content category or app id.", example="GAMBLING"),
+    "count": s("integer", "Number of blocks for this key.")},
+    "required": ["key", "count"]}
 
 D["ActivityCounts"] = {"type": "object", "properties": {
-    "total": s("integer"), "threats": s("integer"), "scamLinks": s("integer"),
+    "total": s("integer", "Total blocked events in range."),
+    "threats": s("integer", "Blocked dangerous-website events."),
+    "scamLinks": s("integer", "Blocked scam-link events."),
+    "content": s("integer", "Blocked content events."),
+    "ads": s("integer", "Blocked ad events; null until the content endpoints ship."),
     "byCategory": {"type": "array", "items": {"$ref": "#/definitions/CountByKey"},
-                   "description": "Per content category, highest first - from `/content/stats` "
-                                  "`content_types[]`, mapped through the category map."},
+                   "description": "Counts per content category, highest first."},
     "byApp": {"type": "array", "items": {"$ref": "#/definitions/CountByKey"},
-              "description": "Per app, highest first - from `/content/stats` `apps[]`. Lets the UI "
-                             "show 'TikTok: 5 blocks' without a second call."},
-    "content": s("integer"), "ads": s("integer",
-        "From /content/stats, which is unreleased - null until then. Note Whalebone counts a record once "
-        "per content type AND once in total, so per-type counts can exceed total.")}}
+              "description": "Counts per app, highest first."}},
+    "required": ["total", "threats", "scamLinks", "content", "ads", "byCategory", "byApp"]}
 D["ActivityRange"] = {"type": "object", "properties": {
-    "days": s("integer"), "from": s("string", format="date-time"), "to": s("string", format="date-time"),
-    "granularity": s("string", "ROLLING_DAYS when the data came from /events or /urlevents, which accept "
-                               "`days=N` only - a calendar month cannot be requested. CALENDAR when only "
-                               "/content data was used.", enum=["ROLLING_DAYS", "CALENDAR"])}}
+    "days": s("integer", "Size of the window in days."),
+    "from": s("string", "Start of the window.", format="date-time"),
+    "to": s("string", "End of the window.", format="date-time"),
+    "granularity": s("string", "ROLLING_DAYS for a rolling window, CALENDAR for a calendar range.",
+                     enum=["ROLLING_DAYS", "CALENDAR"])},
+    "required": ["days", "from", "to", "granularity"]}
 D["ActivityEvent"] = {"type": "object", "properties": {
-    "eventId": s("string"), "category": s("string", enum=ACT_CAT),
-    "occurredAt": s("string", format="date-time"), "domain": s("string"),
-    "threatType": s("string", enum=THREAT_TYPES), "contentCategory": s("string", enum=CATEGORIES),
-    "appId": s("string"),
-    "sourceChannel": s("string", "Where a scam link arrived. UNKNOWN until the url-events spec arrives "
-                                 "(register item W-1).", enum=["SMS", "WHATSAPP", "BROWSER", "EMAIL", "UNKNOWN"]),
-    "outcome": s("string", "From the content record's `action`. BLOCKED = the request was stopped. "
-                           "**BYPASSED = a blocked domain was let through** - Whalebone reports this as "
-                           "`action: allow`, and it is the only signal that a block was circumvented, "
-                           "so it is surfaced rather than filtered out.",
+    "eventId": s("string", "Unique id for the event."),
+    "category": s("string", "Which feed the event belongs to.", enum=ACT_CAT),
+    "occurredAt": s("string", "When the event happened.", format="date-time"),
+    "domain": s("string", "The domain involved."),
+    "threatType": s("string", "Threat type, for threat and scam-link events.", enum=THREAT_TYPES),
+    "contentCategory": s("string", "Content category, for content events.", enum=CATEGORIES),
+    "appId": s("string", "App id, for app-related events."),
+    "sourceChannel": s("string", "Where a scam link arrived; UNKNOWN until available.",
+                       enum=["SMS", "WHATSAPP", "BROWSER", "EMAIL", "UNKNOWN"]),
+    "outcome": s("string", "BLOCKED = request stopped; BYPASSED = a blocked domain was let through.",
                  enum=["BLOCKED", "BYPASSED"]),
-    "blockedBy": {"type": "array", "items": s("string", enum=["CONTENT_TYPE", "APP", "DENY_LIST"]),
-                  "description": "What the domain matched: a blocked content type, a blocked app, or "
-                                 "the family's deny list. Lets the UI say *why* something was "
-                                 "blocked, and tells an admin when their own deny list caused it."},
-    "isThreat": s("boolean", "From the content record's `threat`. True when the domain was **also** "
-                             "blocked as a security threat, so one event can legitimately appear "
-                             "under both Device Safety and Parental Control."),
-    "narrative": s("string", "'What it tried'. From the BEFE copy store (B-5 / P-2), not Whalebone. "
-                             "Null when no template matches."),
-    "seen": s("boolean", "BEFE-owned alert read state (register item B-6)")}}
+    "blockedBy": {"type": "array", "items": s("string", "What the domain matched.",
+                                              enum=["CONTENT_TYPE", "APP", "DENY_LIST"]),
+                  "description": "Why it was blocked: content type, app, or the deny list."},
+    "isThreat": s("boolean", "True when the domain was also blocked as a security threat."),
+    "narrative": s("string", "Plain-language 'what it tried', or null when none."),
+    "seen": s("boolean", "True when the user has seen this alert.")},
+    "required": ["eventId", "category", "occurredAt", "domain", "outcome", "isThreat", "seen"]}
 D["ActivityData"] = {"type": "object", "properties": {
-    "familyId": s("string"), "membershipId": s("string"),
+    "familyId": s("string", "Family this activity is for."),
+    "membershipId": s("string", "Member this activity is for, when member-scoped."),
     "range": {"$ref": "#/definitions/ActivityRange"},
     "counts": {"$ref": "#/definitions/ActivityCounts"},
-    "events": {"type": "array", "items": {"$ref": "#/definitions/ActivityEvent"}},
-    "nextCursor": s("string", "Null when there is no more")}}
+    "events": {"type": "array", "items": {"$ref": "#/definitions/ActivityEvent"},
+               "description": "The blocked events in range."},
+    "nextCursor": s("string", "Cursor for the next page, or null when there is no more.")},
+    "required": ["familyId", "range", "counts", "events"]}
 D["ActivityApiResponse"] = api_wrap("ActivityApiResponse", "ActivityData")
 
 D["PairingRequest"] = strict("PairingRequest",
-    "Pairing is always for exactly one member, so it takes a single `membershipId` rather than the "
-    "`membershipIds` list the protection write uses - there is no multi-member pairing.",
+    "Pair or unpair exactly one member's app.",
     {"membershipId": s("string", "The member whose app is being paired."),
-     "action": s("string", "PAIR issues a single-use token. UNPAIR revokes at Whalebone.",
+     "action": s("string", "PAIR issues a single-use token; UNPAIR revokes pairing.",
                  enum=["PAIR", "UNPAIR"])},
     ["membershipId", "action"])
 D["PairingData"] = {"type": "object", "properties": {
-    "membershipId": s("string"), "action": s("string", enum=["PAIR", "UNPAIR"]),
-    "status": s("string", enum=["ISSUED", "REVOKED"]),
-    "pairingToken": s("string", "Single-use, short-lived. The Whalebone API key is never returned."),
-    "expiresAt": s("string", format="date-time"),
-    "previousTokenInvalidated": s("boolean", "True when an earlier token was superseded")}}
+    "membershipId": s("string", "The member this result is for."),
+    "action": s("string", "The action performed.", enum=["PAIR", "UNPAIR"]),
+    "status": s("string", "ISSUED for a new token, REVOKED after unpair.", enum=["ISSUED", "REVOKED"]),
+    "pairingToken": s("string", "Single-use, short-lived token for the app; null on UNPAIR."),
+    "expiresAt": s("string", "When the token expires, or null.", format="date-time"),
+    "previousTokenInvalidated": s("boolean", "True when an earlier token was superseded.")},
+    "required": ["membershipId", "action", "status"]}
 D["PairingApiResponse"] = api_wrap("PairingApiResponse", "PairingData")
 
 # ---------- nullability, derived from the examples ----------

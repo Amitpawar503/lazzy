@@ -892,11 +892,11 @@
                 "data": null,
                 "traceId": "a1f2c3d4-5e6f",
                 "status": "FAILURE",
-                "message": "Family device limit reached (Whalebone TOO_MANY_RECORDS) - the limit itself is undocumented, register item W-3",
+                "message": "Family device limit reached",
                 "errors": [
                   {
                     "code": "SH-40902",
-                    "message": "Family device limit reached (Whalebone TOO_MANY_RECORDS) - the limit itself is undocumented, register item W-3",
+                    "message": "Family device limit reached",
                     "field": "membershipIds"
                   }
                 ],
@@ -2043,71 +2043,92 @@
       "properties": {
         "code": {
           "type": "string",
-          "description": "SH-xxxxx error code",
+          "description": "Machine-readable error code (SH-xxxxx).",
           "example": "SH-40301"
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable error message."
         },
         "field": {
           "type": "string",
-          "description": "Offending field, when applicable",
+          "description": "Offending field, when the error is about one.",
           "x-nullable": true
         }
-      }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
     },
     "ErrorResponse": {
       "type": "object",
       "properties": {
         "data": {
           "type": "object",
-          "description": "null on failure",
+          "description": "Always null on failure.",
           "x-nullable": true
         },
         "traceId": {
-          "type": "string"
+          "type": "string",
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Always FAILURE for an error.",
           "enum": [
             "FAILURE"
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Summary of what went wrong."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
-          }
+          },
+          "description": "One entry per error."
         },
         "statusCode": {
           "type": "integer",
+          "description": "HTTP status code.",
           "format": "int32"
         }
-      }
+      },
+      "required": [
+        "status",
+        "statusCode",
+        "errors"
+      ]
     },
     "Actor": {
       "type": "object",
-      "description": "Who performed the action. BEFE-owned (register item B-2).",
+      "description": "Who performed the action.",
       "properties": {
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "The actor's membership id."
         },
         "name": {
           "type": "string",
-          "description": "Display name from UCM"
+          "description": "Display name from UCM."
         }
       },
+      "required": [
+        "membershipId",
+        "name"
+      ],
       "x-nullable": true
     },
     "Consent": {
       "type": "object",
-      "description": "Consent state machine, BEFE-owned (register item B-3). Whalebone has no concept of consent. `NOT_REQUIRED` is the admin acting on their own device.",
+      "description": "Consent state for one service.",
       "properties": {
         "status": {
           "type": "string",
+          "description": "Current consent state.",
           "enum": [
             "NOT_REQUIRED",
             "NOT_REQUESTED",
@@ -2119,22 +2140,27 @@
         },
         "requestedAt": {
           "type": "string",
+          "description": "When consent was requested, else null.",
           "format": "date-time",
           "x-nullable": true
         },
         "respondedAt": {
           "type": "string",
+          "description": "When the member responded, else null.",
           "format": "date-time",
           "x-nullable": true
         }
-      }
+      },
+      "required": [
+        "status"
+      ]
     },
     "FeatureState": {
       "type": "object",
       "properties": {
         "feature": {
           "type": "string",
-          "description": "Normalised from the Summary API's `name`: `dangerous-domains`, `scam-links`, `content-filter`, `application-blocking`, `ad-blocking`. `SCHEDULE` is BEFE-only - Whalebone reports no feature status for schedules, so it is derived from whether any schedule entry exists.",
+          "description": "Which feature this status is for.",
           "enum": [
             "DANGEROUS_DOMAINS",
             "SCAM_LINKS",
@@ -2146,7 +2172,7 @@
         },
         "status": {
           "type": "string",
-          "description": "ACTIVE = working. BLOCKED = blocking right now. NOT_CONFIGURED = service on but nothing selected. DISABLED = service off. UNKNOWN = downstream value we do not recognise.",
+          "description": "Feature state: ACTIVE, BLOCKED, NOT_CONFIGURED, DISABLED or UNKNOWN.",
           "enum": [
             "ACTIVE",
             "BLOCKED",
@@ -2157,7 +2183,7 @@
         },
         "inactivityReason": {
           "type": "string",
-          "description": "Why it is not ACTIVE. Null when ACTIVE - Whalebone nulls or omits it in that case. This is what tells the app to prompt for a permission or for app pairing instead of showing a broken toggle.\n\nOnly three values are **documented** by Whalebone: `INSUFFICIENT_PERMISSIONS`, `CONTENT_FILTER_NOT_CONFIGURED`, `APP_FILTER_NOT_CONFIGURED`. The rest are **inferred** from the prose describing the `blocked` status ('permissions were not granted, accessibility service not running, VPN not allowed') plus BEFE-owned states, and may never be emitted. The list is open-ended downstream, so anything unrecognised normalises to `UNKNOWN` rather than failing.",
+          "description": "Why the feature is not ACTIVE; null when ACTIVE.",
           "enum": [
             "INSUFFICIENT_PERMISSIONS",
             "CONTENT_FILTER_NOT_CONFIGURED",
@@ -2174,16 +2200,21 @@
         },
         "blockedCount30d": {
           "type": "integer",
-          "description": "Rolling 30-day blocked count, or null where no counter exists yet",
+          "description": "Blocks in the last 30 days, or null if not counted.",
           "x-nullable": true
         }
-      }
+      },
+      "required": [
+        "feature",
+        "status"
+      ]
     },
     "ServiceState": {
       "type": "object",
       "properties": {
         "service": {
           "type": "string",
+          "description": "Which service this status is for.",
           "enum": [
             "DEVICE_SAFETY",
             "PARENTAL_CONTROL",
@@ -2192,11 +2223,11 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "Derived from the Whalebone device tag array"
+          "description": "True when the service is turned on."
         },
         "enabledAt": {
           "type": "string",
-          "description": "When this service was turned on. BEFE-owned (register item B-1) - Whalebone stores no timestamp. Drives 'Since 13 Oct'.",
+          "description": "When the service was turned on, else null.",
           "format": "date-time",
           "x-nullable": true
         },
@@ -2211,15 +2242,23 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/FeatureState"
-          }
+          },
+          "description": "Per-feature status within this service."
         }
-      }
+      },
+      "required": [
+        "service",
+        "enabled",
+        "consent",
+        "features"
+      ]
     },
     "ThreatSetting": {
       "type": "object",
       "properties": {
         "threatType": {
           "type": "string",
+          "description": "Which device-safety threat type.",
           "enum": [
             "MALWARE",
             "PHISHING",
@@ -2232,16 +2271,22 @@
           ]
         },
         "blocked": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True when this threat type is blocked."
         }
-      }
+      },
+      "required": [
+        "threatType",
+        "blocked"
+      ]
     },
     "CategorySetting": {
       "type": "object",
-      "description": "A UI content category. `contentTypes` shows which Whalebone content types it expands to, through the versioned BEFE category map (register item B-4) - included so the mapping is auditable from the payload rather than buried in config.",
+      "description": "One content category and its current state.",
       "properties": {
         "category": {
           "type": "string",
+          "description": "Which content category.",
           "enum": [
             "ADULT_CONTENT",
             "GAMBLING",
@@ -2254,15 +2299,17 @@
         },
         "label": {
           "type": "string",
-          "description": "Display label"
+          "description": "Display label for the category."
         },
         "blocked": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True when the category is blocked."
         },
         "contentTypes": {
           "type": "array",
           "items": {
             "type": "string",
+            "description": "Whalebone content type.",
             "enum": [
               "porn",
               "child-abuse",
@@ -2285,13 +2332,21 @@
               "vpn-proxies",
               "freemail"
             ]
-          }
+          },
+          "description": "Whalebone content types this category maps to."
         },
         "scheduled": {
           "type": "boolean",
-          "description": "True when a schedule entry exists for this category"
+          "description": "True when a schedule entry exists for this category."
         }
-      }
+      },
+      "required": [
+        "category",
+        "label",
+        "blocked",
+        "contentTypes",
+        "scheduled"
+      ]
     },
     "FilterSection": {
       "type": "object",
@@ -2301,56 +2356,72 @@
           "items": {
             "$ref": "#/definitions/ThreatSetting"
           },
-          "description": "Device-safety threat types. Note `MALWARE_AND_SCAM_SITES` appears under Parental Control in the Figma but is a threat type downstream - mismatch D-2."
+          "description": "Device-safety threat types and whether each is blocked."
         },
         "categories": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/CategorySetting"
-          }
+          },
+          "description": "Content categories and whether each is blocked."
         }
-      }
+      },
+      "required": [
+        "threats",
+        "categories"
+      ]
     },
     "AppSetting": {
       "type": "object",
       "properties": {
         "appId": {
           "type": "string",
-          "description": "Whalebone application id",
+          "description": "App id.",
           "example": "tiktok"
         },
         "name": {
           "type": "string",
-          "description": "Display name. **Whalebone's /applications response fields are undocumented** (register item E-2); BEFE falls back to a local catalogue when only ids come back."
+          "description": "Display name of the app."
         },
         "iconUrl": {
           "type": "string",
-          "description": "From the BEFE catalogue - Whalebone returns no icons"
+          "description": "App icon URL, or null if none."
         },
         "blocked": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True when the app is blocked."
         }
-      }
+      },
+      "required": [
+        "appId",
+        "name",
+        "blocked"
+      ]
     },
     "AppsSection": {
       "type": "object",
       "properties": {
         "catalogueVersion": {
           "type": "string",
-          "description": "Changes when the catalogue changes; lets the app cache it"
+          "description": "Version of the app catalogue, so the app can cache it."
         },
         "apps": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/AppSetting"
-          }
+          },
+          "description": "Apps and whether each is blocked."
         }
-      }
+      },
+      "required": [
+        "catalogueVersion",
+        "apps"
+      ]
     },
     "ScheduleEntry": {
       "type": "object",
       "title": "ScheduleEntry",
-      "description": "One blocking window. Used in both directions.",
+      "description": "One blocking window for a content category.",
       "properties": {
         "category": {
           "type": "string",
@@ -2385,13 +2456,13 @@
         },
         "startTime": {
           "type": "string",
-          "description": "Whole hours only - the pattern enforces it, so a bad value fails in the client rather than as a 400 from Whalebone.",
+          "description": "Window start, whole hours only (HH:00).",
           "example": "20:00",
           "pattern": "^([01][0-9]|2[0-3]):00$"
         },
         "endTime": {
           "type": "string",
-          "description": "Whole hours only.",
+          "description": "Window end, whole hours only (HH:00).",
           "example": "23:00",
           "pattern": "^([01][0-9]|2[0-3]):00$"
         }
@@ -2410,71 +2481,91 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ScheduleEntry"
-          }
+          },
+          "description": "The member's blocking windows."
         }
-      }
+      },
+      "required": [
+        "entries"
+      ]
     },
     "ListEntry": {
       "type": "object",
       "properties": {
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "The listed domain."
         },
         "addedAt": {
           "type": "string",
-          "description": "BEFE-owned - Whalebone stores domains only",
+          "description": "When the domain was added.",
           "format": "date-time"
         },
         "addedByMembershipId": {
           "type": "string",
-          "description": "BEFE-owned"
+          "description": "Member who added the domain."
         }
-      }
+      },
+      "required": [
+        "domain",
+        "addedAt",
+        "addedByMembershipId"
+      ]
     },
     "ListsSection": {
       "type": "object",
       "properties": {
         "scope": {
           "type": "string",
+          "description": "Always FAMILY - the list has no per-member scope.",
           "enum": [
             "FAMILY"
-          ],
-          "description": "Always FAMILY - see P-1"
+          ]
         },
         "appliesTo": {
           "type": "string",
-          "description": "Human-readable scope statement the UI must surface"
+          "description": "Human-readable statement of who the list applies to."
         },
         "allow": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ListEntry"
-          }
+          },
+          "description": "Always-allowed domains."
         },
         "deny": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ListEntry"
-          }
+          },
+          "description": "Always-blocked domains."
         }
-      }
+      },
+      "required": [
+        "scope",
+        "appliesTo",
+        "allow",
+        "deny"
+      ]
     },
     "MemberProtection": {
       "type": "object",
       "properties": {
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "The member's membership id."
         },
         "name": {
           "type": "string",
-          "description": "From UCM"
+          "description": "Member name from UCM."
         },
         "msisdn": {
           "type": "string",
-          "description": "Masked per Airtel PII policy"
+          "description": "Member MSISDN, masked per PII policy."
         },
         "relationship": {
           "type": "string",
+          "description": "Relationship to the family admin.",
           "enum": [
             "SELF",
             "SPOUSE",
@@ -2486,17 +2577,18 @@
         },
         "provisioned": {
           "type": "boolean",
-          "description": "A Whalebone device exists. False = nothing created yet (normal before the first ENABLE); the app shows 'Not turned on'."
+          "description": "True when a Whalebone device exists for the member."
         },
         "billable": {
           "type": "boolean",
-          "description": "Billable at Whalebone. Note a device with `tags: []` is **still billable** - only removing the member stops it."
+          "description": "True when the member is billable at Whalebone."
         },
         "services": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ServiceState"
-          }
+          },
+          "description": "Each service and its status."
         },
         "filter": {
           "$ref": "#/definitions/FilterSection"
@@ -2507,21 +2599,31 @@
         "schedule": {
           "$ref": "#/definitions/ScheduleSection"
         }
-      }
+      },
+      "required": [
+        "membershipId",
+        "name",
+        "msisdn",
+        "relationship",
+        "provisioned",
+        "billable",
+        "services"
+      ]
     },
     "ProtectionData": {
       "type": "object",
       "properties": {
         "familyId": {
           "type": "string",
-          "description": "Whalebone subscription_id"
+          "description": "Whalebone subscription id for the family."
         },
         "membershipId": {
           "type": "string",
-          "description": "Echoed when the request was member-scoped"
+          "description": "Echoed when the request was member-scoped."
         },
         "scope": {
           "type": "string",
+          "description": "Whether this response covers the family or one member.",
           "enum": [
             "FAMILY",
             "MEMBER"
@@ -2529,7 +2631,7 @@
         },
         "source": {
           "type": "string",
-          "description": "Which downstream path served this. SUMMARY_API = one Whalebone call. DEVICE_APIS = the tags-only fallback, one call for the view page. The contract is identical either way.",
+          "description": "Which downstream path served this read.",
           "enum": [
             "SUMMARY_API",
             "DEVICE_APIS",
@@ -2537,22 +2639,33 @@
           ]
         },
         "catalogueVersion": {
-          "type": "string"
+          "type": "string",
+          "description": "Version of the category/app catalogues."
         },
         "generatedAt": {
           "type": "string",
+          "description": "When this response was built.",
           "format": "date-time"
         },
         "members": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/MemberProtection"
-          }
+          },
+          "description": "One entry per member in scope."
         },
         "lists": {
           "$ref": "#/definitions/ListsSection"
         }
-      }
+      },
+      "required": [
+        "familyId",
+        "scope",
+        "source",
+        "catalogueVersion",
+        "generatedAt",
+        "members"
+      ]
     },
     "ProtectionApiResponse": {
       "type": "object",
@@ -2564,10 +2677,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -2575,19 +2689,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
@@ -2598,11 +2714,11 @@
     "ServiceToggle": {
       "type": "object",
       "title": "ServiceToggle",
-      "description": "Desired state of one service. The flag is named for what it does - `enabled` for a service, `blocked` for something you block, `listed` for list membership.",
+      "description": "Desired on/off state of one service.",
       "properties": {
         "service": {
           "type": "string",
-          "description": "Which service.",
+          "description": "Which service to change.",
           "enum": [
             "DEVICE_SAFETY",
             "PARENTAL_CONTROL",
@@ -2611,7 +2727,7 @@
         },
         "enabled": {
           "type": "boolean",
-          "description": "true turns it on - provisioning the Whalebone device if needed, which starts billing. false removes the tag; the device stays provisioned and **stays billable**."
+          "description": "true turns the service on (provisioning and billing start if needed); false turns it off."
         }
       },
       "required": [
@@ -2623,11 +2739,11 @@
     "ThreatToggle": {
       "type": "object",
       "title": "ThreatToggle",
-      "description": "Desired state of one device-safety threat type.",
+      "description": "Desired blocked state of one device-safety threat type.",
       "properties": {
         "threatType": {
           "type": "string",
-          "description": "Which threat type. Whalebone's list is open-ended; an unrecognised value is rejected rather than silently dropped.",
+          "description": "Which threat type to change.",
           "enum": [
             "MALWARE",
             "PHISHING",
@@ -2641,7 +2757,7 @@
         },
         "blocked": {
           "type": "boolean",
-          "description": "true blocks it."
+          "description": "true blocks the threat type, false allows it."
         }
       },
       "required": [
@@ -2653,11 +2769,11 @@
     "CategoryToggle": {
       "type": "object",
       "title": "CategoryToggle",
-      "description": "Desired state of one content category. BEFE expands the category to Whalebone content types through the versioned category map, so the app never names a content type.",
+      "description": "Desired blocked state of one content category.",
       "properties": {
         "category": {
           "type": "string",
-          "description": "Which of the 7 UI content categories.",
+          "description": "Which content category to change.",
           "enum": [
             "ADULT_CONTENT",
             "GAMBLING",
@@ -2670,7 +2786,7 @@
         },
         "blocked": {
           "type": "boolean",
-          "description": "true blocks every content type the category maps to."
+          "description": "true blocks every content type the category maps to, false allows them."
         }
       },
       "required": [
@@ -2682,16 +2798,16 @@
     "AppToggle": {
       "type": "object",
       "title": "AppToggle",
-      "description": "Desired state of one app. One entry carries both the app and what should happen to it, so an app cannot be asked to be blocked and unblocked in the same body.",
+      "description": "Desired blocked state of one app.",
       "properties": {
         "appId": {
           "type": "string",
-          "description": "App id from the catalogue returned by `GET /protection?include=APPS`.",
+          "description": "App id from the catalogue.",
           "example": "tiktok"
         },
         "blocked": {
           "type": "boolean",
-          "description": "true blocks it."
+          "description": "true blocks the app, false allows it."
         }
       },
       "required": [
@@ -2703,7 +2819,7 @@
     "FilterWrite": {
       "type": "object",
       "title": "FilterWrite",
-      "description": "Content filter and device-safety threat changes. Send only what changes; BEFE merges.",
+      "description": "Content filter and threat changes; send only what changes.",
       "properties": {
         "threats": {
           "type": "array",
@@ -2711,7 +2827,7 @@
           "items": {
             "$ref": "#/definitions/ThreatToggle"
           },
-          "description": "Device-safety threat types."
+          "description": "Threat types to change."
         },
         "categories": {
           "type": "array",
@@ -2719,7 +2835,7 @@
           "items": {
             "$ref": "#/definitions/CategoryToggle"
           },
-          "description": "Content categories."
+          "description": "Content categories to change."
         }
       },
       "required": [],
@@ -2728,15 +2844,16 @@
     "ProtectionWriteRequest": {
       "type": "object",
       "title": "ProtectionWriteRequest",
-      "description": "The single protection write. Same four sections as `GET /protection` returns. Every section is an array of `{subject, desiredState}`; omitted sections are untouched. The flag is named for what it does - `enabled` for a service, `blocked` for something you block, `listed` for list membership.\n\nScope is an explicit list of members, so **every section is valid for every request** - there is no field combination that passes the schema and then fails at runtime, and no missing field that means 'everyone'.",
+      "description": "A protection write: the members to apply to and any of the four sections to change. Omitted sections are left untouched.",
       "properties": {
         "membershipIds": {
           "type": "array",
           "minItems": 1,
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "A member id."
           },
-          "description": "Which members this write applies to. **Required, minimum one.** Apply the same change to several members by listing them; 'turn everything off for the whole family' is this list with every member in it, which the app already has from `GET /protection`. Stating the members explicitly also means a member added between the read and the write is never silently included. The caller must be allowed to manage every member listed."
+          "description": "Members to apply this write to; at least one. The caller must be allowed to manage each."
         },
         "services": {
           "type": "array",
@@ -2744,7 +2861,7 @@
           "items": {
             "$ref": "#/definitions/ServiceToggle"
           },
-          "description": "Applied as ONE read-modify-write on the device tag array, so two services cannot drift apart. Mixing true and false in one call is allowed and atomic."
+          "description": "Services to turn on or off."
         },
         "filter": {
           "$ref": "#/definitions/FilterWrite"
@@ -2755,14 +2872,14 @@
           "items": {
             "$ref": "#/definitions/AppToggle"
           },
-          "description": "Merged onto the current blocked set."
+          "description": "Apps to block or allow; merged onto the current set."
         },
         "schedule": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ScheduleEntry"
           },
-          "description": "**REPLACES the whole schedule** - the one section that is not a merge, because Whalebone schedule entries carry no id to merge on. `[]` clears it. A schedule only bites on a category that is blocked in `filter`; BEFE validates that before writing."
+          "description": "Replaces the whole schedule; [] clears it."
         }
       },
       "required": [
@@ -2786,12 +2903,12 @@
         },
         "subject": {
           "type": "string",
-          "description": "The service, threat type, category or app id this outcome is about - the same value you sent, so results can be matched back without positional guessing.",
+          "description": "The service, threat type, category or app id this outcome is about.",
           "example": "DEVICE_SAFETY"
         },
         "status": {
           "type": "string",
-          "description": "APPLIED = changed. UNCHANGED = already in that state, no downstream write. FAILED = see message and errorCode.",
+          "description": "APPLIED = changed; UNCHANGED = already in that state; FAILED = see errorCode.",
           "enum": [
             "APPLIED",
             "UNCHANGED",
@@ -2800,38 +2917,51 @@
         },
         "message": {
           "type": "string",
-          "description": "Including side effects, e.g. 'schedule cleared downstream' when PARENTAL_CONTROL is turned off."
+          "description": "Human-readable outcome, including any side effects."
         },
         "errorCode": {
           "type": "string",
-          "description": "SH-xxxxx when status is FAILED, else null.",
+          "description": "Error code when status is FAILED, else null.",
           "x-nullable": true
         }
-      }
+      },
+      "required": [
+        "section",
+        "subject",
+        "status",
+        "message"
+      ]
     },
     "MemberWriteOutcome": {
       "type": "object",
       "title": "MemberWriteOutcome",
       "properties": {
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "The member this outcome is for."
         },
         "provisionedNow": {
           "type": "boolean",
-          "description": "True when this call created the member's Whalebone device - the moment billing starts."
+          "description": "True when this call created the member's Whalebone device."
         },
         "billableNow": {
           "type": "boolean",
-          "description": "Billing state after the call. Stays true after turning everything off; only removing the member stops it."
+          "description": "Billing state after the call."
         },
         "results": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/WriteResult"
           },
-          "description": "One entry per subject you sent, for this member."
+          "description": "One entry per subject sent for this member."
         }
-      }
+      },
+      "required": [
+        "membershipId",
+        "provisionedNow",
+        "billableNow",
+        "results"
+      ]
     },
     "ProtectionWriteData": {
       "type": "object",
@@ -2839,16 +2969,20 @@
       "properties": {
         "catalogueVersion": {
           "type": "string",
-          "description": "Tells the app whether its copy of the category and app catalogues is current."
+          "description": "Version of the category/app catalogues."
         },
         "members": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/MemberWriteOutcome"
           },
-          "description": "One entry per member you listed - the same shape as the read's `members[]`, so outcomes line up with status."
+          "description": "One entry per member listed in the request."
         }
-      }
+      },
+      "required": [
+        "catalogueVersion",
+        "members"
+      ]
     },
     "ProtectionWriteApiResponse": {
       "type": "object",
@@ -2860,10 +2994,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -2871,19 +3006,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
@@ -2894,29 +3031,30 @@
     "ConsentRequest": {
       "type": "object",
       "title": "ConsentRequest",
-      "description": "Which members to ask, and for which services. Both required - there is no form of this request that means 'everyone' or 'everything'.",
+      "description": "Which members to ask, and for which services.",
       "properties": {
         "membershipIds": {
           "type": "array",
           "minItems": 1,
           "items": {
-            "type": "string"
+            "type": "string",
+            "description": "A member id."
           },
-          "description": "Members to ask. The caller must be allowed to manage each one."
+          "description": "Members to ask; at least one. The caller must be allowed to manage each."
         },
         "services": {
           "type": "array",
           "minItems": 1,
           "items": {
             "type": "string",
-            "description": "Service.",
+            "description": "A service.",
             "enum": [
               "DEVICE_SAFETY",
               "PARENTAL_CONTROL",
               "AD_BLOCKING"
             ]
           },
-          "description": "Services to ask about. No `enabled` flag here: requesting consent has only one direction, so a boolean would have nothing to express."
+          "description": "Services to request consent for; at least one."
         }
       },
       "required": [
@@ -2930,7 +3068,8 @@
       "title": "ConsentResult",
       "properties": {
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "The member this result is for."
         },
         "service": {
           "type": "string",
@@ -2943,7 +3082,7 @@
         },
         "consentStatus": {
           "type": "string",
-          "description": "State after the call.",
+          "description": "Consent state after the call.",
           "enum": [
             "NOT_REQUIRED",
             "NOT_REQUESTED",
@@ -2961,19 +3100,26 @@
         },
         "expiresAt": {
           "type": "string",
-          "description": "Requests expire after 7 days.",
+          "description": "When the request expires (7 days), or null.",
           "format": "date-time",
           "x-nullable": true
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable outcome for this entry."
         },
         "errorCode": {
           "type": "string",
-          "description": "SH-xxxxx when this entry failed, else null.",
+          "description": "Error code when this entry failed, else null.",
           "x-nullable": true
         }
-      }
+      },
+      "required": [
+        "membershipId",
+        "service",
+        "consentStatus",
+        "message"
+      ]
     },
     "ConsentData": {
       "type": "object",
@@ -2984,9 +3130,12 @@
           "items": {
             "$ref": "#/definitions/ConsentResult"
           },
-          "description": "One entry per member x service combination requested."
+          "description": "One entry per member x service requested."
         }
-      }
+      },
+      "required": [
+        "results"
+      ]
     },
     "ConsentApiResponse": {
       "type": "object",
@@ -2998,10 +3147,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -3009,19 +3159,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
@@ -3032,7 +3184,7 @@
     "DomainToggle": {
       "type": "object",
       "title": "DomainToggle",
-      "description": "Desired list membership of one domain. The flag is named for what it does - `enabled` for a service, `blocked` for something you block, `listed` for list membership.",
+      "description": "Desired list membership of one domain.",
       "properties": {
         "domain": {
           "type": "string",
@@ -3053,7 +3205,7 @@
     "ListsWriteRequest": {
       "type": "object",
       "title": "ListsWriteRequest",
-      "description": "Family allow / deny list changes. Always family-scoped - the path says so, and Whalebone has no per-device list - so there is no `target`. Merged onto the current lists; there is no replace form, because replace on a family-shared list is a lost update waiting to happen.",
+      "description": "Family allow/deny list changes; merged onto the current lists.",
       "properties": {
         "allow": {
           "type": "array",
@@ -3061,7 +3213,7 @@
           "items": {
             "$ref": "#/definitions/DomainToggle"
           },
-          "description": "Always-allowed domains."
+          "description": "Always-allowed domains to add or remove."
         },
         "deny": {
           "type": "array",
@@ -3069,7 +3221,7 @@
           "items": {
             "$ref": "#/definitions/DomainToggle"
           },
-          "description": "Always-blocked domains."
+          "description": "Always-blocked domains to add or remove."
         }
       },
       "required": [],
@@ -3085,10 +3237,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -3096,19 +3249,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
@@ -3122,81 +3277,110 @@
       "properties": {
         "key": {
           "type": "string",
-          "description": "Content category, or app id.",
+          "description": "Content category or app id.",
           "example": "GAMBLING"
         },
         "count": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Number of blocks for this key."
         }
-      }
+      },
+      "required": [
+        "key",
+        "count"
+      ]
     },
     "ActivityCounts": {
       "type": "object",
       "properties": {
         "total": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Total blocked events in range."
         },
         "threats": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Blocked dangerous-website events."
         },
         "scamLinks": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Blocked scam-link events."
+        },
+        "content": {
+          "type": "integer",
+          "description": "Blocked content events."
+        },
+        "ads": {
+          "type": "integer",
+          "description": "Blocked ad events; null until the content endpoints ship."
         },
         "byCategory": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/CountByKey"
           },
-          "description": "Per content category, highest first - from `/content/stats` `content_types[]`, mapped through the category map."
+          "description": "Counts per content category, highest first."
         },
         "byApp": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/CountByKey"
           },
-          "description": "Per app, highest first - from `/content/stats` `apps[]`. Lets the UI show 'TikTok: 5 blocks' without a second call."
-        },
-        "content": {
-          "type": "integer"
-        },
-        "ads": {
-          "type": "integer",
-          "description": "From /content/stats, which is unreleased - null until then. Note Whalebone counts a record once per content type AND once in total, so per-type counts can exceed total."
+          "description": "Counts per app, highest first."
         }
-      }
+      },
+      "required": [
+        "total",
+        "threats",
+        "scamLinks",
+        "content",
+        "ads",
+        "byCategory",
+        "byApp"
+      ]
     },
     "ActivityRange": {
       "type": "object",
       "properties": {
         "days": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Size of the window in days."
         },
         "from": {
           "type": "string",
+          "description": "Start of the window.",
           "format": "date-time"
         },
         "to": {
           "type": "string",
+          "description": "End of the window.",
           "format": "date-time"
         },
         "granularity": {
           "type": "string",
-          "description": "ROLLING_DAYS when the data came from /events or /urlevents, which accept `days=N` only - a calendar month cannot be requested. CALENDAR when only /content data was used.",
+          "description": "ROLLING_DAYS for a rolling window, CALENDAR for a calendar range.",
           "enum": [
             "ROLLING_DAYS",
             "CALENDAR"
           ]
         }
-      }
+      },
+      "required": [
+        "days",
+        "from",
+        "to",
+        "granularity"
+      ]
     },
     "ActivityEvent": {
       "type": "object",
       "properties": {
         "eventId": {
-          "type": "string"
+          "type": "string",
+          "description": "Unique id for the event."
         },
         "category": {
           "type": "string",
+          "description": "Which feed the event belongs to.",
           "enum": [
             "THREATS",
             "SCAM_LINKS",
@@ -3206,13 +3390,16 @@
         },
         "occurredAt": {
           "type": "string",
+          "description": "When the event happened.",
           "format": "date-time"
         },
         "domain": {
-          "type": "string"
+          "type": "string",
+          "description": "The domain involved."
         },
         "threatType": {
           "type": "string",
+          "description": "Threat type, for threat and scam-link events.",
           "enum": [
             "MALWARE",
             "PHISHING",
@@ -3227,6 +3414,7 @@
         },
         "contentCategory": {
           "type": "string",
+          "description": "Content category, for content events.",
           "enum": [
             "ADULT_CONTENT",
             "GAMBLING",
@@ -3240,11 +3428,12 @@
         },
         "appId": {
           "type": "string",
+          "description": "App id, for app-related events.",
           "x-nullable": true
         },
         "sourceChannel": {
           "type": "string",
-          "description": "Where a scam link arrived. UNKNOWN until the url-events spec arrives (register item W-1).",
+          "description": "Where a scam link arrived; UNKNOWN until available.",
           "enum": [
             "SMS",
             "WHATSAPP",
@@ -3256,7 +3445,7 @@
         },
         "outcome": {
           "type": "string",
-          "description": "From the content record's `action`. BLOCKED = the request was stopped. **BYPASSED = a blocked domain was let through** - Whalebone reports this as `action: allow`, and it is the only signal that a block was circumvented, so it is surfaced rather than filtered out.",
+          "description": "BLOCKED = request stopped; BYPASSED = a blocked domain was let through.",
           "enum": [
             "BLOCKED",
             "BYPASSED"
@@ -3266,38 +3455,50 @@
           "type": "array",
           "items": {
             "type": "string",
+            "description": "What the domain matched.",
             "enum": [
               "CONTENT_TYPE",
               "APP",
               "DENY_LIST"
             ]
           },
-          "description": "What the domain matched: a blocked content type, a blocked app, or the family's deny list. Lets the UI say *why* something was blocked, and tells an admin when their own deny list caused it.",
+          "description": "Why it was blocked: content type, app, or the deny list.",
           "x-nullable": true
         },
         "isThreat": {
           "type": "boolean",
-          "description": "From the content record's `threat`. True when the domain was **also** blocked as a security threat, so one event can legitimately appear under both Device Safety and Parental Control."
+          "description": "True when the domain was also blocked as a security threat."
         },
         "narrative": {
           "type": "string",
-          "description": "'What it tried'. From the BEFE copy store (B-5 / P-2), not Whalebone. Null when no template matches.",
+          "description": "Plain-language 'what it tried', or null when none.",
           "x-nullable": true
         },
         "seen": {
           "type": "boolean",
-          "description": "BEFE-owned alert read state (register item B-6)"
+          "description": "True when the user has seen this alert."
         }
-      }
+      },
+      "required": [
+        "eventId",
+        "category",
+        "occurredAt",
+        "domain",
+        "outcome",
+        "isThreat",
+        "seen"
+      ]
     },
     "ActivityData": {
       "type": "object",
       "properties": {
         "familyId": {
-          "type": "string"
+          "type": "string",
+          "description": "Family this activity is for."
         },
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "Member this activity is for, when member-scoped."
         },
         "range": {
           "$ref": "#/definitions/ActivityRange"
@@ -3309,13 +3510,20 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ActivityEvent"
-          }
+          },
+          "description": "The blocked events in range."
         },
         "nextCursor": {
           "type": "string",
-          "description": "Null when there is no more"
+          "description": "Cursor for the next page, or null when there is no more."
         }
-      }
+      },
+      "required": [
+        "familyId",
+        "range",
+        "counts",
+        "events"
+      ]
     },
     "ActivityApiResponse": {
       "type": "object",
@@ -3327,10 +3535,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -3338,19 +3547,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
@@ -3361,7 +3572,7 @@
     "PairingRequest": {
       "type": "object",
       "title": "PairingRequest",
-      "description": "Pairing is always for exactly one member, so it takes a single `membershipId` rather than the `membershipIds` list the protection write uses - there is no multi-member pairing.",
+      "description": "Pair or unpair exactly one member's app.",
       "properties": {
         "membershipId": {
           "type": "string",
@@ -3369,7 +3580,7 @@
         },
         "action": {
           "type": "string",
-          "description": "PAIR issues a single-use token. UNPAIR revokes at Whalebone.",
+          "description": "PAIR issues a single-use token; UNPAIR revokes pairing.",
           "enum": [
             "PAIR",
             "UNPAIR"
@@ -3386,10 +3597,12 @@
       "type": "object",
       "properties": {
         "membershipId": {
-          "type": "string"
+          "type": "string",
+          "description": "The member this result is for."
         },
         "action": {
           "type": "string",
+          "description": "The action performed.",
           "enum": [
             "PAIR",
             "UNPAIR"
@@ -3397,6 +3610,7 @@
         },
         "status": {
           "type": "string",
+          "description": "ISSUED for a new token, REVOKED after unpair.",
           "enum": [
             "ISSUED",
             "REVOKED"
@@ -3404,17 +3618,23 @@
         },
         "pairingToken": {
           "type": "string",
-          "description": "Single-use, short-lived. The Whalebone API key is never returned."
+          "description": "Single-use, short-lived token for the app; null on UNPAIR."
         },
         "expiresAt": {
           "type": "string",
+          "description": "When the token expires, or null.",
           "format": "date-time"
         },
         "previousTokenInvalidated": {
           "type": "boolean",
-          "description": "True when an earlier token was superseded"
+          "description": "True when an earlier token was superseded."
         }
-      }
+      },
+      "required": [
+        "membershipId",
+        "action",
+        "status"
+      ]
     },
     "PairingApiResponse": {
       "type": "object",
@@ -3426,10 +3646,11 @@
         },
         "traceId": {
           "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)"
+          "description": "End-to-end trace id (echoes X-Request-Id)."
         },
         "status": {
           "type": "string",
+          "description": "Overall outcome of the request.",
           "enum": [
             "SUCCESS",
             "FAILURE",
@@ -3437,19 +3658,21 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable summary."
         },
         "errors": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ApiError"
           },
-          "description": "null on success",
+          "description": "Errors, or null on success.",
           "x-nullable": true
         },
         "statusCode": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "HTTP status code."
         }
       },
       "required": [
