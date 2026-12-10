@@ -106,6 +106,8 @@ P_MEMBER_OPT = {"name": "membershipId", "in": "query", "required": False, "type"
                 "description": "Member to scope to; omit for the whole family."}
 P_FEATURE_Q = {"name": "feature", "in": "query", "required": False, "type": "string", "enum": FEATURES_ENUM,
                "description": "Feature to return; omit for all features."}
+P_FAMILY_OPT = {"name": "familyId", "in": "query", "required": False, "type": "string",
+                "description": "Family (circle) to read; defaults to the authenticated admin's family."}
 
 # ================= 1. GET /v1/protection/family-overview =================
 EX_OVERVIEW = ok_env({
@@ -140,8 +142,10 @@ P["/v1/protection/family-overview"] = {"get": {
         "**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else "
         "`GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each "
         "member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. "
-        "Per-member settings are not read here; open a member to load them."),
-    "parameters": [P_INM, P_TRACE],
+        "Per-member settings are not read here; open a member to load them.\n\n"
+        "The family (circle) is resolved from the authenticated admin, or pass `familyId` to pick one "
+        "explicitly; either way it is echoed back as `familyId`."),
+    "parameters": [P_FAMILY_OPT, P_INM, P_TRACE],
     "responses": dict(
         ok("Family overview", "FamilyOverviewApiResponse", EX_OVERVIEW,
            headers={"ETag": {"type": "string", "description": "Strong validator for If-None-Match."},
@@ -221,7 +225,7 @@ EX_WRITE = {"data": {"catalogueVersion": "2026-11-28", "members": [
     "traceId": "a1f2c3d4-5e6f", "status": "PARTIAL", "message": "3 of 4 changes applied",
     "errors": None, "statusCode": 200}
 
-P["/v1/protection/member-settings"] = {"put": {
+P["/v1/protection/member-settings"] = {"post": {
     "tags": ["Protection - settings"],
     "summary": "Change a member's settings for one feature",
     "operationId": "updateMemberSettings",
@@ -440,7 +444,7 @@ D["OverviewMember"] = {"type": "object", "title": "OverviewMember",
         "billable": s("boolean", "True when the member is billable at Whalebone."),
         "features": {"type": "array", "items": {"$ref": "#/definitions/FeatureSummary"},
                      "description": "One summary per feature."}},
-    "required": ["membershipId", "name", "msisdn", "relationship", "provisioned", "billable", "features"]}
+    "required": ["membershipId", "name", "msisdn", "relationship", "provisioned", "features"]}
 
 D["FamilyOverviewData"] = {"type": "object", "title": "FamilyOverviewData",
     "properties": {
@@ -468,7 +472,7 @@ D["MemberStatusData"] = {"type": "object", "title": "MemberStatusData",
         "generatedAt": s("string", "When this response was built.", format="date-time"),
         "features": {"type": "array", "items": {"$ref": "#/definitions/FeatureSettings"},
                      "description": "One entry per feature requested."}},
-    "required": ["familyId", "membershipId", "name", "msisdn", "relationship", "provisioned", "billable",
+    "required": ["familyId", "membershipId", "name", "msisdn", "relationship", "provisioned",
                  "generatedAt", "features"]}
 D["MemberStatusApiResponse"] = api_wrap("MemberStatusApiResponse", "MemberStatusData")
 
@@ -597,8 +601,8 @@ D["ListEntry"] = {"type": "object", "properties": {
     "required": ["domain", "addedAt", "addedByMembershipId"]}
 D["ListsData"] = {"type": "object", "title": "ListsData", "properties": {
     "familyId": s("string", "The family the lists belong to."),
-    "scope": s("string", "Always FAMILY - the list has no per-member scope.", enum=["FAMILY"]),
-    "appliesTo": s("string", "Human-readable statement of who the list applies to."),
+    "scope": s("string", "Always FAMILY (BEFE constant - Whalebone has no per-member list).", enum=["FAMILY"]),
+    "appliesTo": s("string", "BEFE-generated statement of who the list applies to; no Whalebone field maps to it."),
     "allow": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"},
               "description": "Always-allowed domains."},
     "deny": {"type": "array", "items": {"$ref": "#/definitions/ListEntry"},

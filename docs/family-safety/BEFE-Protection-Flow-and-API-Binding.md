@@ -20,7 +20,7 @@ Paths follow `/v1/{domain}/{resource}`. The feature (`DEVICE_SAFETY | PARENTAL_C
 |---|---|
 | `GET /v1/protection/family-overview` | Dashboard: every member and the on/off + status of each feature. |
 | `GET /v1/protection/member-status` | One member: per-feature state plus a generic `settings[]` the UI renders. |
-| `PUT /v1/protection/member-settings` | Turn a feature on/off and/or change its settings, for one or more members. |
+| `POST /v1/protection/member-settings` | Turn a feature on/off and/or change its settings, for one or more members. |
 | `GET /v1/protection/blocked-activity` | Blocked events and counts across threats, scam links, content and ads. |
 | `POST /v1/protection/website-lists` | Add/remove domains on the family allow / deny list. |
 | `POST /v1/protection/device-pairing` | Issue or revoke the Whalebone app pairing token. |
@@ -39,12 +39,12 @@ Every app action, the BEFE API behind it, and the Whalebone calls it makes. **Ca
 | 1b | …Summary API not live yet | `GET /family-overview` | `GET /subscriptions/{familyId}/devices` | **1** | 1+3n |
 | 2 | Open a member (all features) | `GET /member-status?membershipId` | `GET …/filter` + `…/applications` + `…/scheduled-filter` (parallel) | **≤3** | 4 |
 | 3 | Open one feature | `GET /member-status?membershipId&feature` | one matching `GET …` | **1** | 2 |
-| 4 | Turn a feature ON / OFF (device exists) | `PUT /member-settings {enabled}` | `GET device` + `PUT device` | **2** | 3–4 |
-| 5 | Turn a feature ON the first time | `PUT /member-settings {enabled:true}` | `POST device` (+ lazy `POST subscription` on `404`) | **1–3 once** | 4 |
-| 6 | Change threats / categories / ad flag | `PUT /member-settings {settings}` | `GET …/filter` + `PUT …/filter` | **2** | 3 |
-| 7 | Change blocked apps | `PUT /member-settings {settings:[blocked-apps]}` | `GET …/applications` + `PUT …/applications` | **2** | 3 |
-| 8 | Change the schedule | `PUT /member-settings {settings:[schedule]}` | `PUT …/scheduled-filter` (+ `GET` only if merging) | **1–2** | 3 |
-| 9 | Change across objects in one call | `PUT /member-settings {enabled + settings}` | see §5 | **≤4** | up to 9 |
+| 4 | Turn a feature ON / OFF (device exists) | `POST /member-settings {enabled}` | `GET device` + `PUT device` | **2** | 3–4 |
+| 5 | Turn a feature ON the first time | `POST /member-settings {enabled:true}` | `POST device` (+ lazy `POST subscription` on `404`) | **1–3 once** | 4 |
+| 6 | Change threats / categories / ad flag | `POST /member-settings {settings}` | `GET …/filter` + `PUT …/filter` | **2** | 3 |
+| 7 | Change blocked apps | `POST /member-settings {settings:[blocked-apps]}` | `GET …/applications` + `PUT …/applications` | **2** | 3 |
+| 8 | Change the schedule | `POST /member-settings {settings:[schedule]}` | `PUT …/scheduled-filter` (+ `GET` only if merging) | **1–2** | 3 |
+| 9 | Change across objects in one call | `POST /member-settings {enabled + settings}` | see §5 | **≤4** | up to 9 |
 | 10 | Read / change allow & deny lists | `POST /website-lists` | `GET`/`PUT` `…/whitelist`, `…/blacklist` | **2–4** | 2–4 |
 | 11 | Blocked activity + counts | `GET /blocked-activity` | `/events`, `/urlevents`, `/content/search`, `/content/stats` | per source | — |
 | 12 | Pair / unpair the app | `POST /device-pairing` | `POST …/pair-app` / `…/unpair-app` | **1** | 1 |
@@ -96,7 +96,7 @@ The Whalebone `PUT` is a **full replacement**: anything omitted from `contents` 
 
 ## 5. The multi-object write — why it is still ≤ 4, not 9
 
-`PUT /member-settings` can carry a feature toggle **and** a batch of `settings` that span several Whalebone objects. The naïve fan-out — pre-flight `GET device`, then `GET`+`PUT` per object — is up to nine downstream calls. The optimised engine makes at most four, because the keys map onto only four objects and `/filter` is shared:
+`POST /member-settings` can carry a feature toggle **and** a batch of `settings` that span several Whalebone objects. The naïve fan-out — pre-flight `GET device`, then `GET`+`PUT` per object — is up to nine downstream calls. The optimised engine makes at most four, because the keys map onto only four objects and `/filter` is shared:
 
 | Keys present | Whalebone object | Calls |
 |---|---|---|
@@ -152,7 +152,7 @@ The happy path once a family has ever enabled anything is a single `POST device`
 
 > **Two notes from the Whalebone collection (flows 1–11).**
 > **Billing** — a device is billable from creation, with or without tags; turning every feature off (`tags: []`) does **not** stop billing. Only `DELETE /management/devices/{msisdn}` does. The BEFE surface has no "remove member / stop billing" endpoint yet — flag for a follow-up if the app needs it.
-> **Consent** has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to `PUT /member-settings`.
+> **Consent** has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to `POST /member-settings`.
 - No pre-flight `GET device`; the per-resource `404` → `SH-40402` is the provisioning signal.
 - The services/filter/apps/schedule split still exists where it belongs — **downstream, inside Whalebone** — mapped from the generic `settings[]` keys by the BEFE map in §3. The app no longer sees it, and the call budget is managed in one place.
 

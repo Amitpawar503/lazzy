@@ -46,7 +46,7 @@
 <td>One member: per-feature state plus a generic <code>settings[]</code> the UI renders.</td>
 </tr>
 <tr>
-<td><code>PUT /v1/protection/member-settings</code></td>
+<td><code>POST /v1/protection/member-settings</code></td>
 <td>Turn a feature on/off and/or change its settings, for one or more members.</td>
 </tr>
 <tr>
@@ -114,7 +114,7 @@
 <tr>
 <td>4</td>
 <td>Turn a feature ON / OFF (device exists)</td>
-<td><code>PUT /member-settings {enabled}</code></td>
+<td><code>POST /member-settings {enabled}</code></td>
 <td><code>GET device</code> + <code>PUT device</code></td>
 <td><strong>2</strong></td>
 <td>3–4</td>
@@ -122,7 +122,7 @@
 <tr>
 <td>5</td>
 <td>Turn a feature ON the first time</td>
-<td><code>PUT /member-settings {enabled:true}</code></td>
+<td><code>POST /member-settings {enabled:true}</code></td>
 <td><code>POST device</code> (+ lazy <code>POST subscription</code> on <code>404</code>)</td>
 <td><strong>1–3 once</strong></td>
 <td>4</td>
@@ -130,7 +130,7 @@
 <tr>
 <td>6</td>
 <td>Change threats / categories / ad flag</td>
-<td><code>PUT /member-settings {settings}</code></td>
+<td><code>POST /member-settings {settings}</code></td>
 <td><code>GET …/filter</code> + <code>PUT …/filter</code></td>
 <td><strong>2</strong></td>
 <td>3</td>
@@ -138,7 +138,7 @@
 <tr>
 <td>7</td>
 <td>Change blocked apps</td>
-<td><code>PUT /member-settings {settings:[blocked-apps]}</code></td>
+<td><code>POST /member-settings {settings:[blocked-apps]}</code></td>
 <td><code>GET …/applications</code> + <code>PUT …/applications</code></td>
 <td><strong>2</strong></td>
 <td>3</td>
@@ -146,7 +146,7 @@
 <tr>
 <td>8</td>
 <td>Change the schedule</td>
-<td><code>PUT /member-settings {settings:[schedule]}</code></td>
+<td><code>POST /member-settings {settings:[schedule]}</code></td>
 <td><code>PUT …/scheduled-filter</code> (+ <code>GET</code> only if merging)</td>
 <td><strong>1–2</strong></td>
 <td>3</td>
@@ -154,7 +154,7 @@
 <tr>
 <td>9</td>
 <td>Change across objects in one call</td>
-<td><code>PUT /member-settings {enabled + settings}</code></td>
+<td><code>POST /member-settings {enabled + settings}</code></td>
 <td>see §5</td>
 <td><strong>≤4</strong></td>
 <td>up to 9</td>
@@ -277,7 +277,7 @@
 <p>The Whalebone <code>PUT</code> is a <strong>full replacement</strong>: anything omitted from <code>contents</code> is set to <em>not blocked</em>. Send only the one key the user toggled and Whalebone would switch off adult-content filtering, every threat type and <code>advertisement</code> — one tap disabling three services. The <code>GET …/filter</code> before the <code>PUT …/filter</code> is what makes that unreachable. So two calls is the floor for any <code>/filter</code> change, and the ceiling for all of them together.</p>
 <hr>
 <h2>5. The multi-object write — why it is still ≤ 4, not 9</h2>
-<p><code>PUT /member-settings</code> can carry a feature toggle <strong>and</strong> a batch of <code>settings</code> that span several Whalebone objects. The naïve fan-out — pre-flight <code>GET device</code>, then <code>GET</code>+<code>PUT</code> per object — is up to nine downstream calls. The optimised engine makes at most four, because the keys map onto only four objects and <code>/filter</code> is shared:</p>
+<p><code>POST /member-settings</code> can carry a feature toggle <strong>and</strong> a batch of <code>settings</code> that span several Whalebone objects. The naïve fan-out — pre-flight <code>GET device</code>, then <code>GET</code>+<code>PUT</code> per object — is up to nine downstream calls. The optimised engine makes at most four, because the keys map onto only four objects and <code>/filter</code> is shared:</p>
 <table>
 <thead>
 <tr>
@@ -367,7 +367,7 @@
 <blockquote>
 <p><strong>Two notes from the Whalebone collection (flows 1–11).</strong>
 <strong>Billing</strong> — a device is billable from creation, with or without tags; turning every feature off (<code>tags: []</code>) does <strong>not</strong> stop billing. Only <code>DELETE /management/devices/{msisdn}</code> does. The BEFE surface has no &quot;remove member / stop billing&quot; endpoint yet — flag for a follow-up if the app needs it.
-<strong>Consent</strong> has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to <code>PUT /member-settings</code>.</p>
+<strong>Consent</strong> has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to <code>POST /member-settings</code>.</p>
 </blockquote>
 <ul>
 <li>No pre-flight <code>GET device</code>; the per-resource <code>404</code> → <code>SH-40402</code> is the provisioning signal.</li>

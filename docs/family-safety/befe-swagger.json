@@ -62,8 +62,15 @@
         ],
         "summary": "Family dashboard - every member and which features are on",
         "operationId": "getFamilyOverview",
-        "description": "The dashboard read: all members, and for each the on/off state and status of every feature. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else `GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. Per-member settings are not read here; open a member to load them.",
+        "description": "The dashboard read: all members, and for each the on/off state and status of every feature. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else `GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. Per-member settings are not read here; open a member to load them.\n\nThe family (circle) is resolved from the authenticated admin, or pass `familyId` to pick one explicitly; either way it is echoed back as `familyId`.",
         "parameters": [
+          {
+            "name": "familyId",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "Family (circle) to read; defaults to the authenticated admin's family."
+          },
           {
             "name": "If-None-Match",
             "in": "header",
@@ -776,7 +783,7 @@
       }
     },
     "/v1/protection/member-settings": {
-      "put": {
+      "post": {
         "tags": [
           "Protection - settings"
         ],
@@ -2254,7 +2261,6 @@
         "msisdn",
         "relationship",
         "provisioned",
-        "billable",
         "features"
       ]
     },
@@ -2411,7 +2417,6 @@
         "msisdn",
         "relationship",
         "provisioned",
-        "billable",
         "generatedAt",
         "features"
       ]
@@ -3079,14 +3084,14 @@
         },
         "scope": {
           "type": "string",
-          "description": "Always FAMILY - the list has no per-member scope.",
+          "description": "Always FAMILY (BEFE constant - Whalebone has no per-member list).",
           "enum": [
             "FAMILY"
           ]
         },
         "appliesTo": {
           "type": "string",
-          "description": "Human-readable statement of who the list applies to."
+          "description": "BEFE-generated statement of who the list applies to; no Whalebone field maps to it."
         },
         "allow": {
           "type": "array",
