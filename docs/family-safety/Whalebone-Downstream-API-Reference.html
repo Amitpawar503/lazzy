@@ -1,0 +1,453 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 24px;color:#1a1a1a;line-height:1.55;font-size:14px}
+  h1{font-size:26px;border-bottom:3px solid #e60000;padding-bottom:8px;color:#b30000}
+  h2{font-size:20px;border-bottom:1px solid #ddd;padding-bottom:5px;margin-top:28px;color:#c00}
+  h3{font-size:16px;margin-top:20px;color:#333}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:12.5px}
+  th,td{border:1px solid #ccc;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f5f5f5;font-weight:600}
+  code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-family:SFMono-Regular,Consolas,monospace;font-size:12px}
+  pre{background:#2d2d2d;color:#f0f0f0;padding:14px;border-radius:6px;overflow-x:auto;font-size:11.5px;line-height:1.4}
+  pre code{background:none;color:inherit;padding:0}
+  blockquote{border-left:4px solid #e60000;margin:12px 0;padding:4px 16px;background:#fff6f6;color:#444}
+  .mermaid{background:#fff;text-align:center;margin:16px 0}
+  a{color:#b30000}
+</style>
+
+</head><body><h1>Whalebone Downstream API Reference — the APIs BEFE Protection consumes</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Source of truth</strong></td>
+<td><code>Whalebone — Airtel Family Safety (flows 1–11).postman_collection.json</code> (the shared collection)</td>
+</tr>
+<tr>
+<td><strong>What this is</strong></td>
+<td>Every Whalebone endpoint BEFE Protection calls, with method, auth, request body and response shape, plus the BEFE v4.0 operation behind each</td>
+</tr>
+<tr>
+<td><strong>Consumed by</strong></td>
+<td><code>BEFE-Protection-API-Contract-Confluence.md</code> · <code>BEFE-Protection-HLD-LLD.md</code> · <code>BEFE-Protection-Flow-and-API-Binding.md</code></td>
+</tr>
+<tr>
+<td><strong>Scope note</strong></td>
+<td>The collection carries <strong>no stored response examples</strong>. Response shapes below are taken from the request contracts (what a PUT must send back verbatim) and the collection's own notes; anything Whalebone has not documented is called out as a <strong>GAP</strong> and must not be treated as confirmed.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>1. Hosts, auth and variables</h2>
+<p>Two base URLs — Device Management and Events/Content are <strong>different hosts</strong> with (assumed) different failure modes, so BEFE runs a separate circuit breaker per host.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Value</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>baseUrlDeviceMgmt</code></td>
+<td><code>https://retail.apac-01.whalebone.io/3</code></td>
+<td>subscriptions, devices, filter, applications, scheduled-filter, whitelist, blacklist, pair-app</td>
+</tr>
+<tr>
+<td><code>baseUrlEvents</code></td>
+<td><code>https://api.apac-01.whalebone.io/whalebone/2</code></td>
+<td>events, urlevents, content</td>
+</tr>
+<tr>
+<td><code>familyId</code></td>
+<td>e.g. <code>FAM1024</code></td>
+<td>the Whalebone <strong>subscription</strong> id = one Airtel family/circle</td>
+</tr>
+<tr>
+<td><code>msisdn</code></td>
+<td>e.g. <code>919812300002</code></td>
+<td>the Whalebone <strong>device</strong> id = one member's number</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Authentication</strong> — every call sends two headers:</p>
+<pre><code>Wb-Access-Key: &lt;wbAccessKey&gt;
+Wb-Secret-Key: &lt;wbSecretKey&gt;
+</code></pre>
+<blockquote>
+<p>The key pair is a <strong>family-wide credential</strong> and must never reach a handset. It lives only in the Channel BE credential proxy; BEFE calls Whalebone server-side. This is why app pairing (flow 11) exists — the app gets a single-use token, never the key.</p>
+<p><strong>Unverified (W-auth):</strong> the collection confirms <code>Wb-Access-Key</code>/<code>Wb-Secret-Key</code> for the Events/Content host; for Device Management it is <strong>assumed</strong>. <code>apidocs.whalebone.io</code> was unreachable from the build environment. Confirm before go-live.</p>
+</blockquote>
+<p><strong>Conventions that apply across endpoints</strong></p>
+<ul>
+<li><strong>Every <code>PUT</code> is a full replacement.</strong> An omitted field is <em>cleared</em>, not left alone. BEFE therefore reads the complete object, merges the delta, and writes the complete object back (the read-modify-write engine). This is the single highest-severity trap in the integration.</li>
+<li><strong>Events take <code>days=N</code> only</strong> — no <code>timestamp_from</code>/<code>timestamp_to</code>. A calendar month (&quot;blocked this month&quot;) is not expressible; <code>days=30</code> is a rolling window. <code>scroll=true</code> pages results.</li>
+<li><strong>Identity:</strong> subscription = family, device = member MSISDN. There is <strong>no per-member dimension</strong> on the family-level lists.</li>
+</ul>
+<hr>
+<h2>2. Endpoint catalogue</h2>
+<p>Grouped by the collection's 11 flows. &quot;BEFE v4.0&quot; names the app-facing operation that makes the call.</p>
+<h3>Flow 1 — Create the family (subscription)</h3>
+<p>Creates the FAMILY only. No devices, no tags at purchase; the family itself is <strong>not billed</strong>.</p>
+<h4>1.1 <code>GET /management/subscriptions/{familyId}</code> — does the family exist?</h4>
+<ul>
+<li><strong>Host:</strong> Device Management</li>
+<li><strong>Response:</strong> <code>200</code> = family exists; <code>404</code> = not yet (→ create with 1.2).</li>
+<li><strong>BEFE v4.0:</strong> provisioning pre-flight inside <code>POST /v1/protection/member-settings</code> on the first enable (kept pending <strong>W-4</strong>).</li>
+</ul>
+<h4>1.2 <code>POST /management/subscriptions</code> — create the family</h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;subscription_id&quot;: &quot;{{familyId}}&quot; }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> family only, no devices/tags; not billed.</li>
+<li><strong>BEFE v4.0:</strong> lazy <code>ensure-subscription</code> inside <code>POST /v1/protection/member-settings</code>.</li>
+</ul>
+<h3>Flow 2 — First feature on (device does not exist yet)</h3>
+<p>Billing starts the moment the device is created, with or without tags — there is no separate billing call.</p>
+<h4>2.1 <code>GET /management/devices/{msisdn}</code> — does the member have a device?</h4>
+<ul>
+<li><strong>Response:</strong> <code>404</code> = no device (→ create with 2.2); <code>200</code> = exists (use flow 3).</li>
+<li><strong>BEFE v4.0:</strong> provisioning check inside <code>POST /v1/protection/member-settings</code>.</li>
+</ul>
+<h4>2.2 <code>POST /management/devices</code> — create the device, feature on</h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;device_id&quot;: &quot;{{msisdn}}&quot;, &quot;subscription_id&quot;: &quot;{{familyId}}&quot;, &quot;tags&quot;: [&quot;device-safety&quot;] }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> <strong>BILLING STARTS HERE.</strong> <code>TOO_MANY_RECORDS</code> if the family device limit is reached (the number is undocumented — <strong>W-3</strong>). Airtel must first check in UCM that the admin may manage this member.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> with <code>enabled:true</code> on a never-provisioned member → <code>provisionedNow:true</code>, <code>billableNow:true</code>. Maps <code>TOO_MANY_RECORDS</code> → <code>409 SH-40902</code>.</li>
+</ul>
+<h3>Flow 3 — Turn a feature ON (device already exists)</h3>
+<p>PUT replaces the whole device: an omitted <code>tags</code>, <code>name</code> or <code>friendly_name</code> is <strong>cleared</strong>, so resend all of them.</p>
+<h4>3.1 <code>GET /management/devices/{msisdn}</code> — read tags, name, friendly_name</h4>
+<ul>
+<li><strong>Response shape (from the PUT contract):</strong><pre><code class="language-json">{ &quot;device_id&quot;: &quot;919812300002&quot;, &quot;subscription_id&quot;: &quot;FAM1024&quot;,
+  &quot;tags&quot;: [&quot;device-safety&quot;], &quot;name&quot;: &quot;...&quot;, &quot;friendly_name&quot;: &quot;...&quot;, &quot;billable&quot;: true }
+</code></pre>
+<em>(<code>billable</code> is tracked by the collection as a captured variable; confirm presence/field name with Whalebone — the collection stores no response example.)</em></li>
+<li><strong>BEFE v4.0:</strong> the read half of the tag read-modify-write in <code>POST /v1/protection/member-settings</code>.</li>
+</ul>
+<h4>3.2 <code>PUT /management/devices/{msisdn}</code> — add a tag</h4>
+<ul>
+<li><strong>Body (everything from 3.1, plus the new tag):</strong><pre><code class="language-json">{ &quot;device_id&quot;: &quot;{{msisdn}}&quot;, &quot;subscription_id&quot;: &quot;{{familyId}}&quot;,
+  &quot;tags&quot;: [&quot;device-safety&quot;, &quot;ad-blocking&quot;],
+  &quot;name&quot;: &quot;{{currentName}}&quot;, &quot;friendly_name&quot;: &quot;{{currentFriendlyName}}&quot; }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> FULL REPLACEMENT — <code>name</code>/<code>friendly_name</code> must be resent or they are cleared. Tag-driven feature switching (Whalebone Requirements No. 6) is <strong>in development</strong>.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> with <code>enabled:true</code> on an existing device. Tags: <code>device-safety</code>, <code>parental-control</code>, <code>ad-blocking</code>.</li>
+</ul>
+<h3>Flow 4 — Turn a feature OFF</h3>
+<p>Removing a tag switches the feature off downstream (in development, Req. No. 6): <code>device-safety</code> → threat types not blocked; <code>parental-control</code> → <strong>schedule DELETED</strong>, content types (except advertisement) not blocked, apps not blocked; <code>ad-blocking</code> → advertisement not blocked. Settings are <strong>not</strong> restored on re-enable.</p>
+<h4>4.1 <code>GET /management/devices/{msisdn}</code> — read current device</h4>
+<ul>
+<li><strong>BEFE v4.0:</strong> read half of the disable read-modify-write.</li>
+</ul>
+<h4>4.2 <code>PUT /management/devices/{msisdn}</code> — remove a tag</h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;device_id&quot;: &quot;{{msisdn}}&quot;, &quot;subscription_id&quot;: &quot;{{familyId}}&quot;,
+  &quot;tags&quot;: [], &quot;name&quot;: &quot;{{currentName}}&quot;, &quot;friendly_name&quot;: &quot;{{currentFriendlyName}}&quot; }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> send <code>&quot;tags&quot;: []</code> if no feature is left. <strong>The device stays provisioned and stays BILLABLE with <code>tags: []</code>.</strong> Only <code>DELETE device</code> (9.1) stops billing.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> with <code>enabled:false</code> → <code>billableNow:true</code>, message &quot;schedule cleared downstream&quot; when parental-control is removed.</li>
+</ul>
+<h3>Flow 5 — Family view page</h3>
+<p>Preferred: the Summary API, one call per family — <strong>in development</strong>. Fallback until then: 5.2 for members+tags, then 5.3–5.5 per member (cost <code>1 + 3n</code>).</p>
+<h4>5.1 <code>GET /management/subscriptions/{familyId}/devices/protection-status</code> — Summary API <em>(IN DEVELOPMENT)</em></h4>
+<ul>
+<li><strong>Response (per the Summary API note; CONFIRM):</strong> for each member, the features on, and each feature's status (active / blocked / not-configured / disabled) + <code>inactivity_reason</code>.</li>
+<li><strong>Notes:</strong> expect <code>404</code> until Whalebone ships it. Path taken from the note — confirm when delivered.</li>
+<li><strong>BEFE v4.0:</strong> <code>GET /v1/protection/family-overview</code> → <code>source: SUMMARY_API</code>.</li>
+</ul>
+<h4>5.2 <code>GET /management/subscriptions/{familyId}/devices</code> — fallback: members + tags</h4>
+<ul>
+<li><strong>Response:</strong> members and their tags (which features are ON); does <strong>not</strong> return the features under each feature.</li>
+<li><strong>BEFE v4.0:</strong> <code>GET /v1/protection/family-overview</code> → <code>source: DEVICE_APIS</code>.</li>
+</ul>
+<h4>5.3 <code>GET /management/devices/{msisdn}/filter</code> — per member</h4>
+<ul>
+<li>Blocked threat types (Device Safety), content types (content filtering) and <code>advertisement</code> (Ad Blocking). Same object as 6.7.</li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code>.</li>
+</ul>
+<h4>5.4 <code>GET /management/devices/{msisdn}/applications</code> — per member</h4>
+<ul>
+<li>Blocked apps. Same object as 6.9.</li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code>.</li>
+</ul>
+<h4>5.5 <code>GET /management/devices/{msisdn}/scheduled-filter</code> — per member</h4>
+<ul>
+<li>Content-filter schedules. Same object as 7.1.</li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code>.</li>
+</ul>
+<h3>Flow 6 — Feature details</h3>
+<h4>6.1 <code>GET /events/search?device_id={msisdn}&amp;days=30&amp;scroll=true</code> — dangerous websites blocked</h4>
+<ul>
+<li><strong>Host:</strong> Events. Swap <code>device_id</code> for <code>subscription_id={familyId}</code> for the whole family. <code>scroll=true</code> for more than one page.</li>
+<li><strong>GAP (W-2):</strong> only <code>days=N</code> is documented (no <code>timestamp_from/to</code>), and the <strong>response schema is undocumented</strong>.</li>
+<li><strong>BEFE v4.0:</strong> <code>GET /v1/protection/blocked-activity</code>, category <code>THREATS</code>.</li>
+</ul>
+<h4>6.4 <code>GET /urlevents/search?device_id={msisdn}&amp;days=30</code> — scam links blocked</h4>
+<ul>
+<li><strong>Host:</strong> Events. Up to 90 days back; repeat <code>device_id</code> for up to 50 members.</li>
+<li><strong>GAP (W-1):</strong> <code>url-events-api.yaml</code> was never supplied — response schema and the source channel (SMS / WhatsApp / browser) are unconfirmed.</li>
+<li><strong>BEFE v4.0:</strong> <code>GET /v1/protection/blocked-activity</code>, category <code>SCAM_LINKS</code>; <code>sourceChannel</code> returns <code>UNKNOWN</code> until W-1 lands.</li>
+</ul>
+<h4>6.7 <code>GET /management/devices/{msisdn}/filter</code> — content filtering read</h4>
+<ul>
+<li><strong>Response:</strong> the COMPLETE lists of threat types and content types with blocked status.<pre><code class="language-json">{ &quot;threats&quot;:  [ { &quot;type&quot;: &quot;malware&quot;, &quot;blocked&quot;: true }, … ],
+  &quot;contents&quot;: [ { &quot;content_type&quot;: &quot;porn&quot;, &quot;blocked&quot;: true },
+                { &quot;content_type&quot;: &quot;advertisement&quot;, &quot;blocked&quot;: true }, … ] }
+</code></pre>
+<em>(shape mirrors the 6.8 PUT body, which must round-trip what 6.7 returns)</em></li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code> (groups <code>threats</code>, <code>content-filter</code>, <code>ads</code>).</li>
+</ul>
+<h4>6.8 <code>PUT /management/devices/{msisdn}/filter</code> — content filtering change</h4>
+<ul>
+<li><strong>Body (minimal example — replace with the complete edited lists from 6.7):</strong><pre><code class="language-json">{ &quot;threats&quot;:  [ { &quot;type&quot;: &quot;malware&quot;, &quot;blocked&quot;: true },
+                { &quot;type&quot;: &quot;phishing&quot;, &quot;blocked&quot;: true } ],
+  &quot;contents&quot;: [ { &quot;content_type&quot;: &quot;porn&quot;, &quot;blocked&quot;: true },
+                { &quot;content_type&quot;: &quot;gambling&quot;, &quot;blocked&quot;: true },
+                { &quot;content_type&quot;: &quot;advertisement&quot;, &quot;blocked&quot;: true },
+                { &quot;content_type&quot;: &quot;games&quot;, &quot;blocked&quot;: false } ] }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> <strong>FULL REPLACEMENT</strong> — any threat or content type left out becomes NOT blocked, including the device-safety threat types and <code>advertisement</code>. Always send both complete lists.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> — keys in groups <code>threats</code> / <code>content-filter</code> / <code>ads</code>. Three features share this one object.</li>
+</ul>
+<h4>6.9 <code>GET /management/devices/{msisdn}/applications</code> — app blocking read</h4>
+<ul>
+<li><strong>Response:</strong> the whole app catalogue with each app's blocked status.</li>
+<li><strong>GAP:</strong> response field list undocumented — unknown whether display names/icons are returned or ids only; no paging/search. BEFE sources names/icons from its own catalogue.</li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code> (group <code>apps</code>).</li>
+</ul>
+<h4>6.10 <code>PUT /management/devices/{msisdn}/applications</code> — app blocking change</h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;applications&quot;: [&quot;tiktok&quot;, &quot;instagram&quot;] }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> send EVERY app that should be blocked — apps not listed become UNBLOCKED. App ids must exist in the 6.9 catalogue.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> — <code>key: blocked-apps</code>, group <code>apps</code>, <code>isEnabled</code> = the array of app ids.</li>
+</ul>
+<h4>6.11 <code>GET /content/search?subscription_id={familyId}&amp;device_ids={msisdn}&amp;limit=50</code> — blocked count &amp; history <em>(NOT AVAILABLE YET)</em></h4>
+<ul>
+<li><strong>Host:</strong> Events.</li>
+<li><strong>DISCREPANCY:</strong> the latest flow table says &quot;new endpoint — not available yet&quot;, while an earlier Content API tab specified <code>/content/search</code> + <code>/content/stats</code> with full parameters and a response schema due <strong>Fri 18 Dec 2026</strong>. Built from that earlier spec; expected to fail until Whalebone confirms which is correct.</li>
+<li><strong>BEFE v4.0:</strong> <code>GET /v1/protection/blocked-activity</code>, categories <code>CONTENT</code>/<code>ADS</code> → returns <code>501 SH-50100</code> until released.</li>
+</ul>
+<h4>6.11b <code>GET /content/stats?subscription_id={familyId}&amp;device_ids={msisdn}&amp;content_types=advertisement</code> — counts <em>(NOT AVAILABLE YET)</em></h4>
+<ul>
+<li>Counts per content type and per app; <code>content_types=advertisement</code> gives the Ad Blocking count.</li>
+<li><strong>Counting rule:</strong> a record counts once in <code>total</code> and once under EACH of its content types and apps, so per-type counts can exceed <code>total</code>.</li>
+<li><strong>BEFE v4.0:</strong> feeds <code>counts</code> in <code>GET /v1/protection/blocked-activity</code>.</li>
+</ul>
+<h3>Flow 7 — Content filter schedule</h3>
+<p>Whole hours only. A schedule applies ONLY to content types switched on in <code>/filter</code> (6.8). Turning Parental Control off DELETES the schedules.</p>
+<h4>7.1 <code>GET /management/devices/{msisdn}/scheduled-filter</code></h4>
+<ul>
+<li>Current schedules per content type.</li>
+<li><strong>BEFE v4.0:</strong> part of <code>GET /v1/protection/member-status</code> (group <code>schedule</code>).</li>
+</ul>
+<h4>7.2 <code>PUT /management/devices/{msisdn}/scheduled-filter</code></h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;contents&quot;: [
+    { &quot;content_type&quot;: &quot;games&quot;,
+      &quot;blocking_schedule&quot;: { &quot;mon&quot;: [ { &quot;start&quot;: &quot;20:00&quot;, &quot;end&quot;: &quot;23:00&quot; } ] } } ] }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> whole hours only (<code>HH:00</code>); schedule only on content types blocked in <code>/filter</code>; off-then-on does not restore it.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/member-settings</code> — <code>key: schedule</code>, group <code>schedule</code>, <code>isEnabled</code> = array of windows <code>{category, days, startTime, endTime}</code> (BEFE maps days/times to the <code>blocking_schedule</code> shape).</li>
+</ul>
+<h3>Flow 8 — Allow and deny lists (family level ONLY)</h3>
+<p>Lists apply <strong>per family</strong> — to every device. No per-device list exists. (Aligned with Surili; open decision whether lists are used at all.)</p>
+<h4>8.1 <code>GET /management/subscriptions/{familyId}/whitelist</code> — allow list</h4>
+<h4>8.2 <code>GET /management/subscriptions/{familyId}/blacklist</code> — deny list</h4>
+<ul>
+<li><strong>Response shape (from the PUT contract):</strong> <code>{ &quot;domains&quot;: [&quot;…&quot;] }</code></li>
+<li><strong>BEFE v4.0:</strong> read behind <code>POST /v1/protection/website-lists</code>.</li>
+</ul>
+<h4>8.3 <code>PUT /management/subscriptions/{familyId}/whitelist</code></h4>
+<h4>8.4 <code>PUT /management/subscriptions/{familyId}/blacklist</code></h4>
+<ul>
+<li><strong>Body:</strong><pre><code class="language-json">{ &quot;domains&quot;: [&quot;teenpatti-gold.co&quot;, &quot;casino.example&quot;] }
+</code></pre>
+</li>
+<li><strong>Notes:</strong> send the COMPLETE list — read 8.1/8.2 first and merge, or entries are lost.</li>
+<li><strong>BLOCKER (P-1):</strong> the Figma shows allow/deny <strong>per member</strong>; downstream there is only a family list. BEFE returns <code>scope: FAMILY</code> + <code>appliesTo</code> so the UI cannot imply per-member.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/website-lists</code> (read-modify-write per list).</li>
+</ul>
+<h3>Flow 9 — Remove a member</h3>
+<h4>9.1 <code>DELETE /management/devices/{msisdn}</code></h4>
+<ul>
+<li>Removes the device and all its settings. <strong>Billing for this device stops</strong> — this is the <strong>ONLY</strong> way to stop billing; &quot;disable all features&quot; (flow 4) does not.</li>
+<li><strong>BEFE v4.0:</strong> <strong>not a Layer-3 Protection operation.</strong> Driven by removing the member from the circle (Layer-1). The Protection surface has no endpoint for it (flagged for follow-up).</li>
+</ul>
+<h3>Flow 10 — Family unsubscribes <em>(DESTRUCTIVE)</em></h3>
+<h4>10.1 <code>DELETE /management/subscriptions/{familyId}</code> <em>(IRREVERSIBLE)</em></h4>
+<ul>
+<li>Deletes the family and ALL data — every device, settings, both lists, blocking history. Re-subscribing starts from scratch.</li>
+<li><strong>BEFE v4.0:</strong> <strong>not app-facing.</strong> Driven by pack cancellation in billing; gate behind explicit confirmation. Never used to &quot;reset&quot; a family.</li>
+</ul>
+<h3>Flow 11 — App pairing (Airtel backend only)</h3>
+<p>Called server-side so the API key never reaches the phone; tokens are <strong>single use</strong>.</p>
+<h4>11.1 <code>POST /management/devices/{msisdn}/pair-app</code></h4>
+<ul>
+<li><strong>Body:</strong> <code>{}</code></li>
+<li><strong>Response:</strong> <code>pairing_response.token</code> for this device. A new PAIR invalidates the previous token.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/device-pairing</code> with <code>action: PAIR</code> → returns <code>pairingToken</code>, <code>previousTokenInvalidated</code>.</li>
+</ul>
+<h4>11.2 <code>POST /management/devices/{msisdn}/unpair-app</code></h4>
+<ul>
+<li><strong>Body:</strong> <code>{}</code></li>
+<li>Removes the app pairing at Whalebone.</li>
+<li><strong>BEFE v4.0:</strong> <code>POST /v1/protection/device-pairing</code> with <code>action: UNPAIR</code>.</li>
+</ul>
+<hr>
+<h2>3. BEFE v4.0 → Whalebone map (reverse index)</h2>
+<table>
+<thead>
+<tr>
+<th>BEFE v4.0 operation</th>
+<th>Whalebone calls</th>
+<th>Flow</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /family-overview</code></td>
+<td><code>…/devices/protection-status</code> <strong>or</strong> <code>…/{familyId}/devices</code></td>
+<td>5.1 / 5.2</td>
+</tr>
+<tr>
+<td><code>GET /member-status</code></td>
+<td><code>…/filter</code> + <code>…/applications</code> + <code>…/scheduled-filter</code> (parallel)</td>
+<td>5.3–5.5, 6.7, 6.9, 7.1</td>
+</tr>
+<tr>
+<td><code>POST /member-settings</code> — <code>enabled</code></td>
+<td><code>GET</code>+<code>PUT …/devices/{msisdn}</code>; <code>POST subscription</code>/<code>POST device</code> on first enable</td>
+<td>1–4</td>
+</tr>
+<tr>
+<td><code>POST /member-settings</code> — <code>threats</code>/<code>content-filter</code>/<code>ads</code></td>
+<td><code>GET</code>+<code>PUT …/filter</code></td>
+<td>6.7, 6.8</td>
+</tr>
+<tr>
+<td><code>POST /member-settings</code> — <code>apps</code></td>
+<td><code>GET</code>+<code>PUT …/applications</code></td>
+<td>6.9, 6.10</td>
+</tr>
+<tr>
+<td><code>POST /member-settings</code> — <code>schedule</code></td>
+<td><code>GET</code>(merge)+<code>PUT …/scheduled-filter</code></td>
+<td>7.1, 7.2</td>
+</tr>
+<tr>
+<td><code>GET /blocked-activity</code></td>
+<td><code>/events/search</code> · <code>/urlevents/search</code> · <code>/content/search</code> · <code>/content/stats</code></td>
+<td>6.1, 6.4, 6.11, 6.11b</td>
+</tr>
+<tr>
+<td><code>POST /website-lists</code></td>
+<td><code>GET</code>+<code>PUT …/whitelist</code> and/or <code>…/blacklist</code></td>
+<td>8.1–8.4</td>
+</tr>
+<tr>
+<td><code>POST /device-pairing</code></td>
+<td><code>…/pair-app</code> / <code>…/unpair-app</code></td>
+<td>11.1, 11.2</td>
+</tr>
+<tr>
+<td><em>(not Layer-3)</em> member removal</td>
+<td><code>DELETE …/devices/{msisdn}</code> — stops billing</td>
+<td>9.1</td>
+</tr>
+<tr>
+<td><em>(not app-facing)</em> pack cancellation</td>
+<td><code>DELETE …/subscriptions/{familyId}</code> — irreversible</td>
+<td>10.1</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>4. Gaps and open items (from the collection)</h2>
+<table>
+<thead>
+<tr>
+<th>Ref</th>
+<th>Item</th>
+<th>Effect on BEFE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Summary API</strong></td>
+<td><code>…/devices/protection-status</code> is in development; path unconfirmed.</td>
+<td><code>GET /family-overview</code> runs the <code>DEVICE_APIS</code> fallback until it ships; contract identical, only <code>source</code> changes.</td>
+</tr>
+<tr>
+<td><strong>W-1</strong></td>
+<td><code>url-events-api.yaml</code> (scam links) never supplied — response schema and source channel unknown.</td>
+<td><code>blocked-activity</code> <code>sourceChannel</code> = <code>UNKNOWN</code>; scam-link detail ships degraded.</td>
+</tr>
+<tr>
+<td><strong>W-2</strong></td>
+<td><code>/events/search</code> response schema undocumented; <code>days=N</code> only.</td>
+<td>Field mapping inferred; <code>range.granularity = ROLLING_DAYS</code> (no calendar month).</td>
+</tr>
+<tr>
+<td><strong>W-3</strong></td>
+<td>Family device-limit number undocumented (<code>TOO_MANY_RECORDS</code>).</td>
+<td><code>409 SH-40902</code> carries no user-actionable number.</td>
+</tr>
+<tr>
+<td><strong>W-4</strong></td>
+<td>Create-on-conflict semantics for <code>POST subscription</code>/<code>POST device</code> undocumented.</td>
+<td>Keeps the one provisioning pre-flight on the first enable.</td>
+</tr>
+<tr>
+<td><strong>6.9 apps</strong></td>
+<td><code>/applications</code> response fields undocumented (names/icons vs ids); no paging/search.</td>
+<td>BEFE sources <code>label</code>/<code>iconUrl</code> from its own catalogue.</td>
+</tr>
+<tr>
+<td><strong>6.11 content</strong></td>
+<td>Discrepancy: &quot;not available yet&quot; vs an earlier spec due 18 Dec 2026.</td>
+<td><code>CONTENT</code>/<code>ADS</code> return <code>501 SH-50100</code> until confirmed.</td>
+</tr>
+<tr>
+<td><strong>Auth</strong></td>
+<td><code>Wb-Access-Key</code>/<code>Wb-Secret-Key</code> confirmed for Events/Content; assumed for Device Management.</td>
+<td>Verify before go-live.</td>
+</tr>
+<tr>
+<td><strong>P-1</strong></td>
+<td>Per-member allow/deny lists impossible — family-level only.</td>
+<td><code>website-lists</code> returns <code>scope: FAMILY</code> + <code>appliesTo</code>. <strong>Blocker</strong> for the Websites screen.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2>5. Billing rules (stated by the collection, not inferred)</h2>
+<ol>
+<li>The <strong>family/subscription is not billed</strong>; a <strong>device is billable from creation</strong>, with or without tags (flow 2).</li>
+<li>Turning every feature off (<code>tags: []</code>) leaves the device <strong>provisioned and still billable</strong> (flow 4).</li>
+<li><strong><code>DELETE device</code> (9.1) is the only call that stops billing.</strong> No protection toggle does.</li>
+<li><code>DELETE subscription</code> (10.1) wipes the family entirely and is irreversible.</li>
+</ol>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({startOnLoad:false,theme:'neutral',securityLevel:'loose'});
+  try { await mermaid.run({querySelector:'.mermaid'}); } catch(e) { window.__mmdError = String(e); }
+  window.__mmdDone = true;
+</script>
+</body></html>
