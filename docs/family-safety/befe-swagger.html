@@ -52,10 +52,6 @@
       "description": "Blocked activity and counts"
     },
     {
-      "name": "Protection - consent",
-      "description": "Ask a member to consent to a feature"
-    },
-    {
       "name": "Protection - lists",
       "description": "Family allow / deny website lists"
     },
@@ -85,7 +81,7 @@
         ],
         "summary": "Family dashboard - every member and which features are on",
         "operationId": "getFamilyOverview",
-        "description": "The dashboard read: all members, and for each the on/off state and status of every feature. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else the device-tags fallback (`source: DEVICE_APIS`), which gives on/off but leaves `status: UNKNOWN`. Per-member settings are not read here; open a member to load them.",
+        "description": "The dashboard read: all members, and for each the on/off state and status of every feature. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else `GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. Per-member settings are not read here; open a member to load them.",
         "parameters": [
           {
             "name": "If-None-Match",
@@ -119,6 +115,7 @@
                     {
                       "membershipId": "MEM-0001",
                       "name": "Vaibhav",
+                      "friendlyName": "Vaibhav's phone",
                       "msisdn": "9198123XXXXX",
                       "relationship": "SELF",
                       "provisioned": true,
@@ -150,6 +147,7 @@
                     {
                       "membershipId": "MEM-0002",
                       "name": "Riya",
+                      "friendlyName": "Riya's phone",
                       "msisdn": "9198123XXXXX",
                       "relationship": "DAUGHTER",
                       "provisioned": true,
@@ -387,7 +385,7 @@
         ],
         "summary": "One member's status and settings",
         "operationId": "getMemberStatus",
-        "description": "Everything behind a member's protection screen: per feature the on/off state, live status, and a generic `settings[]` list the UI renders by each item's `type`. Pass `feature` to return just one.\n\n**Downstream:** per requested feature, BEFE reads the matching Whalebone object (`/filter`, `/applications`, `/scheduled-filter`) and maps it into `settings[]`. Calls run in parallel.",
+        "description": "Everything behind a member's protection screen: per feature the on/off state, live status, and a generic `settings[]` list the UI renders by each item's `type`. Pass `feature` to return just one.\n\n**Downstream:** per requested feature, BEFE reads the matching Whalebone object and maps it into `settings[]` - `GET …/filter` (`threats[]` + `contents[]`), `GET …/applications`, `GET …/scheduled-filter`. Calls run in parallel.",
         "parameters": [
           {
             "name": "membershipId",
@@ -435,6 +433,7 @@
                   "familyId": "FAM1024",
                   "membershipId": "MEM-0002",
                   "name": "Riya",
+                  "friendlyName": "Riya's phone",
                   "msisdn": "9198123XXXXX",
                   "relationship": "DAUGHTER",
                   "provisioned": true,
@@ -449,11 +448,6 @@
                       "status": "ACTIVE",
                       "inactivityReason": null,
                       "blockedCount30d": 14,
-                      "consent": {
-                        "status": "ACCEPTED",
-                        "requestedAt": "2026-10-13T09:10:00+05:30",
-                        "respondedAt": "2026-10-13T09:14:00+05:30"
-                      },
                       "settings": [
                         {
                           "key": "malware",
@@ -472,6 +466,24 @@
                           "options": null,
                           "editable": true,
                           "group": "threats"
+                        },
+                        {
+                          "key": "cryptomining",
+                          "label": "Cryptomining",
+                          "type": "TOGGLE",
+                          "value": false,
+                          "options": null,
+                          "editable": true,
+                          "group": "threats"
+                        },
+                        {
+                          "key": "c-and-c",
+                          "label": "Command & control",
+                          "type": "TOGGLE",
+                          "value": true,
+                          "options": null,
+                          "editable": true,
+                          "group": "threats"
                         }
                       ]
                     },
@@ -482,11 +494,6 @@
                       "status": "ACTIVE",
                       "inactivityReason": null,
                       "blockedCount30d": 27,
-                      "consent": {
-                        "status": "ACCEPTED",
-                        "requestedAt": "2026-10-16T18:00:00+05:30",
-                        "respondedAt": "2026-10-16T18:02:00+05:30"
-                      },
                       "settings": [
                         {
                           "key": "adult-content",
@@ -498,10 +505,28 @@
                           "group": "categories"
                         },
                         {
+                          "key": "gambling",
+                          "label": "Gambling",
+                          "type": "TOGGLE",
+                          "value": true,
+                          "options": null,
+                          "editable": true,
+                          "group": "categories"
+                        },
+                        {
                           "key": "social-media",
                           "label": "Social media",
                           "type": "TOGGLE",
                           "value": false,
+                          "options": null,
+                          "editable": true,
+                          "group": "categories"
+                        },
+                        {
+                          "key": "games-and-streaming",
+                          "label": "Games and streaming",
+                          "type": "TOGGLE",
+                          "value": true,
                           "options": null,
                           "editable": true,
                           "group": "categories"
@@ -559,12 +584,17 @@
                       "status": "DISABLED",
                       "inactivityReason": "SERVICE_DISABLED",
                       "blockedCount30d": 0,
-                      "consent": {
-                        "status": "NOT_REQUESTED",
-                        "requestedAt": null,
-                        "respondedAt": null
-                      },
-                      "settings": []
+                      "settings": [
+                        {
+                          "key": "advertisement",
+                          "label": "Advertisement",
+                          "type": "TOGGLE",
+                          "value": false,
+                          "options": null,
+                          "editable": false,
+                          "group": "ads"
+                        }
+                      ]
                     }
                   ]
                 },
@@ -771,7 +801,7 @@
         ],
         "summary": "Change a member's settings for one feature",
         "operationId": "updateMemberSettings",
-        "description": "Turns a feature on or off and/or changes its settings, for one or more members. The body mirrors the read: `feature`, optional `enabled`, and a generic `settings[]` of `{key, value}`. Send only what changes.\n\n**Downstream:** BEFE groups the keys by Whalebone object, reads each, merges the change and writes it back (so unsent items are untouched), provisioning the device first if a feature is being enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change reports its own `results[]` entry.",
+        "description": "Turns a feature on or off and/or changes its settings, for one or more members. The body mirrors the read: `feature`, optional `enabled`, and a generic `settings[]` of `{key, value}`. Send only what changes.\n\n**Downstream:** BEFE groups the keys by Whalebone object, reads each, merges the change and writes it back (so unsent items are untouched), provisioning the device (`POST /management/devices`) first if a feature is being enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change reports its own `results[]` entry.\n\n**Billing:** enabling a feature provisions the device and starts billing. Turning every feature off leaves the device provisioned and **still billable** - only removing the member stops billing.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -816,6 +846,12 @@
                       "billableNow": true,
                       "results": [
                         {
+                          "target": "FEATURE",
+                          "status": "APPLIED",
+                          "message": "Parental Control enabled",
+                          "errorCode": null
+                        },
+                        {
                           "target": "social-media",
                           "status": "APPLIED",
                           "message": "Blocked",
@@ -839,7 +875,7 @@
                 },
                 "traceId": "a1f2c3d4-5e6f",
                 "status": "PARTIAL",
-                "message": "2 of 3 changes applied",
+                "message": "3 of 4 changes applied",
                 "errors": null,
                 "statusCode": 200
               }
@@ -1022,7 +1058,7 @@
             }
           },
           "409": {
-            "description": "Family device limit reached",
+            "description": "Family device limit reached (Whalebone TOO_MANY_RECORDS)",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
@@ -1031,37 +1067,15 @@
                 "data": null,
                 "traceId": "a1f2c3d4-5e6f",
                 "status": "FAILURE",
-                "message": "Family device limit reached",
+                "message": "Family device limit reached (Whalebone TOO_MANY_RECORDS)",
                 "errors": [
                   {
                     "code": "SH-40902",
-                    "message": "Family device limit reached",
+                    "message": "Family device limit reached (Whalebone TOO_MANY_RECORDS)",
                     "field": null
                   }
                 ],
                 "statusCode": 409
-              }
-            }
-          },
-          "412": {
-            "description": "Consent not accepted - call consent-request, then retry once accepted",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Consent not accepted - call consent-request, then retry once accepted",
-                "errors": [
-                  {
-                    "code": "SH-41201",
-                    "message": "Consent not accepted - call consent-request, then retry once accepted",
-                    "field": null
-                  }
-                ],
-                "statusCode": 412
               }
             }
           }
@@ -1075,7 +1089,7 @@
         ],
         "summary": "Blocked activity and counts",
         "operationId": "getBlockedActivity",
-        "description": "One feed of blocked activity - threats, scam links, blocked content and blocked ads - with counts, for a member or the whole family. Use `feature` and `category` to filter and `countsOnly=true` for just the badge counts.\n\n**Downstream:** BEFE normalises four Whalebone sources (`/events`, `/urlevents`, `/content/search`, `/content/stats`) into one shape. Content and ad events return `501 SH-50100` until those endpoints ship; threats and scam links work now.",
+        "description": "One feed of blocked activity - threats, scam links, blocked content and blocked ads - with counts, for a member or the whole family. Use `feature` and `category` to filter and `countsOnly=true` for just the badge counts.\n\n**Downstream:** BEFE normalises four Whalebone sources - `GET /events/search` (dangerous websites), `GET /urlevents/search` (scam links), `GET /content/search` and `GET /content/stats` (content and ads) - into one shape. Those two content endpoints are not live yet, so `category=CONTENT|ADS` returns `501 SH-50100`; threats and scam links work now.",
         "parameters": [
           {
             "name": "membershipId",
@@ -1439,256 +1453,6 @@
         }
       }
     },
-    "/v1/protection/consent-request": {
-      "post": {
-        "tags": [
-          "Protection - consent"
-        ],
-        "summary": "Ask a member to consent to a feature",
-        "operationId": "requestConsent",
-        "description": "Sends a consent request to each member's phone. Nothing is enabled and nothing becomes billable until the member accepts - no Whalebone call is made here.\n\nCall this when a settings write returns `412 SH-41201`. A member who has already accepted returns `ACCEPTED` with no new request; the admin's own device returns `NOT_REQUIRED`. Requests expire after 7 days.",
-        "parameters": [
-          {
-            "name": "X-Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "type": "string",
-            "description": "Replay guard for writes; a repeat with the same key returns the first result."
-          },
-          {
-            "name": "X-Request-Id",
-            "in": "header",
-            "required": false,
-            "type": "string",
-            "description": "Caller-supplied trace id; echoed back as `traceId`."
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "description": "The members to ask and the features to request consent for.",
-            "schema": {
-              "$ref": "#/definitions/ConsentRequest"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Per member and feature: the consent state after the call",
-            "schema": {
-              "$ref": "#/definitions/ConsentApiResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": {
-                  "results": [
-                    {
-                      "membershipId": "MEM-0003",
-                      "feature": "DEVICE_SAFETY",
-                      "consentStatus": "PENDING",
-                      "requestedAt": "2026-12-10T11:20:00+05:30",
-                      "expiresAt": "2026-12-17T11:20:00+05:30",
-                      "message": "Request sent to the member's phone",
-                      "errorCode": null
-                    },
-                    {
-                      "membershipId": "MEM-0002",
-                      "feature": "DEVICE_SAFETY",
-                      "consentStatus": "ACCEPTED",
-                      "requestedAt": null,
-                      "expiresAt": null,
-                      "message": "Already accepted - no request sent",
-                      "errorCode": null
-                    }
-                  ]
-                },
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "SUCCESS",
-                "message": "Consent requests sent",
-                "errors": null,
-                "statusCode": 200
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failed - unknown member or feature, or an unexpected field",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Validation failed - unknown member or feature, or an unexpected field",
-                "errors": [
-                  {
-                    "code": "SH-40001",
-                    "message": "Validation failed - unknown member or feature, or an unexpected field",
-                    "field": "action"
-                  }
-                ],
-                "statusCode": 400
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid authentication token",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Missing or invalid authentication token",
-                "errors": [
-                  {
-                    "code": "SH-40101",
-                    "message": "Missing or invalid authentication token",
-                    "field": null
-                  }
-                ],
-                "statusCode": 401
-              }
-            }
-          },
-          "403": {
-            "description": "Caller may not manage this member (UCM may-manage check failed)",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Caller may not manage this member (UCM may-manage check failed)",
-                "errors": [
-                  {
-                    "code": "SH-40301",
-                    "message": "Caller may not manage this member (UCM may-manage check failed)",
-                    "field": null
-                  }
-                ],
-                "statusCode": 403
-              }
-            }
-          },
-          "404": {
-            "description": "Circle or member not found",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Circle or member not found",
-                "errors": [
-                  {
-                    "code": "SH-40401",
-                    "message": "Circle or member not found",
-                    "field": null
-                  }
-                ],
-                "statusCode": 404
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests - per-MSISDN rate limit; retry after backoff",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
-                "errors": [
-                  {
-                    "code": "SH-42901",
-                    "message": "Too many requests - per-MSISDN rate limit; retry after backoff",
-                    "field": null
-                  }
-                ],
-                "statusCode": 429
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error occurred",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Unexpected error occurred",
-                "errors": [
-                  {
-                    "code": "SH-50000",
-                    "message": "Unexpected error occurred",
-                    "field": null
-                  }
-                ],
-                "statusCode": 500
-              }
-            }
-          },
-          "502": {
-            "description": "Whalebone call failed",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Whalebone call failed",
-                "errors": [
-                  {
-                    "code": "SH-50303",
-                    "message": "Whalebone call failed",
-                    "field": null
-                  }
-                ],
-                "statusCode": 502
-              }
-            }
-          },
-          "504": {
-            "description": "Downstream service timed out",
-            "schema": {
-              "$ref": "#/definitions/ErrorResponse"
-            },
-            "examples": {
-              "application/json": {
-                "data": null,
-                "traceId": "a1f2c3d4-5e6f",
-                "status": "FAILURE",
-                "message": "Downstream service timed out",
-                "errors": [
-                  {
-                    "code": "SH-50401",
-                    "message": "Downstream service timed out",
-                    "field": null
-                  }
-                ],
-                "statusCode": 504
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/protection/website-lists": {
       "post": {
         "tags": [
@@ -1696,7 +1460,7 @@
         ],
         "summary": "Update the family allow / deny website list (admin only)",
         "operationId": "updateWebsiteLists",
-        "description": "Adds or removes domains on the family allow/deny list. Each entry is `{domain, listed}` - `listed: true` adds, `false` removes - and BEFE merges onto the current list.\n\n**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family with no per-member scope, so the list applies to everyone and only the family admin may change it; the response states `appliesTo`.",
+        "description": "Adds or removes domains on the family allow/deny list. Each entry is `{domain, listed}` - `listed: true` adds, `false` removes - and BEFE merges onto the current list.\n\n**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family (`{domains:[…]}`, full replacement) with no per-member scope, so the list applies to everyone and only the family admin may change it; BEFE reads each list, applies the delta and writes the complete list back. The response states `appliesTo`.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -1965,7 +1729,7 @@
         ],
         "summary": "Issue or revoke the app pairing token",
         "operationId": "updateDevicePairing",
-        "description": "Pairs or unpairs the member's device with Whalebone.\n\n- `PAIR` returns a short-lived, single-use token for the app; the Whalebone API key never reaches the handset. A second `PAIR` invalidates the previous token.\n- `UNPAIR` revokes pairing. On-device features then report inactive via `inactivityReason`.",
+        "description": "Pairs or unpairs the member's device with Whalebone.\n\n- `PAIR` calls `POST /management/devices/{msisdn}/pair-app` and returns the single-use `pairing_response.token` as `pairingToken`; the Whalebone API key never reaches the handset. A second `PAIR` invalidates the previous token.\n- `UNPAIR` calls `POST …/unpair-app`. On-device features then report inactive via `inactivityReason`.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -2261,39 +2025,6 @@
         "errors"
       ]
     },
-    "Consent": {
-      "type": "object",
-      "description": "Consent state for one feature.",
-      "properties": {
-        "status": {
-          "type": "string",
-          "description": "Current consent state.",
-          "enum": [
-            "NOT_REQUIRED",
-            "NOT_REQUESTED",
-            "PENDING",
-            "ACCEPTED",
-            "DECLINED",
-            "EXPIRED"
-          ]
-        },
-        "requestedAt": {
-          "type": "string",
-          "description": "When consent was requested, else null.",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "respondedAt": {
-          "type": "string",
-          "description": "When the member responded, else null.",
-          "format": "date-time",
-          "x-nullable": true
-        }
-      },
-      "required": [
-        "status"
-      ]
-    },
     "SettingOption": {
       "type": "object",
       "title": "SettingOption",
@@ -2345,7 +2076,7 @@
           ]
         },
         "value": {
-          "description": "Current value: boolean for TOGGLE, string for SELECT, array of option keys for MULTISELECT, array of schedule entries for SCHEDULE."
+          "description": "Current value, by `type`: TOGGLE -> boolean; SELECT -> option key; MULTISELECT -> array of option keys; SCHEDULE -> array of windows `{category, days:[MON..SUN], startTime:\"HH:00\", endTime:\"HH:00\"}`."
         },
         "options": {
           "type": "array",
@@ -2361,7 +2092,7 @@
         },
         "group": {
           "type": "string",
-          "description": "Optional UI grouping, e.g. threats or categories."
+          "description": "Optional UI grouping, e.g. threats, categories, apps, schedule or ads."
         }
       },
       "required": [
@@ -2417,7 +2148,6 @@
             "ACCESSIBILITY_NOT_RUNNING",
             "APP_NOT_PAIRED",
             "SERVICE_DISABLED",
-            "CONSENT_PENDING",
             "UNKNOWN"
           ],
           "x-nullable": true
@@ -2425,9 +2155,6 @@
         "blockedCount30d": {
           "type": "integer",
           "description": "Blocks in the last 30 days, or null if not counted."
-        },
-        "consent": {
-          "$ref": "#/definitions/Consent"
         },
         "settings": {
           "type": "array",
@@ -2442,7 +2169,6 @@
         "label",
         "enabled",
         "status",
-        "consent",
         "settings"
       ]
     },
@@ -2504,6 +2230,10 @@
         "name": {
           "type": "string",
           "description": "Member name from UCM."
+        },
+        "friendlyName": {
+          "type": "string",
+          "description": "Device nickname (Whalebone friendly_name), or null."
         },
         "msisdn": {
           "type": "string",
@@ -2648,6 +2378,10 @@
           "type": "string",
           "description": "Member name from UCM."
         },
+        "friendlyName": {
+          "type": "string",
+          "description": "Device nickname (Whalebone friendly_name), or null."
+        },
         "msisdn": {
           "type": "string",
           "description": "Member MSISDN, masked per PII policy."
@@ -2756,7 +2490,7 @@
           "example": "social-media"
         },
         "value": {
-          "description": "New value, matching the setting's type (boolean, string, array of keys, or array of schedule entries)."
+          "description": "New value, matching the setting's type (boolean, option key, array of keys, or array of schedule windows)."
         }
       },
       "required": [
@@ -2804,7 +2538,44 @@
         "membershipIds",
         "feature"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "example": {
+        "membershipIds": [
+          "MEM-0002"
+        ],
+        "feature": "PARENTAL_CONTROL",
+        "enabled": true,
+        "settings": [
+          {
+            "key": "social-media",
+            "value": true
+          },
+          {
+            "key": "blocked-apps",
+            "value": [
+              "tiktok",
+              "instagram"
+            ]
+          },
+          {
+            "key": "schedule",
+            "value": [
+              {
+                "category": "games-and-streaming",
+                "days": [
+                  "MON",
+                  "TUE",
+                  "WED",
+                  "THU",
+                  "FRI"
+                ],
+                "startTime": "20:00",
+                "endTime": "23:00"
+              }
+            ]
+          }
+        ]
+      }
     },
     "WriteResult": {
       "type": "object",
@@ -3211,159 +2982,6 @@
       "properties": {
         "data": {
           "$ref": "#/definitions/ActivityData"
-        },
-        "traceId": {
-          "type": "string",
-          "description": "End-to-end trace id (echoes X-Request-Id)."
-        },
-        "status": {
-          "type": "string",
-          "description": "Overall outcome of the request.",
-          "enum": [
-            "SUCCESS",
-            "FAILURE",
-            "PARTIAL"
-          ]
-        },
-        "message": {
-          "type": "string",
-          "description": "Human-readable summary."
-        },
-        "errors": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ApiError"
-          },
-          "description": "Errors, or null on success.",
-          "x-nullable": true
-        },
-        "statusCode": {
-          "type": "integer",
-          "format": "int32",
-          "description": "HTTP status code."
-        }
-      },
-      "required": [
-        "status",
-        "statusCode"
-      ]
-    },
-    "ConsentRequest": {
-      "type": "object",
-      "title": "ConsentRequest",
-      "description": "Which members to ask, and for which features.",
-      "properties": {
-        "membershipIds": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "description": "A member id."
-          },
-          "description": "Members to ask; at least one. The caller must manage each."
-        },
-        "features": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "description": "A feature.",
-            "enum": [
-              "DEVICE_SAFETY",
-              "PARENTAL_CONTROL",
-              "AD_BLOCKING"
-            ]
-          },
-          "description": "Features to request consent for; at least one."
-        }
-      },
-      "required": [
-        "membershipIds",
-        "features"
-      ],
-      "additionalProperties": false
-    },
-    "ConsentResult": {
-      "type": "object",
-      "title": "ConsentResult",
-      "properties": {
-        "membershipId": {
-          "type": "string",
-          "description": "The member this result is for."
-        },
-        "feature": {
-          "type": "string",
-          "description": "Which feature this consent covers.",
-          "enum": [
-            "DEVICE_SAFETY",
-            "PARENTAL_CONTROL",
-            "AD_BLOCKING"
-          ]
-        },
-        "consentStatus": {
-          "type": "string",
-          "description": "Consent state after the call.",
-          "enum": [
-            "NOT_REQUIRED",
-            "NOT_REQUESTED",
-            "PENDING",
-            "ACCEPTED",
-            "DECLINED",
-            "EXPIRED"
-          ]
-        },
-        "requestedAt": {
-          "type": "string",
-          "description": "When the request was sent, or null if none was needed.",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "expiresAt": {
-          "type": "string",
-          "description": "When the request expires (7 days), or null.",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "message": {
-          "type": "string",
-          "description": "Human-readable outcome for this entry."
-        },
-        "errorCode": {
-          "type": "string",
-          "description": "Error code when this entry failed, else null.",
-          "x-nullable": true
-        }
-      },
-      "required": [
-        "membershipId",
-        "feature",
-        "consentStatus",
-        "message"
-      ]
-    },
-    "ConsentData": {
-      "type": "object",
-      "title": "ConsentData",
-      "properties": {
-        "results": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ConsentResult"
-          },
-          "description": "One entry per member x feature requested."
-        }
-      },
-      "required": [
-        "results"
-      ]
-    },
-    "ConsentApiResponse": {
-      "type": "object",
-      "title": "ConsentApiResponse",
-      "description": "Standard BEFE response envelope",
-      "properties": {
-        "data": {
-          "$ref": "#/definitions/ConsentData"
         },
         "traceId": {
           "type": "string",

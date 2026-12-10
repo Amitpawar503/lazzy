@@ -1,6 +1,6 @@
 # BEFE Protection — Flow & API Binding (App → Channel BE → Whalebone)
 
-**Scope** Device Safety · Parental Control · Ad Blocking · Allow/Deny · Activity · Consent · Pairing · the family dashboard
+**Scope** Device Safety · Parental Control · Ad Blocking · Allow/Deny · Activity · Pairing · the family dashboard
 **Swagger** `befe-swagger.json` v4.0 · **Design** `BEFE-Protection-HLD-LLD.md` · **Downstream** Whalebone Device Management `/3`, Events/Content `/2`, Airtel UCM
 
 This document answers two questions the integration keeps raising:
@@ -22,7 +22,6 @@ Paths follow `/v1/{domain}/{resource}`. The feature (`DEVICE_SAFETY | PARENTAL_C
 | `GET /v1/protection/member-status` | One member: per-feature state plus a generic `settings[]` the UI renders. |
 | `PUT /v1/protection/member-settings` | Turn a feature on/off and/or change its settings, for one or more members. |
 | `GET /v1/protection/blocked-activity` | Blocked events and counts across threats, scam links, content and ads. |
-| `POST /v1/protection/consent-request` | Ask a member to consent to a feature (no downstream call). |
 | `POST /v1/protection/website-lists` | Add/remove domains on the family allow / deny list. |
 | `POST /v1/protection/device-pairing` | Issue or revoke the Whalebone app pairing token. |
 
@@ -48,8 +47,7 @@ Every app action, the BEFE API behind it, and the Whalebone calls it makes. **Ca
 | 9 | Change across objects in one call | `PUT /member-settings {enabled + settings}` | see §5 | **≤4** | up to 9 |
 | 10 | Read / change allow & deny lists | `POST /website-lists` | `GET`/`PUT` `…/whitelist`, `…/blacklist` | **2–4** | 2–4 |
 | 11 | Blocked activity + counts | `GET /blocked-activity` | `/events`, `/urlevents`, `/content/search`, `/content/stats` | per source | — |
-| 12 | Ask a member to consent | `POST /consent-request` | none — BEFE state only | **0** | 0 |
-| 13 | Pair / unpair the app | `POST /device-pairing` | `pair-app` | **1** | 1 |
+| 12 | Pair / unpair the app | `POST /device-pairing` | `POST …/pair-app` / `…/unpair-app` | **1** | 1 |
 
 `n` = members in the family. Nothing in the steady state costs three calls.
 
@@ -150,7 +148,11 @@ The happy path once a family has ever enabled anything is a single `POST device`
 2. **Content** is flat + generic: a hybrid of flat typed fields and a generic `settings[]`, replacing the nested `services/filter/apps/schedule` tree. The UI binds generically; new controls need no schema change.
 
 **The wiring behaviour is unchanged and still optimised:**
-- Reads = 1 downstream call, settings writes = 2, dashboard = 1, consent = 0, pairing = 1; multi-object writes ≤ 4 in parallel.
+- Reads = 1 downstream call, settings writes = 2, dashboard = 1, pairing = 1; multi-object writes ≤ 4 in parallel.
+
+> **Two notes from the Whalebone collection (flows 1–11).**
+> **Billing** — a device is billable from creation, with or without tags; turning every feature off (`tags: []`) does **not** stop billing. Only `DELETE /management/devices/{msisdn}` does. The BEFE surface has no "remove member / stop billing" endpoint yet — flag for a follow-up if the app needs it.
+> **Consent** has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to `PUT /member-settings`.
 - No pre-flight `GET device`; the per-resource `404` → `SH-40402` is the provisioning signal.
 - The services/filter/apps/schedule split still exists where it belongs — **downstream, inside Whalebone** — mapped from the generic `settings[]` keys by the BEFE map in §3. The app no longer sees it, and the call budget is managed in one place.
 

@@ -59,8 +59,7 @@ SETTING_TYPES = ["TOGGLE", "SELECT", "MULTISELECT", "SCHEDULE"]        # generic
 FEAT_STATUS   = ["ACTIVE", "BLOCKED", "NOT_CONFIGURED", "DISABLED", "UNKNOWN"]
 INACTIVITY    = ["INSUFFICIENT_PERMISSIONS", "CONTENT_FILTER_NOT_CONFIGURED", "APP_FILTER_NOT_CONFIGURED",
                  "DNS_NOT_RUNNING", "VPN_NOT_ALLOWED", "ACCESSIBILITY_NOT_RUNNING", "APP_NOT_PAIRED",
-                 "SERVICE_DISABLED", "CONSENT_PENDING", "UNKNOWN"]
-CONSENT       = ["NOT_REQUIRED", "NOT_REQUESTED", "PENDING", "ACCEPTED", "DECLINED", "EXPIRED"]
+                 "SERVICE_DISABLED", "UNKNOWN"]
 RELATIONSHIP  = ["SELF", "SPOUSE", "SON", "DAUGHTER", "PARENT", "OTHER"]
 SOURCE        = ["SUMMARY_API", "DEVICE_APIS", "MIXED"]
 ACT_CAT       = ["THREATS", "SCAM_LINKS", "CONTENT", "ADS"]
@@ -83,7 +82,6 @@ spec = {
         {"name": "Protection - status", "description": "One member's status and settings"},
         {"name": "Protection - settings", "description": "Change a member's settings"},
         {"name": "Protection - activity", "description": "Blocked activity and counts"},
-        {"name": "Protection - consent", "description": "Ask a member to consent to a feature"},
         {"name": "Protection - lists", "description": "Family allow / deny website lists"},
         {"name": "Protection - pairing", "description": "Whalebone app pairing token"},
     ],
@@ -114,16 +112,16 @@ EX_OVERVIEW = ok_env({
     "familyId": "FAM1024", "source": "SUMMARY_API", "catalogueVersion": "2026-11-28",
     "generatedAt": "2026-12-10T11:02:00+05:30",
     "members": [
-        {"membershipId": "MEM-0001", "name": "Vaibhav", "msisdn": "9198123XXXXX", "relationship": "SELF",
-         "provisioned": True, "billable": True, "features": [
+        {"membershipId": "MEM-0001", "name": "Vaibhav", "friendlyName": "Vaibhav's phone",
+         "msisdn": "9198123XXXXX", "relationship": "SELF", "provisioned": True, "billable": True, "features": [
             {"feature": "DEVICE_SAFETY", "label": "Device Safety", "enabled": True, "status": "ACTIVE",
              "blockedCount30d": 8},
             {"feature": "PARENTAL_CONTROL", "label": "Parental Control", "enabled": False, "status": "DISABLED",
              "blockedCount30d": 0},
             {"feature": "AD_BLOCKING", "label": "Ad Blocking", "enabled": False, "status": "DISABLED",
              "blockedCount30d": 0}]},
-        {"membershipId": "MEM-0002", "name": "Riya", "msisdn": "9198123XXXXX", "relationship": "DAUGHTER",
-         "provisioned": True, "billable": True, "features": [
+        {"membershipId": "MEM-0002", "name": "Riya", "friendlyName": "Riya's phone",
+         "msisdn": "9198123XXXXX", "relationship": "DAUGHTER", "provisioned": True, "billable": True, "features": [
             {"feature": "DEVICE_SAFETY", "label": "Device Safety", "enabled": True, "status": "ACTIVE",
              "blockedCount30d": 14},
             {"feature": "PARENTAL_CONTROL", "label": "Parental Control", "enabled": True, "status": "ACTIVE",
@@ -139,8 +137,9 @@ P["/v1/protection/family-overview"] = {"get": {
     "description": (
         "The dashboard read: all members, and for each the on/off state and status of every feature. "
         "Flat and compact for easy binding.\n\n"
-        "**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else the "
-        "device-tags fallback (`source: DEVICE_APIS`), which gives on/off but leaves `status: UNKNOWN`. "
+        "**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else "
+        "`GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each "
+        "member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. "
         "Per-member settings are not read here; open a member to load them."),
     "parameters": [P_INM, P_TRACE],
     "responses": dict(
@@ -153,27 +152,29 @@ P["/v1/protection/family-overview"] = {"get": {
 
 # ================= 2. GET /v1/protection/member-status =================
 EX_STATUS = ok_env({
-    "familyId": "FAM1024", "membershipId": "MEM-0002", "name": "Riya", "msisdn": "9198123XXXXX",
-    "relationship": "DAUGHTER", "provisioned": True, "billable": True,
+    "familyId": "FAM1024", "membershipId": "MEM-0002", "name": "Riya", "friendlyName": "Riya's phone",
+    "msisdn": "9198123XXXXX", "relationship": "DAUGHTER", "provisioned": True, "billable": True,
     "catalogueVersion": "2026-11-28", "generatedAt": "2026-12-10T11:04:00+05:30",
     "features": [
         {"feature": "DEVICE_SAFETY", "label": "Device Safety", "enabled": True, "status": "ACTIVE",
-         "inactivityReason": None, "blockedCount30d": 14,
-         "consent": {"status": "ACCEPTED", "requestedAt": "2026-10-13T09:10:00+05:30",
-                     "respondedAt": "2026-10-13T09:14:00+05:30"},
-         "settings": [
+         "inactivityReason": None, "blockedCount30d": 14, "settings": [
              {"key": "malware", "label": "Malware", "type": "TOGGLE", "value": True,
               "options": None, "editable": True, "group": "threats"},
              {"key": "phishing", "label": "Phishing", "type": "TOGGLE", "value": True,
+              "options": None, "editable": True, "group": "threats"},
+             {"key": "cryptomining", "label": "Cryptomining", "type": "TOGGLE", "value": False,
+              "options": None, "editable": True, "group": "threats"},
+             {"key": "c-and-c", "label": "Command & control", "type": "TOGGLE", "value": True,
               "options": None, "editable": True, "group": "threats"}]},
         {"feature": "PARENTAL_CONTROL", "label": "Parental Control", "enabled": True, "status": "ACTIVE",
-         "inactivityReason": None, "blockedCount30d": 27,
-         "consent": {"status": "ACCEPTED", "requestedAt": "2026-10-16T18:00:00+05:30",
-                     "respondedAt": "2026-10-16T18:02:00+05:30"},
-         "settings": [
+         "inactivityReason": None, "blockedCount30d": 27, "settings": [
              {"key": "adult-content", "label": "Adult content", "type": "TOGGLE", "value": True,
               "options": None, "editable": True, "group": "categories"},
+             {"key": "gambling", "label": "Gambling", "type": "TOGGLE", "value": True,
+              "options": None, "editable": True, "group": "categories"},
              {"key": "social-media", "label": "Social media", "type": "TOGGLE", "value": False,
+              "options": None, "editable": True, "group": "categories"},
+             {"key": "games-and-streaming", "label": "Games and streaming", "type": "TOGGLE", "value": True,
               "options": None, "editable": True, "group": "categories"},
              {"key": "blocked-apps", "label": "Blocked apps", "type": "MULTISELECT", "value": ["tiktok"],
               "options": [{"key": "tiktok", "label": "TikTok", "iconUrl": "https://cdn.airtel.in/apps/tiktok.png"},
@@ -184,9 +185,9 @@ EX_STATUS = ok_env({
                          "startTime": "20:00", "endTime": "23:00"}],
               "options": None, "editable": True, "group": "schedule"}]},
         {"feature": "AD_BLOCKING", "label": "Ad Blocking", "enabled": False, "status": "DISABLED",
-         "inactivityReason": "SERVICE_DISABLED", "blockedCount30d": 0,
-         "consent": {"status": "NOT_REQUESTED", "requestedAt": None, "respondedAt": None},
-         "settings": []},
+         "inactivityReason": "SERVICE_DISABLED", "blockedCount30d": 0, "settings": [
+             {"key": "advertisement", "label": "Advertisement", "type": "TOGGLE", "value": False,
+              "options": None, "editable": False, "group": "ads"}]},
     ]}, "Member status fetched")
 
 P["/v1/protection/member-status"] = {"get": {
@@ -196,9 +197,9 @@ P["/v1/protection/member-status"] = {"get": {
     "description": (
         "Everything behind a member's protection screen: per feature the on/off state, live status, and a "
         "generic `settings[]` list the UI renders by each item's `type`. Pass `feature` to return just one.\n\n"
-        "**Downstream:** per requested feature, BEFE reads the matching Whalebone object "
-        "(`/filter`, `/applications`, `/scheduled-filter`) and maps it into `settings[]`. Calls run in "
-        "parallel."),
+        "**Downstream:** per requested feature, BEFE reads the matching Whalebone object and maps it into "
+        "`settings[]` - `GET …/filter` (`threats[]` + `contents[]`), `GET …/applications`, "
+        "`GET …/scheduled-filter`. Calls run in parallel."),
     "parameters": [P_MEMBER_REQ, P_FEATURE_Q, P_INM, P_TRACE],
     "responses": dict(
         ok("Member status and settings", "MemberStatusApiResponse", EX_STATUS,
@@ -211,12 +212,13 @@ P["/v1/protection/member-status"] = {"get": {
 EX_WRITE = {"data": {"catalogueVersion": "2026-11-28", "members": [
     {"membershipId": "MEM-0002", "feature": "PARENTAL_CONTROL", "enabled": True,
      "provisionedNow": False, "billableNow": True, "results": [
+        {"target": "FEATURE", "status": "APPLIED", "message": "Parental Control enabled", "errorCode": None},
         {"target": "social-media", "status": "APPLIED", "message": "Blocked", "errorCode": None},
         {"target": "blocked-apps", "status": "APPLIED", "message": "1 app blocked", "errorCode": None},
         {"target": "schedule", "status": "FAILED",
          "message": "Whalebone rejected the schedule: start/end must be whole hours",
          "errorCode": "SH-50303"}]}]},
-    "traceId": "a1f2c3d4-5e6f", "status": "PARTIAL", "message": "2 of 3 changes applied",
+    "traceId": "a1f2c3d4-5e6f", "status": "PARTIAL", "message": "3 of 4 changes applied",
     "errors": None, "statusCode": 200}
 
 P["/v1/protection/member-settings"] = {"put": {
@@ -228,9 +230,11 @@ P["/v1/protection/member-settings"] = {"put": {
         "the read: `feature`, optional `enabled`, and a generic `settings[]` of `{key, value}`. Send only "
         "what changes.\n\n"
         "**Downstream:** BEFE groups the keys by Whalebone object, reads each, merges the change and writes "
-        "it back (so unsent items are untouched), provisioning the device first if a feature is being "
-        "enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change reports its own "
-        "`results[]` entry."),
+        "it back (so unsent items are untouched), provisioning the device (`POST /management/devices`) first "
+        "if a feature is being enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change "
+        "reports its own `results[]` entry.\n\n"
+        "**Billing:** enabling a feature provisions the device and starts billing. Turning every feature off "
+        "leaves the device provisioned and **still billable** - only removing the member stops billing."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
                     "description": "The members, the feature, and the on/off state and settings to change.",
@@ -242,8 +246,7 @@ P["/v1/protection/member-settings"] = {"put": {
             "400": ("SH-40001", "Validation failed - unknown feature or setting key, bad value, or an "
                                 "unexpected field"),
             "404": ("SH-40402", "Member is not provisioned and the call enables nothing"),
-            "409": ("SH-40902", "Family device limit reached"),
-            "412": ("SH-41201", "Consent not accepted - call consent-request, then retry once accepted")}),
+            "409": ("SH-40902", "Family device limit reached (Whalebone TOO_MANY_RECORDS)")}),
     )}}
 
 # ================= 4. GET /v1/protection/blocked-activity =================
@@ -272,9 +275,10 @@ P["/v1/protection/blocked-activity"] = {"get": {
         "One feed of blocked activity - threats, scam links, blocked content and blocked ads - with counts, "
         "for a member or the whole family. Use `feature` and `category` to filter and `countsOnly=true` for "
         "just the badge counts.\n\n"
-        "**Downstream:** BEFE normalises four Whalebone sources (`/events`, `/urlevents`, `/content/search`, "
-        "`/content/stats`) into one shape. Content and ad events return `501 SH-50100` until those endpoints "
-        "ship; threats and scam links work now."),
+        "**Downstream:** BEFE normalises four Whalebone sources - `GET /events/search` (dangerous websites), "
+        "`GET /urlevents/search` (scam links), `GET /content/search` and `GET /content/stats` (content and "
+        "ads) - into one shape. Those two content endpoints are not live yet, so `category=CONTENT|ADS` "
+        "returns `501 SH-50100`; threats and scam links work now."),
     "parameters": [P_MEMBER_OPT, P_FEATURE_Q,
         {"name": "category", "in": "query", "required": False, "type": "array",
          "collectionFormat": "multi", "items": {"type": "string", "enum": ACT_CAT},
@@ -295,37 +299,7 @@ P["/v1/protection/blocked-activity"] = {"get": {
                                             "are unaffected")}),
     )}}
 
-# ================= 5. POST /v1/protection/consent-request =================
-EX_CONSENT = ok_env({"results": [
-    {"membershipId": "MEM-0003", "feature": "DEVICE_SAFETY", "consentStatus": "PENDING",
-     "requestedAt": "2026-12-10T11:20:00+05:30", "expiresAt": "2026-12-17T11:20:00+05:30",
-     "message": "Request sent to the member's phone", "errorCode": None},
-    {"membershipId": "MEM-0002", "feature": "DEVICE_SAFETY", "consentStatus": "ACCEPTED",
-     "requestedAt": None, "expiresAt": None,
-     "message": "Already accepted - no request sent", "errorCode": None}]},
-    "Consent requests sent")
-
-P["/v1/protection/consent-request"] = {"post": {
-    "tags": ["Protection - consent"],
-    "summary": "Ask a member to consent to a feature",
-    "operationId": "requestConsent",
-    "description": (
-        "Sends a consent request to each member's phone. Nothing is enabled and nothing becomes billable "
-        "until the member accepts - no Whalebone call is made here.\n\n"
-        "Call this when a settings write returns `412 SH-41201`. A member who has already accepted returns "
-        "`ACCEPTED` with no new request; the admin's own device returns `NOT_REQUIRED`. Requests expire "
-        "after 7 days."),
-    "parameters": [P_IDEM, P_TRACE,
-                   {"name": "body", "in": "body", "required": True,
-                    "description": "The members to ask and the features to request consent for.",
-                    "schema": {"$ref": "#/definitions/ConsentRequest"}}],
-    "responses": dict(
-        ok("Per member and feature: the consent state after the call", "ConsentApiResponse", EX_CONSENT),
-        **errors(extra={"400": ("SH-40001", "Validation failed - unknown member or feature, or an "
-                                            "unexpected field")}),
-    )}}
-
-# ================= 6. POST /v1/protection/website-lists =================
+# ================= 5. POST /v1/protection/website-lists =================
 EX_LISTS = ok_env({"familyId": "FAM1024", "scope": "FAMILY",
     "appliesTo": "Every member of the family - Whalebone has no per-member list",
     "allow": [{"domain": "khanacademy.org", "addedAt": "2026-11-02T08:00:00+05:30",
@@ -340,9 +314,10 @@ P["/v1/protection/website-lists"] = {"post": {
     "description": (
         "Adds or removes domains on the family allow/deny list. Each entry is `{domain, listed}` - "
         "`listed: true` adds, `false` removes - and BEFE merges onto the current list.\n\n"
-        "**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family with no per-member "
-        "scope, so the list applies to everyone and only the family admin may change it; the response "
-        "states `appliesTo`."),
+        "**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family (`{domains:[…]}`, full "
+        "replacement) with no per-member scope, so the list applies to everyone and only the family admin "
+        "may change it; BEFE reads each list, applies the delta and writes the complete list back. The "
+        "response states `appliesTo`."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
                     "description": "Domains to add or remove, each as `{domain, listed}`.",
@@ -354,7 +329,7 @@ P["/v1/protection/website-lists"] = {"post": {
                         "409": ("SH-40903", "Domain is already on the other list")}),
     )}}
 
-# ================= 7. POST /v1/protection/device-pairing =================
+# ================= 6. POST /v1/protection/device-pairing =================
 EX_PAIR = ok_env({"membershipId": "MEM-0002", "action": "PAIR", "status": "ISSUED",
     "pairingToken": "wb-pair-7f3a9c2e-single-use", "expiresAt": "2026-12-10T11:45:00+05:30",
     "previousTokenInvalidated": True}, "Pairing token issued")
@@ -365,9 +340,11 @@ P["/v1/protection/device-pairing"] = {"post": {
     "operationId": "updateDevicePairing",
     "description": (
         "Pairs or unpairs the member's device with Whalebone.\n\n"
-        "- `PAIR` returns a short-lived, single-use token for the app; the Whalebone API key never reaches "
-        "the handset. A second `PAIR` invalidates the previous token.\n"
-        "- `UNPAIR` revokes pairing. On-device features then report inactive via `inactivityReason`."),
+        "- `PAIR` calls `POST /management/devices/{msisdn}/pair-app` and returns the single-use "
+        "`pairing_response.token` as `pairingToken`; the Whalebone API key never reaches the handset. A "
+        "second `PAIR` invalidates the previous token.\n"
+        "- `UNPAIR` calls `POST …/unpair-app`. On-device features then report inactive via "
+        "`inactivityReason`."),
     "parameters": [P_IDEM, P_TRACE,
                    {"name": "body", "in": "body", "required": True,
                     "description": "The member and whether to `PAIR` or `UNPAIR`.",
@@ -402,12 +379,6 @@ D["ErrorResponse"] = {"type": "object", "properties": {
     "statusCode": s("integer", "HTTP status code.", format="int32")},
     "required": ["status", "statusCode", "errors"]}
 
-D["Consent"] = {"type": "object", "description": "Consent state for one feature.",
-    "properties": {"status": s("string", "Current consent state.", enum=CONSENT),
-                   "requestedAt": s("string", "When consent was requested, else null.", format="date-time"),
-                   "respondedAt": s("string", "When the member responded, else null.", format="date-time")},
-    "required": ["status"]}
-
 # ---------- generic settings model ----------
 D["SettingOption"] = {"type": "object", "title": "SettingOption",
     "description": "One choice for a SELECT or MULTISELECT setting.",
@@ -423,12 +394,13 @@ D["SettingItem"] = {"type": "object", "title": "SettingItem",
         "key": s("string", "Stable id of the setting; what a write sends back.", example="malware"),
         "label": s("string", "Display label.", example="Malware"),
         "type": s("string", "UI control kind, which fixes the shape of `value`.", enum=SETTING_TYPES),
-        "value": {"description": "Current value: boolean for TOGGLE, string for SELECT, array of option "
-                                 "keys for MULTISELECT, array of schedule entries for SCHEDULE."},
+        "value": {"description": "Current value, by `type`: TOGGLE -> boolean; SELECT -> option key; "
+                                 "MULTISELECT -> array of option keys; SCHEDULE -> array of windows "
+                                 "`{category, days:[MON..SUN], startTime:\"HH:00\", endTime:\"HH:00\"}`."},
         "options": {"type": "array", "items": {"$ref": "#/definitions/SettingOption"},
                     "description": "Choices for SELECT / MULTISELECT; null otherwise."},
         "editable": s("boolean", "False when the control is read-only."),
-        "group": s("string", "Optional UI grouping, e.g. threats or categories.")},
+        "group": s("string", "Optional UI grouping, e.g. threats, categories, apps, schedule or ads.")},
     "required": ["key", "label", "type", "value"]}
 
 D["FeatureSettings"] = {"type": "object", "title": "FeatureSettings",
@@ -441,10 +413,9 @@ D["FeatureSettings"] = {"type": "object", "title": "FeatureSettings",
                     enum=FEAT_STATUS),
         "inactivityReason": s("string", "Why the feature is not ACTIVE; null when ACTIVE.", enum=INACTIVITY),
         "blockedCount30d": s("integer", "Blocks in the last 30 days, or null if not counted."),
-        "consent": {"$ref": "#/definitions/Consent"},
         "settings": {"type": "array", "items": {"$ref": "#/definitions/SettingItem"},
                      "description": "The feature's controls; empty when the feature is off."}},
-    "required": ["feature", "label", "enabled", "status", "consent", "settings"]}
+    "required": ["feature", "label", "enabled", "status", "settings"]}
 
 D["FeatureSummary"] = {"type": "object", "title": "FeatureSummary",
     "description": "Compact per-feature state for the dashboard.",
@@ -462,6 +433,7 @@ D["OverviewMember"] = {"type": "object", "title": "OverviewMember",
     "properties": {
         "membershipId": s("string", "The member's id."),
         "name": s("string", "Member name from UCM."),
+        "friendlyName": s("string", "Device nickname (Whalebone friendly_name), or null."),
         "msisdn": s("string", "Member MSISDN, masked per PII policy."),
         "relationship": s("string", "Relationship to the family admin.", enum=RELATIONSHIP),
         "provisioned": s("boolean", "True when a Whalebone device exists for the member."),
@@ -487,6 +459,7 @@ D["MemberStatusData"] = {"type": "object", "title": "MemberStatusData",
         "familyId": s("string", "Whalebone subscription id for the family."),
         "membershipId": s("string", "The member this status is for."),
         "name": s("string", "Member name from UCM."),
+        "friendlyName": s("string", "Device nickname (Whalebone friendly_name), or null."),
         "msisdn": s("string", "Member MSISDN, masked per PII policy."),
         "relationship": s("string", "Relationship to the family admin.", enum=RELATIONSHIP),
         "provisioned": s("boolean", "True when a Whalebone device exists for the member."),
@@ -503,8 +476,8 @@ D["MemberStatusApiResponse"] = api_wrap("MemberStatusApiResponse", "MemberStatus
 D["SettingWrite"] = strict("SettingWrite",
     "One setting change: the setting's key and its new value.",
     {"key": s("string", "Setting key from the read's settings[].", example="social-media"),
-     "value": {"description": "New value, matching the setting's type (boolean, string, array of keys, "
-                              "or array of schedule entries)."}},
+     "value": {"description": "New value, matching the setting's type (boolean, option key, array of keys, "
+                              "or array of schedule windows)."}},
     ["key", "value"])
 
 D["MemberSettingsRequest"] = strict("MemberSettingsRequest",
@@ -516,6 +489,14 @@ D["MemberSettingsRequest"] = strict("MemberSettingsRequest",
      "settings": {"type": "array", "items": {"$ref": "#/definitions/SettingWrite"},
                   "description": "Setting changes; send only what changes. Omit to change nothing."}},
     ["membershipIds", "feature"])
+D["MemberSettingsRequest"]["example"] = {
+    "membershipIds": ["MEM-0002"], "feature": "PARENTAL_CONTROL", "enabled": True,
+    "settings": [
+        {"key": "social-media", "value": True},
+        {"key": "blocked-apps", "value": ["tiktok", "instagram"]},
+        {"key": "schedule", "value": [
+            {"category": "games-and-streaming", "days": ["MON", "TUE", "WED", "THU", "FRI"],
+             "startTime": "20:00", "endTime": "23:00"}]}]}
 
 D["WriteResult"] = {"type": "object", "title": "WriteResult", "properties": {
     "target": s("string", "What this outcome is about: a setting key, or FEATURE for the on/off change.",
@@ -595,29 +576,6 @@ D["ActivityData"] = {"type": "object", "properties": {
     "nextCursor": s("string", "Cursor for the next page, or null when there is no more.")},
     "required": ["familyId", "range", "counts", "events"]}
 D["ActivityApiResponse"] = api_wrap("ActivityApiResponse", "ActivityData")
-
-# ---------- consent ----------
-D["ConsentRequest"] = strict("ConsentRequest",
-    "Which members to ask, and for which features.",
-    {"membershipIds": {"type": "array", "minItems": 1, "items": s("string", "A member id."),
-        "description": "Members to ask; at least one. The caller must manage each."},
-     "features": {"type": "array", "minItems": 1, "items": s("string", "A feature.", enum=FEATURES_ENUM),
-        "description": "Features to request consent for; at least one."}},
-    ["membershipIds", "features"])
-D["ConsentResult"] = {"type": "object", "title": "ConsentResult", "properties": {
-    "membershipId": s("string", "The member this result is for."),
-    "feature": s("string", "Which feature this consent covers.", enum=FEATURES_ENUM),
-    "consentStatus": s("string", "Consent state after the call.", enum=CONSENT),
-    "requestedAt": s("string", "When the request was sent, or null if none was needed.", format="date-time"),
-    "expiresAt": s("string", "When the request expires (7 days), or null.", format="date-time"),
-    "message": s("string", "Human-readable outcome for this entry."),
-    "errorCode": s("string", "Error code when this entry failed, else null.")},
-    "required": ["membershipId", "feature", "consentStatus", "message"]}
-D["ConsentData"] = {"type": "object", "title": "ConsentData", "properties": {
-    "results": {"type": "array", "items": {"$ref": "#/definitions/ConsentResult"},
-                "description": "One entry per member x feature requested."}},
-    "required": ["results"]}
-D["ConsentApiResponse"] = api_wrap("ConsentApiResponse", "ConsentData")
 
 # ---------- website lists ----------
 D["DomainToggle"] = strict("DomainToggle",

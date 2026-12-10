@@ -16,7 +16,7 @@
 </style>
 
 </head><body><h1>BEFE Protection — Flow &amp; API Binding (App → Channel BE → Whalebone)</h1>
-<p><strong>Scope</strong> Device Safety · Parental Control · Ad Blocking · Allow/Deny · Activity · Consent · Pairing · the family dashboard
+<p><strong>Scope</strong> Device Safety · Parental Control · Ad Blocking · Allow/Deny · Activity · Pairing · the family dashboard
 <strong>Swagger</strong> <code>befe-swagger.json</code> v4.0 · <strong>Design</strong> <code>BEFE-Protection-HLD-LLD.md</code> · <strong>Downstream</strong> Whalebone Device Management <code>/3</code>, Events/Content <code>/2</code>, Airtel UCM</p>
 <p>This document answers two questions the integration keeps raising:</p>
 <blockquote>
@@ -52,10 +52,6 @@
 <tr>
 <td><code>GET /v1/protection/blocked-activity</code></td>
 <td>Blocked events and counts across threats, scam links, content and ads.</td>
-</tr>
-<tr>
-<td><code>POST /v1/protection/consent-request</code></td>
-<td>Ask a member to consent to a feature (no downstream call).</td>
 </tr>
 <tr>
 <td><code>POST /v1/protection/website-lists</code></td>
@@ -181,17 +177,9 @@
 </tr>
 <tr>
 <td>12</td>
-<td>Ask a member to consent</td>
-<td><code>POST /consent-request</code></td>
-<td>none — BEFE state only</td>
-<td><strong>0</strong></td>
-<td>0</td>
-</tr>
-<tr>
-<td>13</td>
 <td>Pair / unpair the app</td>
 <td><code>POST /device-pairing</code></td>
-<td><code>pair-app</code></td>
+<td><code>POST …/pair-app</code> / <code>…/unpair-app</code></td>
 <td><strong>1</strong></td>
 <td>1</td>
 </tr>
@@ -374,7 +362,14 @@
 </ol>
 <p><strong>The wiring behaviour is unchanged and still optimised:</strong></p>
 <ul>
-<li>Reads = 1 downstream call, settings writes = 2, dashboard = 1, consent = 0, pairing = 1; multi-object writes ≤ 4 in parallel.</li>
+<li>Reads = 1 downstream call, settings writes = 2, dashboard = 1, pairing = 1; multi-object writes ≤ 4 in parallel.</li>
+</ul>
+<blockquote>
+<p><strong>Two notes from the Whalebone collection (flows 1–11).</strong>
+<strong>Billing</strong> — a device is billable from creation, with or without tags; turning every feature off (<code>tags: []</code>) does <strong>not</strong> stop billing. Only <code>DELETE /management/devices/{msisdn}</code> does. The BEFE surface has no &quot;remove member / stop billing&quot; endpoint yet — flag for a follow-up if the app needs it.
+<strong>Consent</strong> has no Whalebone call anywhere in the collection, so it is removed from this contract (v4.0); enabling a feature goes straight to <code>PUT /member-settings</code>.</p>
+</blockquote>
+<ul>
 <li>No pre-flight <code>GET device</code>; the per-resource <code>404</code> → <code>SH-40402</code> is the provisioning signal.</li>
 <li>The services/filter/apps/schedule split still exists where it belongs — <strong>downstream, inside Whalebone</strong> — mapped from the generic <code>settings[]</code> keys by the BEFE map in §3. The app no longer sees it, and the call budget is managed in one place.</li>
 </ul>
