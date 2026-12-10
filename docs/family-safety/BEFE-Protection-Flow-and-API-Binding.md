@@ -37,8 +37,8 @@ Every app action, the BEFE API behind it, and the Whalebone calls it makes. **Ca
 |---|---|---|---|---|---|
 | 1 | Open the family dashboard | `GET /family-overview` | Summary API | **1** | 1 |
 | 1b | …Summary API not live yet | `GET /family-overview` | `GET /subscriptions/{familyId}/devices` | **1** | 1+3n |
-| 2 | Open a member (all features) | `GET /member-status?membershipId` | `GET …/filter` + `…/applications` + `…/scheduled-filter` (parallel) | **≤3** | 4 |
-| 3 | Open one feature | `GET /member-status?membershipId&feature` | one matching `GET …` | **1** | 2 |
+| 2 | Open a member (all features) | `GET /member-status?memberId` | `GET …/filter` + `…/applications` + `…/scheduled-filter` (parallel) | **≤3** | 4 |
+| 3 | Open one feature | `GET /member-status?memberId&feature` | one matching `GET …` | **1** | 2 |
 | 4 | Turn a feature ON / OFF (device exists) | `POST /member-settings {enabled}` | `GET device` + `PUT device` | **2** | 3–4 |
 | 5 | Turn a feature ON the first time | `POST /member-settings {enabled:true}` | `POST device` (+ lazy `POST subscription` on `404`) | **1–3 once** | 4 |
 | 6 | Change threats / categories / ad flag | `POST /member-settings {settings}` | `GET …/filter` + `PUT …/filter` | **2** | 3 |
@@ -57,18 +57,18 @@ Every app action, the BEFE API behind it, and the Whalebone calls it makes. **Ca
 
 ## 3. The generic `settings[]` is what binds to downstream
 
-This is the heart of the "flat for the UI, enhanced on the wire" design. The app sees one flat list of `{key, value}`; BEFE groups those keys by the Whalebone object that owns them and makes one read-modify-write per object.
+This is the heart of the "flat for the UI, enhanced on the wire" design. The app sees one flat list of `{key, isEnabled}`; BEFE groups those keys by the Whalebone object that owns them and makes one read-modify-write per object. The UI renders each item by its `group` — `schedule` → time windows, `apps` → a multi-select driven by `options`, every other group → a plain on/off toggle — so a new control is a new `key` in an existing `group`, never a schema change.
 
-| `feature` | setting `key` (examples) | `type` | Whalebone target | Call to apply |
+| `feature` | setting `key` (examples) | `group` | Whalebone target | Call to apply |
 |---|---|---|---|---|
 | `DEVICE_SAFETY` | `enabled` (top-level) | — | device tag `device-safety` | `GET`+`PUT` device |
-| `DEVICE_SAFETY` | `malware`, `phishing`, `cryptomining`, `c-and-c`, `spam`, `blacklist` | TOGGLE | `…/filter` → `threats[]` | `GET`+`PUT` `…/filter` |
+| `DEVICE_SAFETY` | `malware`, `phishing`, `cryptomining`, `c-and-c`, `spam`, `blacklist` | `threats` | `…/filter` → `threats[]` | `GET`+`PUT` `…/filter` |
 | `PARENTAL_CONTROL` | `enabled` (top-level) | — | device tag `parental-control` | `GET`+`PUT` device |
-| `PARENTAL_CONTROL` | `adult-content`, `gambling`, `social-media`, `games-and-streaming`, … | TOGGLE | `…/filter` → `contents[]` | `GET`+`PUT` `…/filter` |
-| `PARENTAL_CONTROL` | `blocked-apps` (value = app ids) | MULTISELECT | `…/applications` | `GET`+`PUT` `…/applications` |
-| `PARENTAL_CONTROL` | `schedule` (value = windows) | SCHEDULE | `…/scheduled-filter` | `PUT` (+`GET` if merging) |
+| `PARENTAL_CONTROL` | `adult-content`, `gambling`, `social-media`, `games-and-streaming`, … | `content-filter` | `…/filter` → `contents[]` | `GET`+`PUT` `…/filter` |
+| `PARENTAL_CONTROL` | `blocked-apps` (isEnabled = app ids) | `apps` | `…/applications` | `GET`+`PUT` `…/applications` |
+| `PARENTAL_CONTROL` | `schedule` (isEnabled = windows) | `schedule` | `…/scheduled-filter` | `PUT` (+`GET` if merging) |
 | `AD_BLOCKING` | `enabled` (top-level) | — | device tag `ad-blocking` | `GET`+`PUT` device |
-| `AD_BLOCKING` | `advertisement` | TOGGLE | `…/filter` → `contents[advertisement]` | `GET`+`PUT` `…/filter` |
+| `AD_BLOCKING` | `advertisement` | `ads` | `…/filter` → `contents[advertisement]` | `GET`+`PUT` `…/filter` |
 
 Two consequences fall straight out of this table:
 
@@ -144,8 +144,11 @@ The happy path once a family has ever enabled anything is a single `POST device`
 ## 8. What v4 changes
 
 **The contract does change — this is a new, breaking surface (v4.0):**
-1. **URLs** move from a single `/protection` (+`include`) to seven descriptive `/v1/protection/{resource}` endpoints. The feature leaves the URL and becomes a property/enum.
+1. **URLs** move from a single `/protection` (+`include`) to six descriptive `/v1/protection/{resource}` endpoints. The feature leaves the URL and becomes a property/enum.
 2. **Content** is flat + generic: a hybrid of flat typed fields and a generic `settings[]`, replacing the nested `services/filter/apps/schedule` tree. The UI binds generically; new controls need no schema change.
+3. **One read shape.** `family-overview`, `member-status` and `blocked-activity` all return `{familyId, source, members[]}` — the dashboard is every member, member-status is the one requested member, activity is each member with its own `counts` + `events[]`. The app binds one envelope everywhere.
+4. **Identifiers** are standardised to `familyId` and `memberId` across every request, path and response (no more `membershipId`).
+5. **The settings write is one batched body:** `POST /member-settings {familyId, members:[{memberId, features:[{featureName, enabled?, settings:[{key, isEnabled}]}]}]}` — many members and many features in a single call. `website-lists` carries `familyId` + the acting `memberId` in its body.
 
 **The wiring behaviour is unchanged and still optimised:**
 - Reads = 1 downstream call, settings writes = 2, dashboard = 1, pairing = 1; multi-object writes ≤ 4 in parallel.

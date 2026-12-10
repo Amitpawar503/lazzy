@@ -67,7 +67,7 @@ print("   %d definitions, all reachable and resolving" % len(SPEC["definitions"]
 
 print("3. feature enum is consistent across params, request and response")
 schema_feats = set(SPEC["definitions"]["FeatureSettings"]["properties"]["feature"]["enum"])
-req_feats = set(SPEC["definitions"]["MemberSettingsRequest"]["properties"]["feature"]["enum"])
+req_feats = set(SPEC["definitions"]["FeatureSettingsWrite"]["properties"]["featureName"]["enum"])
 param_feats = []
 for path in ("/v1/protection/member-status", "/v1/protection/blocked-activity"):
     for p in SPEC["paths"][path]["get"]["parameters"]:
@@ -96,35 +96,55 @@ for path, ops in SPEC["paths"].items():
 print("   %d examples checked" % n)
 
 print("5. write bodies behave as documented")
+def MSR(members, familyId="FAM1024"):
+    return {"familyId": familyId, "members": members}
+
 CASES = [
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY", "enabled": True},
+    ("MemberSettingsRequest",
+     MSR([{"memberId": "M1", "features": [{"featureName": "DEVICE_SAFETY", "enabled": True}]}]),
      True, "valid feature toggle"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "PARENTAL_CONTROL",
-                               "settings": [{"key": "social-media", "value": True}]},
+    ("MemberSettingsRequest",
+     MSR([{"memberId": "M1", "features": [{"featureName": "PARENTAL_CONTROL",
+           "settings": [{"key": "social-media", "isEnabled": True}]}]}]),
      True, "valid generic settings change"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "PARENTAL_CONTROL",
-                               "settings": [{"key": "blocked-apps", "value": ["tiktok", "instagram"]}]},
-     True, "a list value (MULTISELECT) is accepted - value is generic"),
-    ("MemberSettingsRequest", {"feature": "DEVICE_SAFETY", "enabled": True},
-     False, "no membershipIds is rejected"),
-    ("MemberSettingsRequest", {"membershipIds": [], "feature": "DEVICE_SAFETY"},
-     False, "empty membershipIds is rejected"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"]}, False, "no feature is rejected"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "FACE_ID"},
+    ("MemberSettingsRequest",
+     MSR([{"memberId": "M1", "features": [{"featureName": "PARENTAL_CONTROL",
+           "settings": [{"key": "blocked-apps", "isEnabled": ["tiktok", "instagram"]}]}]}]),
+     True, "a list value (apps) is accepted - isEnabled is generic"),
+    ("MemberSettingsRequest",
+     MSR([{"memberId": "M1", "features": [{"featureName": "PARENTAL_CONTROL", "settings": [{"key": "schedule",
+           "isEnabled": [{"category": "games-and-streaming", "days": ["MON"], "startTime": "20:00",
+                          "endTime": "23:00"}]}]}]}]),
+     True, "a schedule window value is accepted"),
+    ("MemberSettingsRequest",
+     MSR([{"memberId": "M1", "features": [{"featureName": "DEVICE_SAFETY"}]}], familyId=None),
+     False, "no familyId is rejected"),
+    ("MemberSettingsRequest", {"familyId": "FAM1024"}, False, "no members is rejected"),
+    ("MemberSettingsRequest", MSR([]), False, "empty members is rejected"),
+    ("MemberSettingsRequest", MSR([{"features": [{"featureName": "DEVICE_SAFETY"}]}]),
+     False, "a member with no memberId is rejected"),
+    ("MemberSettingsRequest", MSR([{"memberId": "M1", "features": []}]),
+     False, "a member with no features is rejected"),
+    ("MemberSettingsRequest", MSR([{"memberId": "M1", "features": [{"enabled": True}]}]),
+     False, "a feature with no featureName is rejected"),
+    ("MemberSettingsRequest", MSR([{"memberId": "M1", "features": [{"featureName": "FACE_ID"}]}]),
      False, "an unknown feature is rejected"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY", "enable": True},
+    ("MemberSettingsRequest", MSR([{"memberId": "M1", "features": [{"featureName": "DEVICE_SAFETY"}],
+                                    "extra": 1}]),
      False, "a typo'd field is rejected, not ignored"),
-    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY",
-                               "settings": [{"key": "malware"}]},
-     False, "a setting with no value is rejected"),
-    ("ListsWriteRequest", {"allow": [{"domain": "a.org", "listed": False}],
+    ("MemberSettingsRequest", MSR([{"memberId": "M1", "features": [{"featureName": "DEVICE_SAFETY",
+                                    "settings": [{"key": "malware"}]}]}]),
+     False, "a setting with no isEnabled is rejected"),
+    ("ListsWriteRequest", {"familyId": "FAM1024", "allow": [{"domain": "a.org", "listed": False}],
                            "deny": [{"domain": "a.org", "listed": True}]},
      True, "moving a domain between lists in ONE call is accepted"),
+    ("ListsWriteRequest", {"allow": [{"domain": "a.org", "listed": True}]},
+     False, "a lists body with no familyId is rejected"),
     ("ListsWriteRequest", {"action": "ADD", "list": "DENY", "domains": ["x.co"]},
      False, "a legacy lists body is rejected"),
-    ("PairingRequest", {"membershipId": "M1", "action": "PAIR"}, True, "valid pairing"),
-    ("PairingRequest", {"membershipId": "M1", "action": "LINK"}, False, "a bad action is rejected"),
-    ("PairingRequest", {"membershipId": "M1", "action": "PAIR", "requestConsent": True},
+    ("PairingRequest", {"memberId": "M1", "action": "PAIR"}, True, "valid pairing"),
+    ("PairingRequest", {"memberId": "M1", "action": "LINK"}, False, "a bad action is rejected"),
+    ("PairingRequest", {"memberId": "M1", "action": "PAIR", "requestConsent": True},
      False, "a stray flag is rejected"),
 ]
 for ref, inst, want_valid, label in CASES:

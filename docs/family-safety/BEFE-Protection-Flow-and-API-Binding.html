@@ -98,7 +98,7 @@
 <tr>
 <td>2</td>
 <td>Open a member (all features)</td>
-<td><code>GET /member-status?membershipId</code></td>
+<td><code>GET /member-status?memberId</code></td>
 <td><code>GET …/filter</code> + <code>…/applications</code> + <code>…/scheduled-filter</code> (parallel)</td>
 <td><strong>≤3</strong></td>
 <td>4</td>
@@ -106,7 +106,7 @@
 <tr>
 <td>3</td>
 <td>Open one feature</td>
-<td><code>GET /member-status?membershipId&amp;feature</code></td>
+<td><code>GET /member-status?memberId&amp;feature</code></td>
 <td>one matching <code>GET …</code></td>
 <td><strong>1</strong></td>
 <td>2</td>
@@ -189,13 +189,13 @@
 <p><strong>The rule that sets the count:</strong> <em>never make a downstream call whose only purpose is to predict the next call's <code>404</code>.</em> <code>GET device</code>, <code>GET …/filter</code>, <code>GET …/applications</code> and <code>GET …/scheduled-filter</code> all return the same <code>404</code> when a member has never enabled anything, so a flow that opens with <code>GET device</code> just to check provisioning spends a round-trip to learn what the next call would say. BEFE drops that pre-flight; the per-resource <code>404</code> is the provisioning signal, mapped to <code>SH-40402</code>. The only surviving <code>GET device</code> is the feature toggle (#4), where the device <code>tags</code> array <em>is</em> the thing being read and modified — a real read-modify-write, not a probe.</p>
 <hr>
 <h2>3. The generic <code>settings[]</code> is what binds to downstream</h2>
-<p>This is the heart of the &quot;flat for the UI, enhanced on the wire&quot; design. The app sees one flat list of <code>{key, value}</code>; BEFE groups those keys by the Whalebone object that owns them and makes one read-modify-write per object.</p>
+<p>This is the heart of the &quot;flat for the UI, enhanced on the wire&quot; design. The app sees one flat list of <code>{key, isEnabled}</code>; BEFE groups those keys by the Whalebone object that owns them and makes one read-modify-write per object. The UI renders each item by its <code>group</code> — <code>schedule</code> → time windows, <code>apps</code> → a multi-select driven by <code>options</code>, every other group → a plain on/off toggle — so a new control is a new <code>key</code> in an existing <code>group</code>, never a schema change.</p>
 <table>
 <thead>
 <tr>
 <th><code>feature</code></th>
 <th>setting <code>key</code> (examples)</th>
-<th><code>type</code></th>
+<th><code>group</code></th>
 <th>Whalebone target</th>
 <th>Call to apply</th>
 </tr>
@@ -211,7 +211,7 @@
 <tr>
 <td><code>DEVICE_SAFETY</code></td>
 <td><code>malware</code>, <code>phishing</code>, <code>cryptomining</code>, <code>c-and-c</code>, <code>spam</code>, <code>blacklist</code></td>
-<td>TOGGLE</td>
+<td><code>threats</code></td>
 <td><code>…/filter</code> → <code>threats[]</code></td>
 <td><code>GET</code>+<code>PUT</code> <code>…/filter</code></td>
 </tr>
@@ -225,21 +225,21 @@
 <tr>
 <td><code>PARENTAL_CONTROL</code></td>
 <td><code>adult-content</code>, <code>gambling</code>, <code>social-media</code>, <code>games-and-streaming</code>, …</td>
-<td>TOGGLE</td>
+<td><code>content-filter</code></td>
 <td><code>…/filter</code> → <code>contents[]</code></td>
 <td><code>GET</code>+<code>PUT</code> <code>…/filter</code></td>
 </tr>
 <tr>
 <td><code>PARENTAL_CONTROL</code></td>
-<td><code>blocked-apps</code> (value = app ids)</td>
-<td>MULTISELECT</td>
+<td><code>blocked-apps</code> (isEnabled = app ids)</td>
+<td><code>apps</code></td>
 <td><code>…/applications</code></td>
 <td><code>GET</code>+<code>PUT</code> <code>…/applications</code></td>
 </tr>
 <tr>
 <td><code>PARENTAL_CONTROL</code></td>
-<td><code>schedule</code> (value = windows)</td>
-<td>SCHEDULE</td>
+<td><code>schedule</code> (isEnabled = windows)</td>
+<td><code>schedule</code></td>
 <td><code>…/scheduled-filter</code></td>
 <td><code>PUT</code> (+<code>GET</code> if merging)</td>
 </tr>
@@ -253,7 +253,7 @@
 <tr>
 <td><code>AD_BLOCKING</code></td>
 <td><code>advertisement</code></td>
-<td>TOGGLE</td>
+<td><code>ads</code></td>
 <td><code>…/filter</code> → <code>contents[advertisement]</code></td>
 <td><code>GET</code>+<code>PUT</code> <code>…/filter</code></td>
 </tr>
@@ -357,8 +357,11 @@
 <h2>8. What v4 changes</h2>
 <p><strong>The contract does change — this is a new, breaking surface (v4.0):</strong></p>
 <ol>
-<li><strong>URLs</strong> move from a single <code>/protection</code> (+<code>include</code>) to seven descriptive <code>/v1/protection/{resource}</code> endpoints. The feature leaves the URL and becomes a property/enum.</li>
+<li><strong>URLs</strong> move from a single <code>/protection</code> (+<code>include</code>) to six descriptive <code>/v1/protection/{resource}</code> endpoints. The feature leaves the URL and becomes a property/enum.</li>
 <li><strong>Content</strong> is flat + generic: a hybrid of flat typed fields and a generic <code>settings[]</code>, replacing the nested <code>services/filter/apps/schedule</code> tree. The UI binds generically; new controls need no schema change.</li>
+<li><strong>One read shape.</strong> <code>family-overview</code>, <code>member-status</code> and <code>blocked-activity</code> all return <code>{familyId, source, members[]}</code> — the dashboard is every member, member-status is the one requested member, activity is each member with its own <code>counts</code> + <code>events[]</code>. The app binds one envelope everywhere.</li>
+<li><strong>Identifiers</strong> are standardised to <code>familyId</code> and <code>memberId</code> across every request, path and response (no more <code>membershipId</code>).</li>
+<li><strong>The settings write is one batched body:</strong> <code>POST /member-settings {familyId, members:[{memberId, features:[{featureName, enabled?, settings:[{key, isEnabled}]}]}]}</code> — many members and many features in a single call. <code>website-lists</code> carries <code>familyId</code> + the acting <code>memberId</code> in its body.</li>
 </ol>
 <p><strong>The wiring behaviour is unchanged and still optimised:</strong></p>
 <ul>

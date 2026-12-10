@@ -26,7 +26,7 @@
     },
     {
       "name": "Protection - settings",
-      "description": "Change a member's settings"
+      "description": "Change members' settings"
     },
     {
       "name": "Protection - activity",
@@ -62,7 +62,7 @@
         ],
         "summary": "Family dashboard - every member and which features are on",
         "operationId": "getFamilyOverview",
-        "description": "The dashboard read: all members, and for each the on/off state and status of every feature. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else `GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each member's device tags (so on/off) but not live feature status, so `status: UNKNOWN` in fallback. Per-member settings are not read here; open a member to load them.\n\nThe family (circle) is resolved from the authenticated admin, or pass `familyId` to pick one explicitly; either way it is echoed back as `familyId`.",
+        "description": "The dashboard read: all members, and for each the on/off state of every feature with its 30-day blocked count. Flat and compact for easy binding.\n\n**Downstream:** one call - the Whalebone Summary API when live (`source: SUMMARY_API`), else `GET /management/subscriptions/{familyId}/devices` (`source: DEVICE_APIS`), which gives each member's device tags (so on/off). Per-member settings are not read here; open a member to load them.\n\nThe family (circle) is resolved from the authenticated admin, or pass `familyId` to pick one explicitly; either way it is echoed back as `familyId`.",
         "parameters": [
           {
             "name": "familyId",
@@ -97,70 +97,56 @@
                 "data": {
                   "familyId": "FAM1024",
                   "source": "SUMMARY_API",
-                  "catalogueVersion": "2026-11-28",
-                  "generatedAt": "2026-12-10T11:02:00+05:30",
                   "members": [
                     {
-                      "membershipId": "MEM-0001",
+                      "memberId": "MEM-0001",
                       "name": "Vaibhav",
-                      "friendlyName": "Vaibhav's phone",
                       "msisdn": "9198123XXXXX",
                       "relationship": "SELF",
-                      "provisioned": true,
-                      "billable": true,
                       "features": [
                         {
                           "feature": "DEVICE_SAFETY",
                           "label": "Device Safety",
                           "enabled": true,
-                          "status": "ACTIVE",
-                          "blockedCount30d": 8
+                          "blockedCount": 8
                         },
                         {
                           "feature": "PARENTAL_CONTROL",
                           "label": "Parental Control",
                           "enabled": false,
-                          "status": "DISABLED",
-                          "blockedCount30d": 0
+                          "blockedCount": 0
                         },
                         {
                           "feature": "AD_BLOCKING",
                           "label": "Ad Blocking",
                           "enabled": false,
-                          "status": "DISABLED",
-                          "blockedCount30d": 0
+                          "blockedCount": 0
                         }
                       ]
                     },
                     {
-                      "membershipId": "MEM-0002",
+                      "memberId": "MEM-0002",
                       "name": "Riya",
-                      "friendlyName": "Riya's phone",
                       "msisdn": "9198123XXXXX",
                       "relationship": "DAUGHTER",
-                      "provisioned": true,
-                      "billable": true,
                       "features": [
                         {
                           "feature": "DEVICE_SAFETY",
                           "label": "Device Safety",
                           "enabled": true,
-                          "status": "ACTIVE",
-                          "blockedCount30d": 14
+                          "blockedCount": 14
                         },
                         {
                           "feature": "PARENTAL_CONTROL",
                           "label": "Parental Control",
                           "enabled": true,
-                          "status": "ACTIVE",
-                          "blockedCount30d": 27
+                          "blockedCount": 27
                         },
                         {
                           "feature": "AD_BLOCKING",
                           "label": "Ad Blocking",
                           "enabled": false,
-                          "status": "DISABLED",
-                          "blockedCount30d": 0
+                          "blockedCount": 0
                         }
                       ]
                     }
@@ -373,10 +359,10 @@
         ],
         "summary": "One member's status and settings",
         "operationId": "getMemberStatus",
-        "description": "Everything behind a member's protection screen: per feature the on/off state, live status, and a generic `settings[]` list the UI renders by each item's `type`. Pass `feature` to return just one.\n\n**Downstream:** per requested feature, BEFE reads the matching Whalebone object and maps it into `settings[]` - `GET …/filter` (`threats[]` + `contents[]`), `GET …/applications`, `GET …/scheduled-filter`. Calls run in parallel.",
+        "description": "Everything behind a member's protection screen, in the same `{familyId, source, members[]}` shape as the dashboard but with one member and that member's full settings. Per feature: the on/off state and a generic `settings[]` list the UI renders by each item's `group`. Pass `feature` to return just one.\n\n**Downstream:** per requested feature, BEFE reads the matching Whalebone object and maps it into `settings[]` - `GET …/filter` (`threats[]` + `contents[]`), `GET …/applications`, `GET …/scheduled-filter`. Calls run in parallel.",
         "parameters": [
           {
-            "name": "membershipId",
+            "name": "memberId",
             "in": "query",
             "required": true,
             "type": "string",
@@ -419,168 +405,139 @@
               "application/json": {
                 "data": {
                   "familyId": "FAM1024",
-                  "membershipId": "MEM-0002",
-                  "name": "Riya",
-                  "friendlyName": "Riya's phone",
-                  "msisdn": "9198123XXXXX",
-                  "relationship": "DAUGHTER",
-                  "provisioned": true,
-                  "billable": true,
-                  "catalogueVersion": "2026-11-28",
-                  "generatedAt": "2026-12-10T11:04:00+05:30",
-                  "features": [
+                  "source": "DEVICE_APIS",
+                  "members": [
                     {
-                      "feature": "DEVICE_SAFETY",
-                      "label": "Device Safety",
-                      "enabled": true,
-                      "status": "ACTIVE",
-                      "inactivityReason": null,
-                      "blockedCount30d": 14,
-                      "settings": [
+                      "memberId": "MEM-0002",
+                      "msisdn": "9198123XXXXX",
+                      "relationship": "DAUGHTER",
+                      "features": [
                         {
-                          "key": "malware",
-                          "label": "Malware",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "threats"
-                        },
-                        {
-                          "key": "phishing",
-                          "label": "Phishing",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "threats"
-                        },
-                        {
-                          "key": "cryptomining",
-                          "label": "Cryptomining",
-                          "type": "TOGGLE",
-                          "value": false,
-                          "options": null,
-                          "editable": true,
-                          "group": "threats"
-                        },
-                        {
-                          "key": "c-and-c",
-                          "label": "Command & control",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "threats"
-                        }
-                      ]
-                    },
-                    {
-                      "feature": "PARENTAL_CONTROL",
-                      "label": "Parental Control",
-                      "enabled": true,
-                      "status": "ACTIVE",
-                      "inactivityReason": null,
-                      "blockedCount30d": 27,
-                      "settings": [
-                        {
-                          "key": "adult-content",
-                          "label": "Adult content",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "categories"
-                        },
-                        {
-                          "key": "gambling",
-                          "label": "Gambling",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "categories"
-                        },
-                        {
-                          "key": "social-media",
-                          "label": "Social media",
-                          "type": "TOGGLE",
-                          "value": false,
-                          "options": null,
-                          "editable": true,
-                          "group": "categories"
-                        },
-                        {
-                          "key": "games-and-streaming",
-                          "label": "Games and streaming",
-                          "type": "TOGGLE",
-                          "value": true,
-                          "options": null,
-                          "editable": true,
-                          "group": "categories"
-                        },
-                        {
-                          "key": "blocked-apps",
-                          "label": "Blocked apps",
-                          "type": "MULTISELECT",
-                          "value": [
-                            "tiktok"
-                          ],
-                          "options": [
+                          "feature": "DEVICE_SAFETY",
+                          "label": "Device Safety",
+                          "enabled": true,
+                          "blockedCount": 14,
+                          "settings": [
                             {
-                              "key": "tiktok",
-                              "label": "TikTok",
-                              "iconUrl": "https://cdn.airtel.in/apps/tiktok.png"
+                              "key": "malware",
+                              "label": "Malware",
+                              "group": "threats",
+                              "isEnabled": true,
+                              "options": null
                             },
                             {
-                              "key": "instagram",
-                              "label": "Instagram",
-                              "iconUrl": "https://cdn.airtel.in/apps/instagram.png"
+                              "key": "phishing",
+                              "label": "Phishing",
+                              "group": "threats",
+                              "isEnabled": true,
+                              "options": null
+                            },
+                            {
+                              "key": "cryptomining",
+                              "label": "Cryptomining",
+                              "group": "threats",
+                              "isEnabled": false,
+                              "options": null
+                            },
+                            {
+                              "key": "c-and-c",
+                              "label": "Command & control",
+                              "group": "threats",
+                              "isEnabled": true,
+                              "options": null
                             }
-                          ],
-                          "editable": true,
-                          "group": "apps"
+                          ]
                         },
                         {
-                          "key": "schedule",
-                          "label": "Blocking schedule",
-                          "type": "SCHEDULE",
-                          "value": [
+                          "feature": "PARENTAL_CONTROL",
+                          "label": "Parental Control",
+                          "enabled": true,
+                          "blockedCount": 27,
+                          "settings": [
                             {
-                              "category": "games-and-streaming",
-                              "days": [
-                                "MON",
-                                "TUE",
-                                "WED",
-                                "THU",
-                                "FRI"
+                              "key": "adult-content",
+                              "label": "Adult content",
+                              "group": "content-filter",
+                              "isEnabled": true,
+                              "options": null
+                            },
+                            {
+                              "key": "gambling",
+                              "label": "Gambling",
+                              "group": "content-filter",
+                              "isEnabled": true,
+                              "options": null
+                            },
+                            {
+                              "key": "social-media",
+                              "label": "Social media",
+                              "group": "content-filter",
+                              "isEnabled": false,
+                              "options": null
+                            },
+                            {
+                              "key": "games-and-streaming",
+                              "label": "Games and streaming",
+                              "group": "content-filter",
+                              "isEnabled": true,
+                              "options": null
+                            },
+                            {
+                              "key": "blocked-apps",
+                              "label": "Blocked apps",
+                              "group": "apps",
+                              "isEnabled": [
+                                "tiktok"
                               ],
-                              "startTime": "20:00",
-                              "endTime": "23:00"
+                              "options": [
+                                {
+                                  "key": "tiktok",
+                                  "label": "TikTok",
+                                  "iconUrl": "https://cdn.airtel.in/apps/tiktok.png"
+                                },
+                                {
+                                  "key": "instagram",
+                                  "label": "Instagram",
+                                  "iconUrl": "https://cdn.airtel.in/apps/instagram.png"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "schedule",
+                              "label": "Blocking schedule",
+                              "group": "schedule",
+                              "options": null,
+                              "isEnabled": [
+                                {
+                                  "category": "games-and-streaming",
+                                  "days": [
+                                    "MON",
+                                    "TUE",
+                                    "WED",
+                                    "THU",
+                                    "FRI"
+                                  ],
+                                  "startTime": "20:00",
+                                  "endTime": "23:00"
+                                }
+                              ]
                             }
-                          ],
-                          "options": null,
-                          "editable": true,
-                          "group": "schedule"
-                        }
-                      ]
-                    },
-                    {
-                      "feature": "AD_BLOCKING",
-                      "label": "Ad Blocking",
-                      "enabled": false,
-                      "status": "DISABLED",
-                      "inactivityReason": "SERVICE_DISABLED",
-                      "blockedCount30d": 0,
-                      "settings": [
+                          ]
+                        },
                         {
-                          "key": "advertisement",
-                          "label": "Advertisement",
-                          "type": "TOGGLE",
-                          "value": false,
-                          "options": null,
-                          "editable": false,
-                          "group": "ads"
+                          "feature": "AD_BLOCKING",
+                          "label": "Ad Blocking",
+                          "enabled": false,
+                          "blockedCount": 0,
+                          "settings": [
+                            {
+                              "key": "advertisement",
+                              "label": "Advertisement",
+                              "group": "ads",
+                              "isEnabled": false,
+                              "options": null
+                            }
+                          ]
                         }
                       ]
                     }
@@ -787,9 +744,9 @@
         "tags": [
           "Protection - settings"
         ],
-        "summary": "Change a member's settings for one feature",
+        "summary": "Change settings for one or more members",
         "operationId": "updateMemberSettings",
-        "description": "Turns a feature on or off and/or changes its settings, for one or more members. The body mirrors the read: `feature`, optional `enabled`, and a generic `settings[]` of `{key, value}`. Send only what changes.\n\n**Downstream:** BEFE groups the keys by Whalebone object, reads each, merges the change and writes it back (so unsent items are untouched), provisioning the device (`POST /management/devices`) first if a feature is being enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change reports its own `results[]` entry.\n\n**Billing:** enabling a feature provisions the device and starts billing. Turning every feature off leaves the device provisioned and **still billable** - only removing the member stops billing.",
+        "description": "Turns features on/off and/or changes their settings, for one or more members in one call. The body is `{familyId, members:[{memberId, features:[{featureName, enabled?, settings:[{key, isEnabled}]}]}]}` - send only what changes.\n\n**Downstream:** per feature BEFE groups the setting keys by Whalebone object, reads each, merges the change and writes it back (so unsent items are untouched), provisioning the device (`POST /management/devices`) first if a feature is being enabled. Nothing is rolled back, so `status` can be `PARTIAL` and every change reports its own `results[]` entry.\n\n**Billing:** enabling a feature provisions the device and starts billing. Turning every feature off leaves the device provisioned and **still billable** - only removing the member stops billing.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -809,7 +766,7 @@
             "name": "body",
             "in": "body",
             "required": true,
-            "description": "The members, the feature, and the on/off state and settings to change.",
+            "description": "The family, the members, and per member the features and settings to change.",
             "schema": {
               "$ref": "#/definitions/MemberSettingsRequest"
             }
@@ -824,11 +781,10 @@
             "examples": {
               "application/json": {
                 "data": {
-                  "catalogueVersion": "2026-11-28",
                   "members": [
                     {
-                      "membershipId": "MEM-0002",
-                      "feature": "PARENTAL_CONTROL",
+                      "memberId": "MEM-0002",
+                      "featureName": "PARENTAL_CONTROL",
                       "enabled": true,
                       "provisionedNow": false,
                       "billableNow": true,
@@ -936,7 +892,7 @@
             }
           },
           "404": {
-            "description": "Member is not provisioned and the call enables nothing",
+            "description": "A member is not provisioned and the call enables nothing",
             "schema": {
               "$ref": "#/definitions/ErrorResponse"
             },
@@ -945,11 +901,11 @@
                 "data": null,
                 "traceId": "a1f2c3d4-5e6f",
                 "status": "FAILURE",
-                "message": "Member is not provisioned and the call enables nothing",
+                "message": "A member is not provisioned and the call enables nothing",
                 "errors": [
                   {
                     "code": "SH-40402",
-                    "message": "Member is not provisioned and the call enables nothing",
+                    "message": "A member is not provisioned and the call enables nothing",
                     "field": null
                   }
                 ],
@@ -1077,10 +1033,10 @@
         ],
         "summary": "Blocked activity and counts",
         "operationId": "getBlockedActivity",
-        "description": "One feed of blocked activity - threats, scam links, blocked content and blocked ads - with counts, for a member or the whole family. Use `feature` and `category` to filter and `countsOnly=true` for just the badge counts.\n\n**Downstream:** BEFE normalises four Whalebone sources - `GET /events/search` (dangerous websites), `GET /urlevents/search` (scam links), `GET /content/search` and `GET /content/stats` (content and ads) - into one shape. Those two content endpoints are not live yet, so `category=CONTENT|ADS` returns `501 SH-50100`; threats and scam links work now.",
+        "description": "Blocked activity - threats, scam links, blocked content and blocked ads - grouped per member in the same `{familyId, source, members[]}` shape as the dashboard, each member carrying its own `counts` and `events[]`. Scope to one member with `memberId`, and use `feature` and `category` to filter or `countsOnly=true` for just the badge counts.\n\n**Downstream:** BEFE normalises four Whalebone sources - `GET /events/search` (dangerous websites), `GET /urlevents/search` (scam links), `GET /content/search` and `GET /content/stats` (content and ads) - into one shape. Those two content endpoints are not live yet, so `category=CONTENT|ADS` returns `501 SH-50100`; threats and scam links work now.",
         "parameters": [
           {
-            "name": "membershipId",
+            "name": "memberId",
             "in": "query",
             "required": false,
             "type": "string",
@@ -1166,68 +1122,73 @@
               "application/json": {
                 "data": {
                   "familyId": "FAM1024",
-                  "membershipId": "MEM-0002",
+                  "source": "DEVICE_APIS",
                   "range": {
                     "days": 30,
                     "from": "2026-11-10T00:00:00+05:30",
                     "to": "2026-12-10T11:30:00+05:30",
                     "granularity": "ROLLING_DAYS"
                   },
-                  "counts": {
-                    "total": 44,
-                    "threats": 14,
-                    "scamLinks": 3,
-                    "content": 27,
-                    "ads": 0,
-                    "byCategory": [
-                      {
-                        "key": "GAMBLING",
-                        "count": 18
+                  "members": [
+                    {
+                      "memberId": "MEM-0002",
+                      "counts": {
+                        "total": 44,
+                        "threats": 14,
+                        "scamLinks": 3,
+                        "content": 27,
+                        "ads": 0,
+                        "byCategory": [
+                          {
+                            "key": "GAMBLING",
+                            "count": 18
+                          },
+                          {
+                            "key": "SOCIAL_MEDIA",
+                            "count": 9
+                          }
+                        ],
+                        "byApp": [
+                          {
+                            "key": "tiktok",
+                            "count": 5
+                          }
+                        ]
                       },
-                      {
-                        "key": "SOCIAL_MEDIA",
-                        "count": 9
-                      }
-                    ],
-                    "byApp": [
-                      {
-                        "key": "tiktok",
-                        "count": 5
-                      }
-                    ]
-                  },
-                  "events": [
-                    {
-                      "eventId": "ev-91023",
-                      "category": "THREATS",
-                      "occurredAt": "2026-12-06T19:44:00+05:30",
-                      "domain": "parcel-fee-refund.top",
-                      "threatType": "PHISHING",
-                      "contentCategory": null,
-                      "appId": null,
-                      "sourceChannel": null,
-                      "outcome": "BLOCKED",
-                      "blockedBy": null,
-                      "isThreat": true,
-                      "narrative": "Tried to charge her card for a fake parcel fee",
-                      "seen": false
-                    },
-                    {
-                      "eventId": "ev-91031",
-                      "category": "CONTENT",
-                      "occurredAt": "2026-12-06T21:10:00+05:30",
-                      "domain": "casino.example",
-                      "threatType": null,
-                      "contentCategory": "GAMBLING",
-                      "appId": null,
-                      "sourceChannel": null,
-                      "outcome": "BYPASSED",
-                      "blockedBy": [
-                        "CONTENT_TYPE"
-                      ],
-                      "isThreat": false,
-                      "narrative": null,
-                      "seen": false
+                      "events": [
+                        {
+                          "eventId": "ev-91023",
+                          "category": "THREATS",
+                          "occurredAt": "2026-12-06T19:44:00+05:30",
+                          "domain": "parcel-fee-refund.top",
+                          "threatType": "PHISHING",
+                          "contentCategory": null,
+                          "appId": null,
+                          "sourceChannel": null,
+                          "outcome": "BLOCKED",
+                          "blockedBy": null,
+                          "isThreat": true,
+                          "narrative": "Tried to charge her card for a fake parcel fee",
+                          "seen": false
+                        },
+                        {
+                          "eventId": "ev-91031",
+                          "category": "CONTENT",
+                          "occurredAt": "2026-12-06T21:10:00+05:30",
+                          "domain": "casino.example",
+                          "threatType": null,
+                          "contentCategory": "GAMBLING",
+                          "appId": null,
+                          "sourceChannel": null,
+                          "outcome": "BYPASSED",
+                          "blockedBy": [
+                            "CONTENT_TYPE"
+                          ],
+                          "isThreat": false,
+                          "narrative": null,
+                          "seen": false
+                        }
+                      ]
                     }
                   ],
                   "nextCursor": "eyJvZmZzZXQiOjUwfQ=="
@@ -1448,7 +1409,7 @@
         ],
         "summary": "Update the family allow / deny website list (admin only)",
         "operationId": "updateWebsiteLists",
-        "description": "Adds or removes domains on the family allow/deny list. Each entry is `{domain, listed}` - `listed: true` adds, `false` removes - and BEFE merges onto the current list.\n\n**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family (`{domains:[…]}`, full replacement) with no per-member scope, so the list applies to everyone and only the family admin may change it; BEFE reads each list, applies the delta and writes the complete list back. The response states `appliesTo`.",
+        "description": "Adds or removes domains on the family allow/deny list. The body carries `familyId`, the acting `memberId`, and `allow`/`deny` entries of `{domain, listed}` - `listed: true` adds, `false` removes - which BEFE merges onto the current list.\n\n**Downstream:** Whalebone keeps one `/whitelist` and `/blacklist` per family (`{domains:[…]}`, full replacement) with no per-member scope, so the list applies to everyone and only the family admin may change it; BEFE reads each list, applies the delta and writes the complete list back. The response states `appliesTo`.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -1468,7 +1429,7 @@
             "name": "body",
             "in": "body",
             "required": true,
-            "description": "Domains to add or remove, each as `{domain, listed}`.",
+            "description": "The family, the acting member, and the domains to add or remove.",
             "schema": {
               "$ref": "#/definitions/ListsWriteRequest"
             }
@@ -1490,14 +1451,14 @@
                     {
                       "domain": "khanacademy.org",
                       "addedAt": "2026-11-02T08:00:00+05:30",
-                      "addedByMembershipId": "MEM-0001"
+                      "addedByMemberId": "MEM-0001"
                     }
                   ],
                   "deny": [
                     {
                       "domain": "teenpatti-gold.co",
                       "addedAt": "2026-11-20T21:30:00+05:30",
-                      "addedByMembershipId": "MEM-0001"
+                      "addedByMemberId": "MEM-0001"
                     }
                   ]
                 },
@@ -1717,7 +1678,7 @@
         ],
         "summary": "Issue or revoke the app pairing token",
         "operationId": "updateDevicePairing",
-        "description": "Pairs or unpairs the member's device with Whalebone.\n\n- `PAIR` calls `POST /management/devices/{msisdn}/pair-app` and returns the single-use `pairing_response.token` as `pairingToken`; the Whalebone API key never reaches the handset. A second `PAIR` invalidates the previous token.\n- `UNPAIR` calls `POST …/unpair-app`. On-device features then report inactive via `inactivityReason`.",
+        "description": "Pairs or unpairs the member's device with Whalebone.\n\n- `PAIR` calls `POST /management/devices/{msisdn}/pair-app` and returns the single-use `pairing_response.token` as `pairingToken`; the Whalebone API key never reaches the handset. A second `PAIR` invalidates the previous token.\n- `UNPAIR` calls `POST …/unpair-app`. On-device features then report as not enabled.",
         "parameters": [
           {
             "name": "X-Idempotency-Key",
@@ -1752,7 +1713,7 @@
             "examples": {
               "application/json": {
                 "data": {
-                  "membershipId": "MEM-0002",
+                  "memberId": "MEM-0002",
                   "action": "PAIR",
                   "status": "ISSUED",
                   "pairingToken": "wb-pair-7f3a9c2e-single-use",
@@ -2016,7 +1977,7 @@
     "SettingOption": {
       "type": "object",
       "title": "SettingOption",
-      "description": "One choice for a SELECT or MULTISELECT setting.",
+      "description": "One choice for an `apps` multi-select setting.",
       "properties": {
         "key": {
           "type": "string",
@@ -2041,7 +2002,7 @@
     "SettingItem": {
       "type": "object",
       "title": "SettingItem",
-      "description": "One control the UI renders by `type` and binds to `value`.",
+      "description": "One control. The UI renders it by `group`: `schedule` -> a list of time windows, `apps` -> a multi-select driven by `options`, every other group -> a simple on/off toggle.",
       "properties": {
         "key": {
           "type": "string",
@@ -2053,41 +2014,35 @@
           "description": "Display label.",
           "example": "Malware"
         },
-        "type": {
+        "group": {
           "type": "string",
-          "description": "UI control kind, which fixes the shape of `value`.",
+          "description": "Which control group this belongs to; drives how the UI renders it.",
           "enum": [
-            "TOGGLE",
-            "SELECT",
-            "MULTISELECT",
-            "SCHEDULE"
+            "threats",
+            "content-filter",
+            "apps",
+            "schedule",
+            "allowlist",
+            "ads"
           ]
         },
-        "value": {
-          "description": "Current value, by `type`: TOGGLE -> boolean; SELECT -> option key; MULTISELECT -> array of option keys; SCHEDULE -> array of windows `{category, days:[MON..SUN], startTime:\"HH:00\", endTime:\"HH:00\"}`."
+        "isEnabled": {
+          "description": "Current state, by `group`: a toggle group -> boolean; `apps` -> array of selected option keys; `schedule` -> array of windows `{category, days:[MON..SUN], startTime:\"HH:00\", endTime:\"HH:00\"}` (Whalebone needs whole-hour start/end)."
         },
         "options": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/SettingOption"
           },
-          "description": "Choices for SELECT / MULTISELECT; null otherwise.",
+          "description": "Choices for the `apps` multi-select; null for toggles and schedules.",
           "x-nullable": true
-        },
-        "editable": {
-          "type": "boolean",
-          "description": "False when the control is read-only."
-        },
-        "group": {
-          "type": "string",
-          "description": "Optional UI grouping, e.g. threats, categories, apps, schedule or ads."
         }
       },
       "required": [
         "key",
         "label",
-        "type",
-        "value"
+        "group",
+        "isEnabled"
       ]
     },
     "FeatureSettings": {
@@ -2113,34 +2068,7 @@
           "type": "boolean",
           "description": "True when the feature is turned on."
         },
-        "status": {
-          "type": "string",
-          "description": "Live state: ACTIVE, BLOCKED, NOT_CONFIGURED, DISABLED or UNKNOWN.",
-          "enum": [
-            "ACTIVE",
-            "BLOCKED",
-            "NOT_CONFIGURED",
-            "DISABLED",
-            "UNKNOWN"
-          ]
-        },
-        "inactivityReason": {
-          "type": "string",
-          "description": "Why the feature is not ACTIVE; null when ACTIVE.",
-          "enum": [
-            "INSUFFICIENT_PERMISSIONS",
-            "CONTENT_FILTER_NOT_CONFIGURED",
-            "APP_FILTER_NOT_CONFIGURED",
-            "DNS_NOT_RUNNING",
-            "VPN_NOT_ALLOWED",
-            "ACCESSIBILITY_NOT_RUNNING",
-            "APP_NOT_PAIRED",
-            "SERVICE_DISABLED",
-            "UNKNOWN"
-          ],
-          "x-nullable": true
-        },
-        "blockedCount30d": {
+        "blockedCount": {
           "type": "integer",
           "description": "Blocks in the last 30 days, or null if not counted."
         },
@@ -2156,7 +2084,6 @@
         "feature",
         "label",
         "enabled",
-        "status",
         "settings"
       ]
     },
@@ -2183,18 +2110,7 @@
           "type": "boolean",
           "description": "True when the feature is turned on."
         },
-        "status": {
-          "type": "string",
-          "description": "Live state of the feature.",
-          "enum": [
-            "ACTIVE",
-            "BLOCKED",
-            "NOT_CONFIGURED",
-            "DISABLED",
-            "UNKNOWN"
-          ]
-        },
-        "blockedCount30d": {
+        "blockedCount": {
           "type": "integer",
           "description": "Blocks in the last 30 days, or null if not counted."
         }
@@ -2202,8 +2118,7 @@
       "required": [
         "feature",
         "label",
-        "enabled",
-        "status"
+        "enabled"
       ]
     },
     "OverviewMember": {
@@ -2211,17 +2126,13 @@
       "title": "OverviewMember",
       "description": "One member on the dashboard.",
       "properties": {
-        "membershipId": {
+        "memberId": {
           "type": "string",
           "description": "The member's id."
         },
         "name": {
           "type": "string",
           "description": "Member name from UCM."
-        },
-        "friendlyName": {
-          "type": "string",
-          "description": "Device nickname (Whalebone friendly_name), or null."
         },
         "msisdn": {
           "type": "string",
@@ -2239,14 +2150,6 @@
             "OTHER"
           ]
         },
-        "provisioned": {
-          "type": "boolean",
-          "description": "True when a Whalebone device exists for the member."
-        },
-        "billable": {
-          "type": "boolean",
-          "description": "True when the member is billable at Whalebone."
-        },
         "features": {
           "type": "array",
           "items": {
@@ -2256,11 +2159,10 @@
         }
       },
       "required": [
-        "membershipId",
+        "memberId",
         "name",
         "msisdn",
         "relationship",
-        "provisioned",
         "features"
       ]
     },
@@ -2281,15 +2183,6 @@
             "MIXED"
           ]
         },
-        "catalogueVersion": {
-          "type": "string",
-          "description": "Version of the category/app catalogues."
-        },
-        "generatedAt": {
-          "type": "string",
-          "description": "When this response was built.",
-          "format": "date-time"
-        },
         "members": {
           "type": "array",
           "items": {
@@ -2301,7 +2194,6 @@
       "required": [
         "familyId",
         "source",
-        "generatedAt",
         "members"
       ]
     },
@@ -2349,25 +2241,14 @@
         "statusCode"
       ]
     },
-    "MemberStatusData": {
+    "MemberStatusMember": {
       "type": "object",
-      "title": "MemberStatusData",
+      "title": "MemberStatusMember",
+      "description": "One member with that member's full per-feature settings.",
       "properties": {
-        "familyId": {
-          "type": "string",
-          "description": "Whalebone subscription id for the family."
-        },
-        "membershipId": {
+        "memberId": {
           "type": "string",
           "description": "The member this status is for."
-        },
-        "name": {
-          "type": "string",
-          "description": "Member name from UCM."
-        },
-        "friendlyName": {
-          "type": "string",
-          "description": "Device nickname (Whalebone friendly_name), or null."
         },
         "msisdn": {
           "type": "string",
@@ -2385,23 +2266,6 @@
             "OTHER"
           ]
         },
-        "provisioned": {
-          "type": "boolean",
-          "description": "True when a Whalebone device exists for the member."
-        },
-        "billable": {
-          "type": "boolean",
-          "description": "True when the member is billable at Whalebone."
-        },
-        "catalogueVersion": {
-          "type": "string",
-          "description": "Version of the category/app catalogues."
-        },
-        "generatedAt": {
-          "type": "string",
-          "description": "When this response was built.",
-          "format": "date-time"
-        },
         "features": {
           "type": "array",
           "items": {
@@ -2411,14 +2275,41 @@
         }
       },
       "required": [
-        "familyId",
-        "membershipId",
-        "name",
+        "memberId",
         "msisdn",
         "relationship",
-        "provisioned",
-        "generatedAt",
         "features"
+      ]
+    },
+    "MemberStatusData": {
+      "type": "object",
+      "title": "MemberStatusData",
+      "properties": {
+        "familyId": {
+          "type": "string",
+          "description": "Whalebone subscription id for the family."
+        },
+        "source": {
+          "type": "string",
+          "description": "Which downstream path served this read.",
+          "enum": [
+            "SUMMARY_API",
+            "DEVICE_APIS",
+            "MIXED"
+          ]
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemberStatusMember"
+          },
+          "description": "The requested member (one entry)."
+        }
+      },
+      "required": [
+        "familyId",
+        "source",
+        "members"
       ]
     },
     "MemberStatusApiResponse": {
@@ -2468,38 +2359,29 @@
     "SettingWrite": {
       "type": "object",
       "title": "SettingWrite",
-      "description": "One setting change: the setting's key and its new value.",
+      "description": "One setting change: the setting's key and its new state.",
       "properties": {
         "key": {
           "type": "string",
           "description": "Setting key from the read's settings[].",
           "example": "social-media"
         },
-        "value": {
-          "description": "New value, matching the setting's type (boolean, option key, array of keys, or array of schedule windows)."
+        "isEnabled": {
+          "description": "New state, matching the setting's group (boolean, array of option keys, or array of schedule windows)."
         }
       },
       "required": [
         "key",
-        "value"
+        "isEnabled"
       ],
       "additionalProperties": false
     },
-    "MemberSettingsRequest": {
+    "FeatureSettingsWrite": {
       "type": "object",
-      "title": "MemberSettingsRequest",
-      "description": "Change one feature for one or more members: turn it on/off and/or change its settings.",
+      "title": "FeatureSettingsWrite",
+      "description": "Changes to one feature: turn it on/off and/or change its settings.",
       "properties": {
-        "membershipIds": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "description": "A member id."
-          },
-          "description": "Members to apply this change to; at least one. The caller must manage each."
-        },
-        "feature": {
+        "featureName": {
           "type": "string",
           "description": "Which feature to change.",
           "enum": [
@@ -2521,42 +2403,96 @@
         }
       },
       "required": [
-        "membershipIds",
-        "feature"
+        "featureName"
+      ],
+      "additionalProperties": false
+    },
+    "MemberSettingsEntry": {
+      "type": "object",
+      "title": "MemberSettingsEntry",
+      "description": "One member and the feature changes to apply to them.",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "description": "The member to apply these changes to. The caller must manage them."
+        },
+        "features": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/FeatureSettingsWrite"
+          },
+          "description": "Feature changes for this member; at least one."
+        }
+      },
+      "required": [
+        "memberId",
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "MemberSettingsRequest": {
+      "type": "object",
+      "title": "MemberSettingsRequest",
+      "description": "Change settings for one or more members of a family in a single call.",
+      "properties": {
+        "familyId": {
+          "type": "string",
+          "description": "The family (circle) the members belong to."
+        },
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/MemberSettingsEntry"
+          },
+          "description": "Members and their changes; at least one."
+        }
+      },
+      "required": [
+        "familyId",
+        "members"
       ],
       "additionalProperties": false,
       "example": {
-        "membershipIds": [
-          "MEM-0002"
-        ],
-        "feature": "PARENTAL_CONTROL",
-        "enabled": true,
-        "settings": [
+        "familyId": "FAM1024",
+        "members": [
           {
-            "key": "social-media",
-            "value": true
-          },
-          {
-            "key": "blocked-apps",
-            "value": [
-              "tiktok",
-              "instagram"
-            ]
-          },
-          {
-            "key": "schedule",
-            "value": [
+            "memberId": "MEM-0002",
+            "features": [
               {
-                "category": "games-and-streaming",
-                "days": [
-                  "MON",
-                  "TUE",
-                  "WED",
-                  "THU",
-                  "FRI"
-                ],
-                "startTime": "20:00",
-                "endTime": "23:00"
+                "featureName": "PARENTAL_CONTROL",
+                "enabled": true,
+                "settings": [
+                  {
+                    "key": "social-media",
+                    "isEnabled": true
+                  },
+                  {
+                    "key": "blocked-apps",
+                    "isEnabled": [
+                      "tiktok",
+                      "instagram"
+                    ]
+                  },
+                  {
+                    "key": "schedule",
+                    "isEnabled": [
+                      {
+                        "category": "games-and-streaming",
+                        "days": [
+                          "MON",
+                          "TUE",
+                          "WED",
+                          "THU",
+                          "FRI"
+                        ],
+                        "startTime": "20:00",
+                        "endTime": "23:00"
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           }
@@ -2601,11 +2537,11 @@
       "type": "object",
       "title": "MemberWriteOutcome",
       "properties": {
-        "membershipId": {
+        "memberId": {
           "type": "string",
           "description": "The member this outcome is for."
         },
-        "feature": {
+        "featureName": {
           "type": "string",
           "description": "The feature that was changed.",
           "enum": [
@@ -2631,12 +2567,12 @@
           "items": {
             "$ref": "#/definitions/WriteResult"
           },
-          "description": "One entry per change applied for this member."
+          "description": "One entry per change applied for this member and feature."
         }
       },
       "required": [
-        "membershipId",
-        "feature",
+        "memberId",
+        "featureName",
         "provisionedNow",
         "billableNow",
         "results"
@@ -2646,20 +2582,15 @@
       "type": "object",
       "title": "MemberSettingsData",
       "properties": {
-        "catalogueVersion": {
-          "type": "string",
-          "description": "Version of the category/app catalogues."
-        },
         "members": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/MemberWriteOutcome"
           },
-          "description": "One entry per member in the request."
+          "description": "One entry per member-and-feature changed in the request."
         }
       },
       "required": [
-        "catalogueVersion",
         "members"
       ]
     },
@@ -2925,19 +2856,13 @@
         "seen"
       ]
     },
-    "ActivityData": {
+    "MemberActivity": {
       "type": "object",
+      "title": "MemberActivity",
       "properties": {
-        "familyId": {
+        "memberId": {
           "type": "string",
-          "description": "Family this activity is for."
-        },
-        "membershipId": {
-          "type": "string",
-          "description": "Member this activity is for, when member-scoped."
-        },
-        "range": {
-          "$ref": "#/definitions/ActivityRange"
+          "description": "The member this activity is for."
         },
         "counts": {
           "$ref": "#/definitions/ActivityCounts"
@@ -2947,7 +2872,40 @@
           "items": {
             "$ref": "#/definitions/ActivityEvent"
           },
-          "description": "The blocked events in range."
+          "description": "The blocked events in range for this member."
+        }
+      },
+      "required": [
+        "memberId",
+        "counts",
+        "events"
+      ]
+    },
+    "ActivityData": {
+      "type": "object",
+      "properties": {
+        "familyId": {
+          "type": "string",
+          "description": "Family this activity is for."
+        },
+        "source": {
+          "type": "string",
+          "description": "Which downstream path served this read.",
+          "enum": [
+            "SUMMARY_API",
+            "DEVICE_APIS",
+            "MIXED"
+          ]
+        },
+        "range": {
+          "$ref": "#/definitions/ActivityRange"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MemberActivity"
+          },
+          "description": "One entry per member in scope."
         },
         "nextCursor": {
           "type": "string",
@@ -2956,9 +2914,9 @@
       },
       "required": [
         "familyId",
+        "source",
         "range",
-        "counts",
-        "events"
+        "members"
       ]
     },
     "ActivityApiResponse": {
@@ -3031,6 +2989,14 @@
       "title": "ListsWriteRequest",
       "description": "Family allow/deny list changes; merged onto the current lists.",
       "properties": {
+        "familyId": {
+          "type": "string",
+          "description": "The family (circle) whose lists are changing."
+        },
+        "memberId": {
+          "type": "string",
+          "description": "The member making the change (the family admin). Optional."
+        },
         "allow": {
           "type": "array",
           "minItems": 1,
@@ -3048,7 +3014,9 @@
           "description": "Always-blocked domains to add or remove."
         }
       },
-      "required": [],
+      "required": [
+        "familyId"
+      ],
       "additionalProperties": false
     },
     "ListEntry": {
@@ -3063,7 +3031,7 @@
           "description": "When the domain was added.",
           "format": "date-time"
         },
-        "addedByMembershipId": {
+        "addedByMemberId": {
           "type": "string",
           "description": "Member who added the domain."
         }
@@ -3071,7 +3039,7 @@
       "required": [
         "domain",
         "addedAt",
-        "addedByMembershipId"
+        "addedByMemberId"
       ]
     },
     "ListsData": {
@@ -3165,7 +3133,7 @@
       "title": "PairingRequest",
       "description": "Pair or unpair exactly one member's app.",
       "properties": {
-        "membershipId": {
+        "memberId": {
           "type": "string",
           "description": "The member whose app is being paired."
         },
@@ -3179,7 +3147,7 @@
         }
       },
       "required": [
-        "membershipId",
+        "memberId",
         "action"
       ],
       "additionalProperties": false
@@ -3187,7 +3155,7 @@
     "PairingData": {
       "type": "object",
       "properties": {
-        "membershipId": {
+        "memberId": {
           "type": "string",
           "description": "The member this result is for."
         },
@@ -3222,7 +3190,7 @@
         }
       },
       "required": [
-        "membershipId",
+        "memberId",
         "action",
         "status"
       ]
