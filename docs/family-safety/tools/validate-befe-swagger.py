@@ -65,16 +65,20 @@ if orphan:
     print("   FAIL orphaned:", sorted(orphan)); fail += 1
 print("   %d definitions, all reachable and resolving" % len(SPEC["definitions"]))
 
-print("3. every include value maps to a real response field")
-inc = [p for p in SPEC["paths"]["/protection"]["get"]["parameters"] if p["name"] == "include"][0]
-mp = SPEC["definitions"]["MemberProtection"]["properties"]
-pd = SPEC["definitions"]["ProtectionData"]["properties"]
-for v in inc["items"]["enum"]:
-    f = {"SERVICES": "services", "FILTER": "filter", "APPS": "apps",
-         "SCHEDULE": "schedule", "LISTS": "lists"}[v]
-    if f not in mp and f not in pd:
-        print("   FAIL include=%s has no field" % v); fail += 1
-print("   %d include values, all backed by a field" % len(inc["items"]["enum"]))
+print("3. feature enum is consistent across params, request and response")
+schema_feats = set(SPEC["definitions"]["FeatureSettings"]["properties"]["feature"]["enum"])
+req_feats = set(SPEC["definitions"]["MemberSettingsRequest"]["properties"]["feature"]["enum"])
+param_feats = []
+for path in ("/v1/protection/member-status", "/v1/protection/blocked-activity"):
+    for p in SPEC["paths"][path]["get"]["parameters"]:
+        if p["name"] == "feature":
+            param_feats.append(set(p["enum"]))
+if req_feats != schema_feats:
+    print("   FAIL request feature enum != response feature enum"); fail += 1
+for pf in param_feats:
+    if pf != schema_feats:
+        print("   FAIL a feature query enum != response feature enum"); fail += 1
+print("   feature enum (%d values) consistent in %d places" % (len(schema_feats), 2 + len(param_feats)))
 
 print("4. response examples conform")
 n = 0
@@ -93,31 +97,37 @@ print("   %d examples checked" % n)
 
 print("5. write bodies behave as documented")
 CASES = [
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "services": [{"service": "DEVICE_SAFETY", "enabled": True}]},
-     True, "valid write"),
-    ("ProtectionWriteRequest", {"services": [{"service": "DEVICE_SAFETY", "enabled": True}]},
-     False, "no membershipIds is rejected - in v2.0 it meant the whole family"),
-    ("ProtectionWriteRequest", {"membershipIds": []}, False, "empty membershipIds is rejected"),
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "membershipID": ["M2"]},
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY", "enabled": True},
+     True, "valid feature toggle"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "PARENTAL_CONTROL",
+                               "settings": [{"key": "social-media", "value": True}]},
+     True, "valid generic settings change"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "PARENTAL_CONTROL",
+                               "settings": [{"key": "blocked-apps", "value": ["tiktok", "instagram"]}]},
+     True, "a list value (MULTISELECT) is accepted - value is generic"),
+    ("MemberSettingsRequest", {"feature": "DEVICE_SAFETY", "enabled": True},
+     False, "no membershipIds is rejected"),
+    ("MemberSettingsRequest", {"membershipIds": [], "feature": "DEVICE_SAFETY"},
+     False, "empty membershipIds is rejected"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"]}, False, "no feature is rejected"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "FACE_ID"},
+     False, "an unknown feature is rejected"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY", "enable": True},
      False, "a typo'd field is rejected, not ignored"),
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "filter": {"categories": [{}]}},
-     False, "an empty category object is rejected - it was schema-valid in v2.0"),
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "schedule": [
-        {"category": "GAMES_AND_STREAMING", "days": ["MON"], "startTime": "20:30", "endTime": "23:00"}]},
-     False, "a half-hour time is rejected by pattern - it was prose-only in v2.0"),
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "services": [
-        {"service": "AD_BLOCKING", "enabled": True}, {"service": "PARENTAL_CONTROL", "enabled": False}]},
-     True, "on and off in one call is accepted - impossible in v2.0"),
-    ("ProtectionWriteRequest", {"membershipIds": ["M1"], "apps": [{"appId": "tiktok"}]},
-     False, "an app with no blocked flag is rejected"),
-    ("ConsentRequest", {"membershipIds": ["M1"], "services": ["DEVICE_SAFETY"]}, True, "valid consent ask"),
-    ("ConsentRequest", {"membershipIds": ["M1"]}, False, "consent with no services is rejected"),
+    ("MemberSettingsRequest", {"membershipIds": ["M1"], "feature": "DEVICE_SAFETY",
+                               "settings": [{"key": "malware"}]},
+     False, "a setting with no value is rejected"),
+    ("ConsentRequest", {"membershipIds": ["M1"], "features": ["DEVICE_SAFETY"]}, True, "valid consent ask"),
+    ("ConsentRequest", {"membershipIds": ["M1"]}, False, "consent with no features is rejected"),
+    ("ConsentRequest", {"membershipIds": ["M1"], "features": ["FACE_ID"]},
+     False, "an unknown feature is rejected"),
     ("ListsWriteRequest", {"allow": [{"domain": "a.org", "listed": False}],
                            "deny": [{"domain": "a.org", "listed": True}]},
-     True, "moving a domain between lists in ONE call is accepted - F-8"),
+     True, "moving a domain between lists in ONE call is accepted"),
     ("ListsWriteRequest", {"action": "ADD", "list": "DENY", "domains": ["x.co"]},
-     False, "the v2.0 lists body is rejected"),
+     False, "a legacy lists body is rejected"),
     ("PairingRequest", {"membershipId": "M1", "action": "PAIR"}, True, "valid pairing"),
+    ("PairingRequest", {"membershipId": "M1", "action": "LINK"}, False, "a bad action is rejected"),
     ("PairingRequest", {"membershipId": "M1", "action": "PAIR", "requestConsent": True},
      False, "a stray flag is rejected"),
 ]
